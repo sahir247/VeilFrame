@@ -23,10 +23,8 @@ import com.veilframe.app.upscale.model.UpscaleModelRegistry
 import com.veilframe.app.upscale.model.UpscaleModelRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -61,6 +59,7 @@ class ModelDownloadBackgroundService : Service() {
 
         const val EXTRA_MODEL_TYPE = "extra_model_type" // "UPSCALE" or "REMBG"
         const val EXTRA_MODEL_ID = "extra_model_id"
+        const val EXTRA_FORCE_REDOWNLOAD = "extra_force_redownload"
         const val EXTRA_MODEL_NAME = "extra_model_name"
         const val EXTRA_RUN_IN_BACKGROUND = "extra_run_in_background"
 
@@ -87,7 +86,8 @@ class ModelDownloadBackgroundService : Service() {
             modelType: String,
             modelId: String,
             modelName: String,
-            runInBackground: Boolean = false
+            runInBackground: Boolean = false,
+            forceRedownload: Boolean = false,
         ) {
             val intent = Intent(context, ModelDownloadBackgroundService::class.java).apply {
                 action = ACTION_START_DOWNLOAD
@@ -95,19 +95,18 @@ class ModelDownloadBackgroundService : Service() {
                 putExtra(EXTRA_MODEL_ID, modelId)
                 putExtra(EXTRA_MODEL_NAME, modelName)
                 putExtra(EXTRA_RUN_IN_BACKGROUND, runInBackground)
+                putExtra(EXTRA_FORCE_REDOWNLOAD, forceRedownload)
             }
             try {
-                if (runInBackground) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                    } else {
-                        context.startService(intent)
-                    }
+                val started = if (runInBackground) {
+                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 } else {
                     context.startService(intent)
                 }
+                checkNotNull(started) { "Download service unavailable" }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to start model download service: ${e.message}")
+                listeners.forEach { it.onError(modelId, "Could not start the download. Please try again.") }
             }
         }
 
@@ -116,11 +115,7 @@ class ModelDownloadBackgroundService : Service() {
                 action = ACTION_PROMOTE_TO_BACKGROUND
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to promote model download service: ${e.message}")
             }
@@ -134,15 +129,20 @@ class ModelDownloadBackgroundService : Service() {
                 }
             }
             try {
-                context.startService(intent)
-            } catch (_: Exception) {
-                context.stopService(intent)
+                checkNotNull(context.startService(intent)) { "Download service unavailable" }
+            } catch (e: Exception) {
+                // Stopping the service here would also terminate unrelated transfers.
+                Log.w(TAG, "Failed to deliver cancellation: ${e.message}")
+                android.widget.Toast.makeText(
+                    context, "Could not cancel the download. Please try again.", android.widget.Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val downloadJobs = ConcurrentHashMap<String, Job>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val downloadJobs = ModelDownloadJobs(serviceScope)
+    private var latestStartId = 0
     private var lastNotificationUpdateMs: Long = 0L
 
     @Volatile
@@ -170,13 +170,14 @@ class ModelDownloadBackgroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when (intent?.action) {
             ACTION_START_DOWNLOAD -> {
                 val modelType = intent.getStringExtra(EXTRA_MODEL_TYPE) ?: "UPSCALE"
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: ""
                 val modelName = intent.getStringExtra(EXTRA_MODEL_NAME) ?: modelId
                 val runInBackground = intent.getBooleanExtra(EXTRA_RUN_IN_BACKGROUND, false)
-                currentModelName = modelName
+                val forceRedownload = intent.getBooleanExtra(EXTRA_FORCE_REDOWNLOAD, false)
 
                 if (runInBackground) {
                     isBackgroundMode = true
@@ -184,9 +185,10 @@ class ModelDownloadBackgroundService : Service() {
                 }
 
                 if (modelId.isNotEmpty()) {
-                    executeDownload(modelType, modelId, modelName)
-                }
+                    executeDownload(modelType, modelId, modelName, forceRedownload)
+                } else if (!isAnyDownloading()) stopSelfSafely()
             }
+
             ACTION_PROMOTE_TO_BACKGROUND -> {
                 isBackgroundMode = true
                 if (isAnyDownloading()) {
@@ -202,12 +204,18 @@ class ModelDownloadBackgroundService : Service() {
                         lastPercent,
                         isIndeterminate = (lastTotalBytes <= 0L)
                     )
+                } else {
+                    // Started via ContextCompat.startForegroundService; must enter foreground before stopping.
+                    startAsForeground("Finalizing download…", 100, isIndeterminate = false)
+                    stopSelfSafely(removeNotification = true)
                 }
             }
+
             ACTION_CANCEL_DOWNLOAD -> {
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID)
                 handleCancellation(modelId)
             }
+
             else -> {
                 if (!isAnyDownloading()) stopSelfSafely()
             }
@@ -218,191 +226,159 @@ class ModelDownloadBackgroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        downloadJobs.values.forEach { it.cancel() }
-        downloadJobs.clear()
+        downloadJobs.cancelAll()
         activeDownloads.clear()
         serviceScope.cancel()
         super.onDestroy()
     }
 
     private fun handleCancellation(modelId: String?) {
-        if (modelId != null) {
-            downloadJobs[modelId]?.cancel()
-            downloadJobs.remove(modelId)
-            activeDownloads.remove(modelId)
-            listeners.forEach { it.onCancelled(modelId) }
-        } else {
-            downloadJobs.values.forEach { it.cancel() }
-            downloadJobs.clear()
-            val ids = activeDownloads.keys().toList()
-            activeDownloads.clear()
-            ids.forEach { id -> listeners.forEach { it.onCancelled(id) } }
+        val ids = if (modelId == null) activeDownloads.keys.toList() else listOf(modelId)
+        for (id in ids) {
+            if (activeDownloads.remove(id) == null) continue
+            downloadJobs.cancel(id)
+            listeners.forEach { it.onCancelled(id) }
         }
-
         if (!isAnyDownloading()) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            manager?.cancel(NOTIFICATION_ID)
             stopSelfSafely()
+        } else if (isBackgroundMode) {
+            showRemainingDownloads()
         }
     }
 
-    private fun executeDownload(modelType: String, modelId: String, modelName: String) {
-        if (activeDownloads.containsKey(modelId)) return
-        activeDownloads[modelId] = modelName
+    private fun executeDownload(modelType: String, modelId: String, modelName: String, forceRedownload: Boolean) {
+        if (activeDownloads.putIfAbsent(modelId, modelName) != null) return
         currentModelName = modelName
+        lastDownloaded = 0L
+        lastTotalBytes = 0L
+        lastPercent = 0
+        listeners.forEach { it.onProgress(modelId, 0, 0, 0, 0) }
 
-        val job = serviceScope.launch {
-            try {
-                if (modelType.equals("REMBG", ignoreCase = true)) {
-                    downloadRembgModel(modelId, modelName)
-                } else {
-                    downloadUpscaleModel(modelId, modelName)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Download failed for $modelName: ${e.message}", e)
-                activeDownloads.remove(modelId)
-                downloadJobs.remove(modelId)
-                listeners.forEach { it.onError(modelId, e.localizedMessage ?: "Download failed") }
+        val type = modelType.uppercase(Locale.ROOT)
+        downloadJobs.start(modelId, transfer = { post ->
+            val progress = TransferProgress(modelId, modelName, post)
+            when (type) {
+                "REMBG" -> downloadRembgModel(modelId, progress, forceRedownload)
+                "OCR_PACK" -> downloadOcrPack(modelId, progress)
+                "UPSCALE" -> downloadUpscaleModel(modelId, progress)
+                else -> throw IllegalArgumentException("Unknown model type")
+            }
+        }, finished = { failure ->
+            activeDownloads.remove(modelId)
+            if (failure == null) {
+                listeners.forEach { it.onSuccess(modelId, type) }
+            } else {
+                Log.e(TAG, "Download failed for $modelName", failure)
+                listeners.forEach { it.onError(modelId, failure.localizedMessage ?: "Download failed") }
+            }
+            if (!isAnyDownloading()) {
                 if (isBackgroundMode) {
-                    showDownloadFailedNotification(modelName, e.localizedMessage ?: "Download failed")
+                    if (failure == null) showDownloadCompleteNotification(modelName)
+                    else showDownloadFailedNotification(modelName, failure.localizedMessage ?: "Download failed")
                 }
-                if (!isAnyDownloading()) {
-                    stopSelfSafely(removeNotification = false)
-                }
+                stopSelfSafely(removeNotification = false)
+            } else if (isBackgroundMode) {
+                showRemainingDownloads()
+            }
+        })
+    }
+
+    private fun showRemainingDownloads() {
+        currentModelName = getActiveModelNames().joinToString()
+        lastDownloaded = 0L
+        lastTotalBytes = 0L
+        lastPercent = 0
+        updateProgressNotification(currentModelName, 0, 0, 0)
+    }
+
+    private inner class TransferProgress(
+        private val id: String,
+        private val name: String,
+        private val post: (() -> Unit) -> Unit,
+    ) {
+        fun update(downloaded: Long, total: Long, speed: Long) = post {
+            currentModelName = name
+            lastDownloaded = downloaded
+            lastTotalBytes = total
+            val percent = if (total > 0) ((downloaded * 100) / total).toInt().coerceIn(0, 100) else 0
+            lastPercent = percent
+            listeners.forEach { it.onProgress(id, downloaded, total, percent, speed) }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (isBackgroundMode && (now - lastNotificationUpdateMs >= 350L || percent == 100)) {
+                lastNotificationUpdateMs = now
+                updateProgressNotification(name, downloaded, total, percent)
             }
         }
-        downloadJobs[modelId] = job
+
+        fun verifying() = post {
+            listeners.forEach { it.onVerifying(id) }
+            if (isBackgroundMode) {
+                val notification = buildProgressNotification("Verifying $name…", 100, isIndeterminate = true)
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                manager?.notify(NOTIFICATION_ID, notification)
+            }
+        }
     }
 
-    private suspend fun downloadUpscaleModel(modelId: String, modelName: String) {
+    // The returned Result is the single terminal event. Individual managers can
+    // invoke callbacks before their locks and temporary files have been released.
+    private suspend fun downloadUpscaleModel(modelId: String, progress: TransferProgress) {
         val repo = UpscaleModelRepository(applicationContext)
-        val downloadMgr = ModelDownloadManager(applicationContext, repo)
         val model = UpscaleModelRegistry.getModelById(modelId)
             ?: throw IllegalArgumentException("Unknown upscale model: $modelId")
-
-        val result = downloadMgr.downloadModel(model, object : ModelDownloadManager.DownloadListener {
-            override fun onProgress(downloadedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) {
-                lastDownloaded = downloadedBytes
-                lastTotalBytes = totalBytes
-                val percent = if (totalBytes > 0) ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
-                lastPercent = percent
-
-                listeners.forEach { it.onProgress(modelId, downloadedBytes, totalBytes, percent, speedBytesPerSec) }
-
-                if (isBackgroundMode) {
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastNotificationUpdateMs >= 350L || percent == 100) {
-                        lastNotificationUpdateMs = now
-                        updateProgressNotification(modelName, downloadedBytes, totalBytes, percent)
-                    }
-                }
-            }
-
-            override fun onVerifying() {
-                listeners.forEach { it.onVerifying(modelId) }
-                if (isBackgroundMode) {
-                    val notification = buildProgressNotification("Verifying $modelName…", 100, isIndeterminate = true)
-                    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                    manager?.notify(NOTIFICATION_ID, notification)
-                }
-            }
-
-            override fun onSuccess(m: UpscaleModel, destinationFile: File) {
-                activeDownloads.remove(modelId)
-                downloadJobs.remove(modelId)
-                listeners.forEach { it.onSuccess(modelId, "UPSCALE") }
-                if (isBackgroundMode) {
-                    showDownloadCompleteNotification(modelName)
-                }
-                if (!isAnyDownloading()) {
-                    stopSelfSafely(removeNotification = false)
-                }
-            }
-
-            override fun onError(error: String) {
-                activeDownloads.remove(modelId)
-                downloadJobs.remove(modelId)
-                listeners.forEach { it.onError(modelId, error) }
-                if (isBackgroundMode) {
-                    showDownloadFailedNotification(modelName, error)
-                }
-                if (!isAnyDownloading()) {
-                    stopSelfSafely(removeNotification = false)
-                }
-            }
-        })
-
-        if (result.isFailure) {
-            throw result.exceptionOrNull() ?: Exception("Upscale model download failed")
-        }
+        ModelDownloadManager(applicationContext, repo).downloadModel(model, object : ModelDownloadManager.DownloadListener {
+            override fun onProgress(downloadedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) =
+                progress.update(downloadedBytes, totalBytes, speedBytesPerSec)
+            override fun onVerifying() = progress.verifying()
+            override fun onSuccess(model: UpscaleModel, destinationFile: File) = Unit
+            override fun onError(error: String) = Unit
+        }).getOrThrow()
     }
 
-    private suspend fun downloadRembgModel(modelId: String, modelName: String) {
+    private suspend fun downloadRembgModel(modelId: String, progress: TransferProgress, forceRedownload: Boolean) {
         val repo = RembgModelRepository(applicationContext)
-        val downloadMgr = RembgModelDownloadManager(applicationContext, repo)
-        val model = RembgModel.fromId(modelId)
+        val model = RembgModel.entries.firstOrNull { it.id == modelId }
+            ?: throw IllegalArgumentException("Unknown background removal model: $modelId")
+        RembgModelDownloadManager(applicationContext, repo).downloadModel(model, object : RembgModelDownloadManager.DownloadListener {
+            override fun onProgress(downloadedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) =
+                progress.update(downloadedBytes, totalBytes, speedBytesPerSec)
+            override fun onSuccess(model: RembgModel, destinationFile: File) = Unit
+            override fun onError(error: String) = Unit
+        }, forceRedownload = forceRedownload).getOrThrow()
+    }
 
-        val result = downloadMgr.downloadModel(model, object : RembgModelDownloadManager.DownloadListener {
-            override fun onProgress(downloadedBytes: Long, totalBytes: Long, speedBytesPerSec: Long) {
-                lastDownloaded = downloadedBytes
-                lastTotalBytes = totalBytes
-                val percent = if (totalBytes > 0) ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100) else 0
-                lastPercent = percent
-
-                listeners.forEach { it.onProgress(modelId, downloadedBytes, totalBytes, percent, speedBytesPerSec) }
-
-                if (isBackgroundMode) {
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (now - lastNotificationUpdateMs >= 350L || percent == 100) {
-                        lastNotificationUpdateMs = now
-                        updateProgressNotification(modelName, downloadedBytes, totalBytes, percent)
-                    }
-                }
+    private suspend fun downloadOcrPack(packIdRaw: String, progress: TransferProgress) {
+        val packId = com.veilframe.app.ocr.packs.OcrPackId.fromId(packIdRaw)
+            ?: throw IllegalArgumentException("Unknown OCR pack: $packIdRaw")
+        val mgr = com.veilframe.app.ocr.OcrBackendCoordinator.packDownloadManager(applicationContext)
+        val res = mgr.downloadPack(packId) { st ->
+            when (st.state) {
+                com.veilframe.app.ocr.packs.OcrPackState.DOWNLOADING ->
+                    progress.update(st.bytesDownloaded, st.totalBytes, st.speedBytesPerSec)
+                com.veilframe.app.ocr.packs.OcrPackState.VERIFYING -> progress.verifying()
+                else -> Unit
             }
-
-            override fun onSuccess(m: RembgModel, destinationFile: File) {
-                activeDownloads.remove(modelId)
-                downloadJobs.remove(modelId)
-                listeners.forEach { it.onSuccess(modelId, "REMBG") }
-                if (isBackgroundMode) {
-                    showDownloadCompleteNotification(modelName)
-                }
-                if (!isAnyDownloading()) {
-                    stopSelfSafely(removeNotification = false)
-                }
-            }
-
-            override fun onError(error: String) {
-                activeDownloads.remove(modelId)
-                downloadJobs.remove(modelId)
-                listeners.forEach { it.onError(modelId, error) }
-                if (isBackgroundMode) {
-                    showDownloadFailedNotification(modelName, error)
-                }
-                if (!isAnyDownloading()) {
-                    stopSelfSafely(removeNotification = false)
-                }
-            }
-        })
-
-        if (result.isFailure) {
-            throw result.exceptionOrNull() ?: Exception("Rembg model download failed")
+        }
+        when (res) {
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.Success -> Unit
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.BusyInUse -> error("Pack is actively in use by OCR.")
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.InsufficientStorage ->
+                error("Insufficient storage (${res.availableBytes / (1024 * 1024)} MB free).")
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.InvalidIntegrity -> error(res.reason)
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.Failed -> error(res.reason)
         }
     }
 
     private fun startAsForeground(label: String, percent: Int, isIndeterminate: Boolean) {
         val notification = buildProgressNotification(label, percent, isIndeterminate)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -450,7 +426,7 @@ class ModelDownloadBackgroundService : Service() {
             .setProgress(100, percent.coerceIn(0, 100), isIndeterminate)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel", cancelIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Cancel all downloads", cancelIntent)
             .build()
     }
 
@@ -495,33 +471,27 @@ class ModelDownloadBackgroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Model Downloads",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Download progress and status for AI neural models"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Model Downloads",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Download progress and status for AI neural models"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
-        } catch (_: Exception) {}
-        stopSelf()
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
+        } catch (_: Exception) {
+        }
+        stopSelfResult(latestStartId)
     }
 
     private fun formatBytes(bytes: Long): String {

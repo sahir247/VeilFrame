@@ -1,0 +1,936 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package com.veilframe.app.ui.compose.scanner
+
+import android.graphics.Bitmap
+import android.view.MotionEvent
+import android.widget.ImageView
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingToolbarDefaults
+import androidx.compose.material3.HorizontalFloatingToolbar
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSliderState
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
+import com.veilframe.app.document.ScannerThumbnailDecoder
+import com.veilframe.app.ui.compose.components.VfCollapsibleSection
+import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
+import com.veilframe.app.ui.compose.components.vfPressScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * M3 Expressive (`1.5.0-beta02`) Document Scanner workspace.
+ * Showcases purposeful motion & shapes:
+ * - Animated transition between empty intake, multi-page editor, and fullscreen CameraX viewfinder
+ * - Hero `Cookie9Sided` empty-state badge & `SoftBurst` add-page emblem
+ * - Hold-to-compare `"Before"` preview with animated pill overlay
+ * - Spring-animated horizontal thumbnail strip (`animateItem` + corner/scale morph on selection)
+ * - Collapsible `Fine tuning` & `Watermark` accordions with Expressive `Slider(state)` controls
+ * - Floating bottom `HorizontalFloatingToolbar` with vibrant primary `Camera` FAB
+ */
+@Composable
+fun DocumentScannerComposeScreen(
+    state: DocumentScannerUiState,
+    cb: DocumentScannerCallbacks,
+) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedContent(
+        targetState = state.isCameraOpen,
+        transitionSpec = {
+            (fadeIn(motion.defaultEffectsSpec()) + scaleIn(
+                initialScale = 0.96f,
+                animationSpec = motion.defaultSpatialSpec(),
+            )) togetherWith (fadeOut(motion.fastEffectsSpec()) + scaleOut(
+                targetScale = 0.96f,
+                animationSpec = motion.defaultSpatialSpec(),
+            ))
+        },
+        modifier = Modifier
+            .fillMaxSize()
+            .consumeWindowInsets(WindowInsets.safeDrawing),
+        label = "scanner_camera_transition",
+    ) { cameraOpen ->
+        if (cameraOpen) {
+            DocumentScannerCameraScreen(state = state, cb = cb)
+        } else {
+            DocumentScannerEditorScaffold(state = state, cb = cb)
+        }
+    }
+}
+
+@Composable
+private fun DocumentScannerEditorScaffold(
+    state: DocumentScannerUiState,
+    cb: DocumentScannerCallbacks,
+) {
+    val motion = MaterialTheme.motionScheme
+    val hasPages = state.pageCount > 0
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0),
+            topBar = {
+                TopAppBar(
+                    windowInsets = WindowInsets(0),
+                    title = {
+                        Column {
+                            Text(
+                                text = stringResource(R.string.vf_ds_title),
+                                style = MaterialTheme.typography.titleLargeEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (hasPages) {
+                                    pluralStringResource(R.plurals.vf_ds_pages_ready, state.pageCount, state.pageCount)
+                                } else {
+                                    stringResource(R.string.vf_ds_sub_empty)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = cb.onBack) {
+                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
+                        }
+                    },
+                    actions = {
+                        AnimatedVisibility(
+                            visible = hasPages,
+                            enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(animationSpec = motion.fastSpatialSpec()),
+                            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(animationSpec = motion.fastSpatialSpec()),
+                        ) {
+                            IconButton(onClick = cb.onExport) {
+                                Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export_cd))
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
+                )
+            },
+        ) { padding ->
+            AnimatedContent(
+                targetState = hasPages,
+                transitionSpec = {
+                    (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 16 }) togetherWith
+                        fadeOut(motion.fastEffectsSpec())
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                label = "scanner_empty_to_editor",
+            ) { pagesAvailable ->
+                if (!pagesAvailable) {
+                    ScannerEmptyState(
+                        onOpenCamera = cb.onOpenCamera,
+                        onImportPhotos = cb.onImportPhotos,
+                    )
+                } else {
+                    ScannerPageManager(state = state, cb = cb)
+                }
+            }
+        }
+
+        // Floating M3 Expressive toolbar (only when editing pages)
+        AnimatedVisibility(
+            visible = hasPages,
+            enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+            exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 16.dp),
+        ) {
+            HorizontalFloatingToolbar(
+                expanded = true,
+                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+                floatingActionButton = {
+                    FloatingToolbarDefaults.VibrantFloatingActionButton(
+                        onClick = cb.onOpenCamera,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_camera),
+                            contentDescription = stringResource(R.string.vf_ds_scan_another_cd),
+                        )
+                    }
+                },
+            ) {
+                IconButton(onClick = cb.onImportPhotos) {
+                    Icon(painterResource(R.drawable.ic_tab_image), contentDescription = stringResource(R.string.vf_ds_import_cd))
+                }
+                IconButton(onClick = cb.onAutoCrop) {
+                    Icon(painterResource(R.drawable.ic_crop), contentDescription = stringResource(R.string.vf_ds_auto_crop_cd))
+                }
+                IconButton(onClick = cb.onExport) {
+                    Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScannerEmptyState(
+    onOpenCamera: () -> Unit,
+    onImportPhotos: () -> Unit,
+) {
+    var pulse by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { pulse = true }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 24.dp),
+    ) {
+        VfMorphingIconBadge(
+            iconRes = R.drawable.ic_camera,
+            active = pulse,
+            size = 88.dp,
+            iconSize = 36.dp,
+            inactivePolygon = MaterialShapes.Circle,
+            activePolygon = MaterialShapes.Cookie9Sided,
+            rotateOnActive = 12f,
+        )
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = stringResource(R.string.vf_ds_empty_title),
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.vf_ds_empty_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(26.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(
+                onClick = onOpenCamera,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 52.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.vf_ds_camera), maxLines = 1)
+            }
+            FilledTonalButton(
+                onClick = onImportPhotos,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 52.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.vf_ds_import), maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScannerPageManager(
+    state: DocumentScannerUiState,
+    cb: DocumentScannerCallbacks,
+) {
+    val motion = MaterialTheme.motionScheme
+    val thumbListState = rememberLazyListState()
+    var fineTuningExpanded by remember { mutableStateOf(false) }
+    var watermarkExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.activePageIndex, state.thumbnails.size) {
+        if (state.activePageIndex in state.thumbnails.indices) {
+            thumbListState.animateScrollToItem(state.activePageIndex)
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val isWide = maxWidth >= 840.dp
+        val bodyContent: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Horizontal thumbnail strip with animated placement & selection morph
+                LazyRow(
+                    state = thumbListState,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(
+                        items = state.thumbnails,
+                        key = { _, item -> item.pageId },
+                    ) { index, item ->
+                        ScannerThumbnailTile(
+                            item = item,
+                            onClick = { cb.onSelectPage(index) },
+                            modifier = Modifier.animateItem(
+                                placementSpec = motion.defaultSpatialSpec(),
+                            ),
+                        )
+                    }
+                    item(key = "add_page_tile") {
+                        ScannerAddPageTile(onClick = cb.onOpenCamera)
+                    }
+                }
+
+                // Compact page operations strip (all >=48dp touch targets)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item {
+                        ScannerOpButton(R.drawable.ic_arrow_back, stringResource(R.string.vf_ds_move_left_cd), state.canMoveLeft, cb.onMoveLeft)
+                    }
+                    item {
+                        ScannerOpButton(R.drawable.ic_arrow_forward, stringResource(R.string.vf_ds_move_right_cd), state.canMoveRight, cb.onMoveRight)
+                    }
+                    item {
+                        ScannerOpButton(R.drawable.ic_rotate, stringResource(R.string.vf_ds_rotate_cd), true, cb.onRotate)
+                    }
+                    item {
+                        ScannerOpButton(R.drawable.ic_crop, stringResource(R.string.vf_ds_crop_corners_cd), true, cb.onOpenCropEditor)
+                    }
+                    item {
+                        ScannerOpButton(R.drawable.ic_reset, stringResource(R.string.vf_ds_reset_crop_cd), true, cb.onResetCrop)
+                    }
+                    item {
+                        ScannerOpButton(R.drawable.ic_action_copy, stringResource(R.string.vf_ds_dup_cd), true, cb.onDuplicatePage)
+                    }
+                    item {
+                        IconButton(
+                            onClick = cb.onDeletePage,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_action_clear),
+                                contentDescription = stringResource(R.string.vf_ds_delete_cd),
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+
+                // Opt-in single-page Deep Unblur (runs bundled Deblurring_0209_BCHW.tflite only on tap)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    FilterChip(
+                        selected = state.deepUnblurApplied,
+                        enabled = !state.isDeepUnblurRunning,
+                        onClick = cb.onToggleDeepUnblur,
+                        leadingIcon = if (state.isDeepUnblurRunning) {
+                            {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else null,
+                        label = {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        state.isDeepUnblurRunning -> R.string.vf_ds_deep_unblur_running
+                                        state.deepUnblurApplied -> R.string.vf_ds_deep_unblur_active
+                                        else -> R.string.vf_ds_deep_unblur
+                                    },
+                                ),
+                                maxLines = 1,
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.vf_ds_deep_unblur_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                // Filter Palette
+                Text(
+                    text = stringResource(R.string.vf_ds_filter_palette),
+                    style = MaterialTheme.typography.labelLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(ScannerFilterOption.entries) { _, option ->
+                        FilterChip(
+                            selected = state.filterOption == option,
+                            onClick = { cb.onSelectFilter(option) },
+                            label = { Text(option.label, maxLines = 1) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+
+                // Collapsible Fine Tuning (6 M3 Expressive Slider(state) controls)
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    VfCollapsibleSection(
+                        title = stringResource(R.string.vf_ds_fine_tuning),
+                        summary = stringResource(R.string.vf_ds_fine_tuning_sum),
+                        expanded = fineTuningExpanded,
+                        onToggle = { fineTuningExpanded = !fineTuningExpanded },
+                    ) {
+                        FineTuningSliders(state = state, cb = cb)
+                    }
+                }
+
+                // Collapsible Watermark & Stamp
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    VfCollapsibleSection(
+                        title = stringResource(R.string.vf_ds_watermark),
+                        summary = state.watermarkText.ifBlank { stringResource(R.string.vf_ds_watermark_sum) },
+                        expanded = watermarkExpanded,
+                        onToggle = { watermarkExpanded = !watermarkExpanded },
+                    ) {
+                        WatermarkControls(state = state, cb = cb)
+                    }
+                }
+
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    TextButton(
+                        onClick = cb.onResetAdjustments,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.vf_ds_reset_adj))
+                    }
+                }
+            }
+        }
+
+        if (isWide) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1160.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                ScannerPreviewCard(
+                    state = state,
+                    cb = cb,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .heightIn(min = 320.dp, max = 600.dp)
+                        .padding(bottom = 96.dp),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 104.dp),
+                ) {
+                    bodyContent()
+                }
+            }
+        } else {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 104.dp),
+            ) {
+                ScannerPreviewCard(
+                    state = state,
+                    cb = cb,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 280.dp, max = 380.dp),
+                )
+                bodyContent()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScannerPreviewCard(
+    state: DocumentScannerUiState,
+    cb: DocumentScannerCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    val motion = MaterialTheme.motionScheme
+    val holdScale by animateFloatAsState(
+        targetValue = if (state.showingBefore) 0.985f else 1f,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "scanner_before_scale",
+    )
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = holdScale
+                scaleY = holdScale
+            }
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+    ) {
+        val previewCd = stringResource(R.string.vf_ds_preview_cd)
+        AndroidView(
+            factory = { ctx ->
+                ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    contentDescription = previewCd
+                    isClickable = true
+                    isFocusable = true
+                    setOnTouchListener { v, event ->
+                        when (event.actionMasked) {
+                            MotionEvent.ACTION_DOWN -> {
+                                v.parent?.requestDisallowInterceptTouchEvent(true)
+                                cb.onPreviewCompare(true)
+                                true
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                cb.onPreviewCompare(false)
+                                v.parent?.requestDisallowInterceptTouchEvent(false)
+                                if (event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                                true
+                            }
+                            else -> true
+                        }
+                    }
+                    cb.onPreviewImageReady(this)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Hold-to-compare "Before" pill badge
+        AnimatedVisibility(
+            visible = state.showingBefore,
+            enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(animationSpec = motion.fastSpatialSpec()),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(animationSpec = motion.fastSpatialSpec()),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp),
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shape = CircleShape,
+            ) {
+                Text(
+                    text = stringResource(R.string.vf_ds_before),
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // Page indicator pill badge
+        if (state.pageIndicator.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = state.pageIndicator,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScannerThumbnailTile(
+    item: ScannerThumbnailUiItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val motion = MaterialTheme.motionScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val corner by animateDpAsState(
+        targetValue = if (item.selected) 18.dp else 10.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "thumb_corner",
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (item.selected) 2.5.dp else 0.dp,
+        animationSpec = motion.fastSpatialSpec(),
+        label = "thumb_border",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (item.selected) 1.04f else 1f,
+        animationSpec = motion.defaultSpatialSpec(),
+        label = "thumb_scale",
+    )
+    val decoded by produceState<Bitmap?>(initialValue = item.cachedBitmap, item.path, item.renderedVersion, item.cachedBitmap) {
+        if (item.cachedBitmap != null && !item.cachedBitmap.isRecycled) {
+            value = item.cachedBitmap
+        } else if (!item.path.isNullOrBlank()) {
+            value = withContext(Dispatchers.IO) { ScannerThumbnailDecoder.decode(item.path) }
+        } else {
+            value = null
+        }
+    }
+
+    val shape = RoundedCornerShape(corner)
+    val pageCd = stringResource(
+        if (item.selected) R.string.vf_ds_page_selected_cd else R.string.vf_ds_page_cd,
+        item.index + 1,
+    )
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .width(64.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .vfPressScale(interactionSource)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .then(
+                if (item.selected) Modifier.border(borderWidth, MaterialTheme.colorScheme.primary, shape)
+                else Modifier,
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics {
+                role = Role.Button
+                contentDescription = pageCd
+            },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            val bmp = decoded?.takeUnless { it.isRecycled }
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_camera),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        Text(
+            text = "${item.index + 1}",
+            style = MaterialTheme.typography.labelSmallEmphasized,
+            color = if (item.selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(vertical = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun ScannerAddPageTile(onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val scanAnotherCd = stringResource(R.string.vf_ds_scan_another_cd)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .size(width = 64.dp, height = 82.dp)
+            .vfPressScale(interactionSource)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .semantics {
+                role = Role.Button
+                contentDescription = scanAnotherCd
+            },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(34.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer, MaterialShapes.SoftBurst.toShape()),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_camera),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(R.string.vf_ds_add),
+            style = MaterialTheme.typography.labelSmallEmphasized,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun ScannerOpButton(
+    @DrawableRes iconRes: Int,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp),
+    ) {
+        Icon(painter = painterResource(iconRes), contentDescription = description)
+    }
+}
+
+@Composable
+private fun FineTuningSliders(
+    state: DocumentScannerUiState,
+    cb: DocumentScannerCallbacks,
+) {
+    val exp = rememberSliderState(value = state.exposureStops, trackRange = -2f..2f, steps = 39)
+    val con = rememberSliderState(value = state.contrast, trackRange = 0.5f..2f, steps = 29)
+    val sat = rememberSliderState(value = state.saturation, trackRange = 0f..2f, steps = 39)
+    val wrm = rememberSliderState(value = state.warmth, trackRange = -1f..1f, steps = 19)
+    val shp = rememberSliderState(value = state.sharpen, trackRange = 0f..2f, steps = 19)
+    val den = rememberSliderState(value = state.denoise, trackRange = 0f..10f, steps = 9)
+
+    LaunchedEffect(state.exposureStops, state.contrast, state.saturation, state.warmth, state.sharpen, state.denoise, state.activePageIndex) {
+        exp.value = state.exposureStops
+        con.value = state.contrast
+        sat.value = state.saturation
+        wrm.value = state.warmth
+        shp.value = state.sharpen
+        den.value = state.denoise
+    }
+
+    fun commit() = cb.onCommitAdjustments(exp.value, con.value, sat.value, wrm.value, shp.value, den.value)
+
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_exposure), "%.1f EV".format(exp.value), exp, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_contrast), "%.2f×".format(con.value), con, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_saturation), "%.2f×".format(sat.value), sat, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_warmth), "%.1f".format(wrm.value), wrm, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_sharpness), "%.1f".format(shp.value), shp, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_denoise), "%.0f".format(den.value), den, onFinished = ::commit)
+}
+
+@Composable
+private fun WatermarkControls(
+    state: DocumentScannerUiState,
+    cb: DocumentScannerCallbacks,
+) {
+    val sizeSlider = rememberSliderState(value = state.watermarkSize, trackRange = 12f..72f, steps = 29)
+    val opacitySlider = rememberSliderState(value = state.watermarkOpacity, trackRange = 10f..100f, steps = 17)
+
+    LaunchedEffect(state.watermarkSize, state.watermarkOpacity, state.activePageIndex) {
+        sizeSlider.value = state.watermarkSize
+        opacitySlider.value = state.watermarkOpacity
+    }
+
+    fun commit(text: String = state.watermarkText, pos: ScannerWmPosition = state.watermarkPosition) =
+        cb.onCommitWatermark(text, pos, sizeSlider.value, opacitySlider.value)
+
+    OutlinedTextField(
+        value = state.watermarkText,
+        onValueChange = cb.onWatermarkTextChange,
+        label = { Text(stringResource(R.string.vf_is_watermark_text)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Characters,
+            imeAction = ImeAction.Done,
+        ),
+        keyboardActions = KeyboardActions(onDone = { commit() }),
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val presets = listOf("CONFIDENTIAL", "COPY", "DRAFT", "DO NOT SHARE")
+        itemsIndexed(presets) { _, label ->
+            AssistChip(
+                onClick = {
+                    commit(text = label)
+                },
+                label = { Text(label, maxLines = 1) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+    }
+
+    Text(
+        text = "Position",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        itemsIndexed(ScannerWmPosition.entries) { _, pos ->
+            FilterChip(
+                selected = state.watermarkPosition == pos,
+                onClick = { commit(pos = pos) },
+                label = { Text(pos.label, maxLines = 1) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+    }
+
+    LabeledExpressiveSlider(stringResource(R.string.vf_is_size), "${sizeSlider.value.toInt()} pt", sizeSlider, onFinished = { commit() })
+    LabeledExpressiveSlider(stringResource(R.string.vf_is_opacity), "${opacitySlider.value.toInt()}%", opacitySlider, onFinished = { commit() })
+}
+
+@Composable
+private fun LabeledExpressiveSlider(
+    label: String,
+    valueText: String,
+    sliderState: androidx.compose.material3.SliderState,
+    onFinished: () -> Unit,
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelSmallEmphasized.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        val haptics = rememberVfSliderHaptics()
+        Slider(
+            state = sliderState,
+            onValueChange = {
+                sliderState.value = it
+                haptics.onValueChanged(it, sliderState.trackRange, buckets = 20)
+            },
+            onValueChangeFinished = {
+                haptics.reset()
+                onFinished()
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}

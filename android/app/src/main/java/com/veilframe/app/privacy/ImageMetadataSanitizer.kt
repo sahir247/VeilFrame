@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import com.veilframe.app.media.transform.ExifOrientationTransform
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -189,16 +190,23 @@ object ImageMetadataSanitizer {
      * Removes the listed EXIF tags without re-encoding pixels. This does not remove all
      * possible non-EXIF metadata blocks; callers requiring broader metadata removal must re-encode.
      */
-    fun stripExifLossless(inputFile: File, outputFile: File): Boolean {
+    fun stripExifLossless(
+        inputFile: File,
+        outputFile: File,
+        allowPixelReencode: Boolean = true,
+        preserveOrientation: Boolean = false
+    ): Boolean {
+        val isSameFile = runCatching { inputFile.canonicalFile == outputFile.canonicalFile }.getOrDefault(false)
         return try {
             outputFile.parentFile?.mkdirs()
-            if (inputFile.absolutePath != outputFile.absolutePath) {
+            if (!isSameFile) {
                 inputFile.copyTo(outputFile, overwrite = true)
             }
 
             val exif = ExifInterface(outputFile.absolutePath)
             val failedTags = mutableListOf<String>()
             for (tag in ALL_EXIF_TAGS) {
+                if (preserveOrientation && tag == ExifInterface.TAG_ORIENTATION) continue
                 try {
                     exif.setAttribute(tag, null)
                 } catch (_: Exception) {
@@ -211,14 +219,42 @@ object ImageMetadataSanitizer {
             exif.saveAttributes()
             true
         } catch (e: Exception) {
-            Log.w(TAG, "Lossless EXIF strip failed: ${e.message}. Falling back to pixel re-encode.")
-            reencodePixels(inputFile, outputFile)
+            if (!isSameFile && outputFile.exists()) {
+                outputFile.delete()
+            }
+            if (!allowPixelReencode) {
+                Log.w(TAG, "Lossless EXIF strip failed; pixel re-encode was not authorized", e)
+                false
+            } else {
+                Log.w(TAG, "Lossless EXIF strip failed: ${e.message}. Falling back to pixel re-encode.")
+                reencodePixels(inputFile, outputFile)
+            }
         }
     }
 
+    /** Computes a safe inSampleSize only when full ARGB decode would exceed 60% of free heap. */
+    private fun decodeBoundedOptions(width: Int, height: Int): BitmapFactory.Options {
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
+        if (width <= 0 || height <= 0) return opts
+        val rt = Runtime.getRuntime()
+        val availBytes = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())).coerceAtLeast(16L * 1024L * 1024L)
+        val budget = (availBytes * 6L) / 10L
+        var sample = 1
+        while (sample < 16) {
+            val est = ((width / sample).toLong().coerceAtLeast(1L) * (height / sample).toLong().coerceAtLeast(1L)) * 4L
+            if (est <= budget) break
+            sample *= 2
+        }
+        if (sample > 1) {
+            opts.inSampleSize = sample
+            Log.w(TAG, "Downsampling ${width}x${height} by inSampleSize=$sample to stay within heap budget")
+        }
+        return opts
+    }
+
     /**
-     * Re-encodes image pixels into a new container, stripping any non-standard or corrupt
-     * header structures that ExifInterface cannot parse.
+     * Re-encodes image pixels into a new container atomically via temp file, stripping any
+     * non-standard or corrupt header structures that ExifInterface cannot parse.
      */
     fun reencodePixels(
         inputFile: File,
@@ -226,32 +262,47 @@ object ImageMetadataSanitizer {
         format: String? = null,
         quality: Int = 95
     ): Boolean {
+        var bmp: android.graphics.Bitmap? = null
+        var tempOut: File? = null
         return try {
-            outputFile.parentFile?.mkdirs()
-            val bmp = BitmapFactory.decodeFile(inputFile.absolutePath) ?: return false
-            val resolvedFormat = resolveCompressFormat(format ?: inputFile.extension)
-            val compressSuccess = FileOutputStream(outputFile).use { fos ->
+            val parent = outputFile.parentFile ?: inputFile.parentFile ?: File(".")
+            parent.mkdirs()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(inputFile.absolutePath, bounds)
+            val orientation = ExifOrientationTransform.readOrientation(inputFile)
+            val decodeOpts = decodeBoundedOptions(bounds.outWidth, bounds.outHeight)
+            val decoded = BitmapFactory.decodeFile(inputFile.absolutePath, decodeOpts) ?: return false
+            bmp = ExifOrientationTransform.applyToBitmap(decoded, orientation, recycleSource = true)
+            val resolvedFormat = resolveCompressFormat(format ?: outputFile.extension.ifBlank { inputFile.extension })
+            tempOut = File.createTempFile("vf_reenc_", ".tmp", parent)
+            val compressSuccess = FileOutputStream(tempOut).use { fos ->
                 val ok = bmp.compress(resolvedFormat, quality.coerceIn(10, 100), fos)
                 fos.flush()
+                fos.fd.sync()
                 ok
             }
-            bmp.recycle()
-            if (!compressSuccess) {
-                Log.e(TAG, "Bitmap.compress returned false during reencodePixels; deleting partial output")
-                if (outputFile.exists()) outputFile.delete()
+            if (!compressSuccess || tempOut.length() == 0L) {
+                Log.e(TAG, "Bitmap.compress failed during reencodePixels")
+                tempOut.delete()
                 return false
+            }
+            if (!tempOut.renameTo(outputFile)) {
+                tempOut.copyTo(outputFile, overwrite = true)
+                tempOut.delete()
             }
             outputFile.exists() && outputFile.length() > 0L
         } catch (e: Exception) {
             Log.e(TAG, "Pixel re-encode failed: ${e.message}", e)
-            if (outputFile.exists()) outputFile.delete()
+            tempOut?.delete()
             false
+        } finally {
+            bmp?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
     /**
      * Streams directly from an Android SAF content URI, sanitizes all EXIF metadata,
-     * and writes to outputFile without intermediate disk staging.
+     * and writes atomically via temp file to [outputFile].
      */
     fun sanitizeFromUri(
         resolver: ContentResolver,
@@ -260,31 +311,46 @@ object ImageMetadataSanitizer {
         targetFormat: String? = null,
         quality: Int = 95
     ): Boolean {
+        var bmp: android.graphics.Bitmap? = null
+        var tempOut: File? = null
         return try {
-            outputFile.parentFile?.mkdirs()
-            val bmp = resolver.openInputStream(sourceUri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)
+            val parent = outputFile.parentFile ?: File(".")
+            parent.mkdirs()
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(sourceUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val orientation = ExifOrientationTransform.readOrientation(resolver, sourceUri)
+            val decodeOpts = decodeBoundedOptions(bounds.outWidth, bounds.outHeight)
+            val decoded = resolver.openInputStream(sourceUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: return false
+            bmp = ExifOrientationTransform.applyToBitmap(decoded, orientation, recycleSource = true)
 
-            val ext = targetFormat ?: "jpg"
+            val ext = targetFormat ?: outputFile.extension.ifBlank { "jpg" }
             val compressFormat = resolveCompressFormat(ext)
+            tempOut = File.createTempFile("vf_san_uri_", ".tmp", parent)
 
-            val compressSuccess = FileOutputStream(outputFile).use { fos ->
+            val compressSuccess = FileOutputStream(tempOut).use { fos ->
                 val ok = bmp.compress(compressFormat, quality.coerceIn(10, 100), fos)
                 fos.flush()
+                fos.fd.sync()
                 ok
             }
-            bmp.recycle()
-            if (!compressSuccess) {
-                Log.e(TAG, "Bitmap.compress returned false during sanitizeFromUri; deleting partial output")
-                if (outputFile.exists()) outputFile.delete()
+            if (!compressSuccess || tempOut.length() == 0L) {
+                Log.e(TAG, "Bitmap.compress failed during sanitizeFromUri")
+                tempOut.delete()
                 return false
+            }
+            if (!tempOut.renameTo(outputFile)) {
+                tempOut.copyTo(outputFile, overwrite = true)
+                tempOut.delete()
             }
             outputFile.exists() && outputFile.length() > 0L
         } catch (e: Exception) {
             Log.e(TAG, "Failed sanitizing image from URI: ${e.message}", e)
-            if (outputFile.exists()) outputFile.delete()
+            tempOut?.delete()
             false
+        } finally {
+            bmp?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
@@ -339,11 +405,7 @@ object ImageMetadataSanitizer {
     private fun resolveCompressFormat(extension: String): Bitmap.CompressFormat {
         return when (extension.lowercase(Locale.US)) {
             "png" -> Bitmap.CompressFormat.PNG
-            "webp" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY
-            } else {
-                Bitmap.CompressFormat.WEBP
-            }
+            "webp" -> Bitmap.CompressFormat.WEBP_LOSSY
             else -> Bitmap.CompressFormat.JPEG
         }
     }

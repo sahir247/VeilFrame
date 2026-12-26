@@ -1,17 +1,43 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.veilframe.app.privacy
 
 import android.content.Context
-import android.graphics.Typeface
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.checkbox.MaterialCheckBox
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.radiobutton.MaterialRadioButton
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TriStateCheckbox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.dp
+import com.veilframe.app.ui.compose.components.findVfActivity
+import com.veilframe.app.ui.compose.components.showVfExpressiveDialogWindow
 
 /**
  * Granular redactable item representation allowing individual target selection
@@ -22,13 +48,13 @@ data class PiiRedactableItem(
     val piiClass: PiiClass,
     val label: String,
     val subtext: String = "",
-    val defaultChecked: Boolean = (piiClass != PiiClass.PERSON)
+    val defaultChecked: Boolean = (piiClass != PiiClass.PERSON),
 )
 
 /**
- * Shared Material 3 selection dialog for both Image Studio and Video Studio PII auto-redaction.
- * Provides fine-grained item-level checkboxes so users can inspect and toggle individual
- * sensitive items (e.g. selectively hiding one phone number or face) or toggle entire categories.
+ * Shared M3 Expressive Compose selection dialog for both Image Studio and Video Studio
+ * PII auto-redaction. Supports tri-state category checkboxes, granular item toggles,
+ * and redaction mode choice.
  */
 object PiiRedactionDialog {
 
@@ -41,201 +67,38 @@ object PiiRedactionDialog {
         initialStyle: PiiRedactionStyle,
         hasActiveRedactions: Boolean,
         onApply: (Set<String>, PiiRedactionStyle) -> Unit,
-        onClear: (() -> Unit)? = null
+        onClear: (() -> Unit)? = null,
     ) {
-        val density = context.resources.displayMetrics.density
-        val padH = (22 * density).toInt()
-        val padTop = (12 * density).toInt()
-        val gapSm = (8 * density).toInt()
-        val gapMd = (14 * density).toInt()
-
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padTop, padH, gapSm)
-        }
-
-        if (!subtitle.isNullOrBlank()) {
-            root.addView(TextView(context).apply {
-                text = subtitle
-                textSize = 12.5f
-                alpha = 0.78f
-                setPadding(0, 0, 0, gapSm)
-            })
-        }
-
-        val itemCheckBoxes = linkedMapOf<String, MaterialCheckBox>()
-        val categoryMasterBoxes = linkedMapOf<PiiClass, MaterialCheckBox>()
-
-        // Quick action row: Select All / Deselect All
-        val actionRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, gapSm)
-        }
-        val btnSelectAll = MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
-            text = "Select All"
-            textSize = 12f
-            setPadding(0, 0, (12 * density).toInt(), 0)
-            setOnClickListener {
-                for (cb in itemCheckBoxes.values) cb.isChecked = true
-                for (cb in categoryMasterBoxes.values) cb.isChecked = true
-            }
-        }
-        val btnDeselectAll = MaterialButton(context, null, android.R.attr.borderlessButtonStyle).apply {
-            text = "Deselect All"
-            textSize = 12f
-            setOnClickListener {
-                for (cb in itemCheckBoxes.values) cb.isChecked = false
-                for (cb in categoryMasterBoxes.values) cb.isChecked = false
-            }
-        }
-        actionRow.addView(btnSelectAll)
-        actionRow.addView(btnDeselectAll)
-        root.addView(actionRow)
-
-        root.addView(TextView(context).apply {
-            text = "Detected Targets (${items.size})"
-            textSize = 13.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, gapSm / 2, 0, gapSm)
-        })
-
-        val grouped = items.groupBy { it.piiClass }
-        val orderedClasses = grouped.keys.sortedBy { it.ordinal }
-
-        for (piiClass in orderedClasses) {
-            val classItems = grouped[piiClass] ?: continue
-
-            val groupCard = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(0x0CFFFFFF.toInt())
-                setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    setMargins(0, 0, 0, gapSm)
-                }
-            }
-
-            // Master category checkbox
-            val categoryMaster = MaterialCheckBox(context).apply {
-                text = "${piiClass.label} (${classItems.size})"
-                setTypeface(typeface, Typeface.BOLD)
-                textSize = 13f
-                isChecked = classItems.all { it.defaultChecked }
-            }
-            categoryMasterBoxes[piiClass] = categoryMaster
-            groupCard.addView(categoryMaster)
-
-            // Child item checkboxes
-            val childBoxes = mutableListOf<MaterialCheckBox>()
-            var isUpdatingFromMaster = false
-
-            for (item in classItems) {
-                val itemRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding((24 * density).toInt(), 0, 0, (4 * density).toInt())
-                }
-                val cb = MaterialCheckBox(context).apply {
-                    text = item.label
-                    textSize = 12.5f
-                    isChecked = item.defaultChecked
-                }
-                itemCheckBoxes[item.id] = cb
-                childBoxes.add(cb)
-                itemRow.addView(cb)
-
-                if (item.subtext.isNotBlank()) {
-                    val subTv = TextView(context).apply {
-                        text = item.subtext
-                        textSize = 11.5f
-                        alpha = 0.72f
-                        setPadding((32 * density).toInt(), 0, 0, (4 * density).toInt())
+        val activity = context.findVfActivity() ?: return
+        showVfExpressiveDialogWindow(
+            activity = activity,
+            horizontalPadding = 16.dp,
+        ) { dialog ->
+            PiiRedactionDialogContent(
+                title = title,
+                subtitle = subtitle,
+                items = items,
+                availableStyles = availableStyles,
+                initialStyle = initialStyle,
+                hasActiveRedactions = hasActiveRedactions && onClear != null,
+                onApply = { selectedIds, chosenStyle ->
+                    if (selectedIds.isEmpty()) {
+                        Toast.makeText(activity, "Select at least one PII target to redact", Toast.LENGTH_SHORT).show()
+                    } else {
+                        dialog.dismiss()
+                        onApply(selectedIds, chosenStyle)
                     }
-                    itemRow.addView(subTv)
-                }
-                groupCard.addView(itemRow)
-
-                cb.setOnCheckedChangeListener { _, _ ->
-                    if (!isUpdatingFromMaster) {
-                        val allChecked = childBoxes.all { it.isChecked }
-                        categoryMaster.isChecked = allChecked
-                    }
-                }
-            }
-
-            categoryMaster.setOnCheckedChangeListener { _, isChecked ->
-                isUpdatingFromMaster = true
-                for (child in childBoxes) {
-                    child.isChecked = isChecked
-                }
-                isUpdatingFromMaster = false
-            }
-
-            root.addView(groupCard)
-        }
-
-        root.addView(TextView(context).apply {
-            text = "Redaction Mode"
-            textSize = 13.5f
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, gapMd, 0, gapSm)
-        })
-
-        var chosenStyle = availableStyles.firstOrNull { it == initialStyle } ?: availableStyles.first()
-        val radioGroup = RadioGroup(context).apply {
-            orientation = RadioGroup.VERTICAL
-        }
-        val styleIds = linkedMapOf<Int, PiiRedactionStyle>()
-        for (style in availableStyles) {
-            val id = View.generateViewId()
-            styleIds[id] = style
-            val rb = MaterialRadioButton(context).apply {
-                this.id = id
-                text = style.label
-                isChecked = (style == chosenStyle)
-            }
-            radioGroup.addView(rb)
-        }
-        radioGroup.setOnCheckedChangeListener { _, checkedId ->
-            chosenStyle = styleIds[checkedId] ?: chosenStyle
-        }
-        root.addView(radioGroup)
-
-        val scrollView = ScrollView(context).apply {
-            addView(root)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                0,
-                1f
+                },
+                onClear = {
+                    dialog.dismiss()
+                    onClear?.invoke()
+                },
+                onCancel = { dialog.dismiss() },
             )
         }
-
-        val builder = MaterialAlertDialogBuilder(context)
-            .setTitle(title)
-            .setView(scrollView)
-            .setPositiveButton("Redact Selected") { _, _ ->
-                val selectedIds = itemCheckBoxes.filterValues { it.isChecked }.keys
-                if (selectedIds.isEmpty()) {
-                    Toast.makeText(context, "Select at least one PII target to redact", Toast.LENGTH_SHORT).show()
-                } else {
-                    onApply(selectedIds, chosenStyle)
-                }
-            }
-            .setNegativeButton("Cancel", null)
-
-        if (hasActiveRedactions && onClear != null) {
-            builder.setNeutralButton("Clear Active") { _, _ ->
-                onClear()
-            }
-        }
-
-        builder.show()
     }
 
-    /**
-     * Legacy category-level adapter for backward compatibility.
-     */
+    /** Legacy category-level adapter for backward compatibility. */
     fun showSelectionDialog(
         context: Context,
         title: String,
@@ -246,7 +109,7 @@ object PiiRedactionDialog {
         initialStyle: PiiRedactionStyle,
         hasActiveRedactions: Boolean,
         onApply: (Set<PiiClass>, PiiRedactionStyle) -> Unit,
-        onClear: (() -> Unit)? = null
+        onClear: (() -> Unit)? = null,
     ) {
         val syntheticItems = mutableListOf<PiiRedactableItem>()
         for ((piiClass, count) in countsByClass) {
@@ -256,11 +119,10 @@ object PiiRedactionDialog {
                     id = "${piiClass.name}_$i",
                     piiClass = piiClass,
                     label = if (count == 1) piiClass.label else "${piiClass.label} #${i + 1}",
-                    subtext = detail
+                    subtext = detail,
                 )
             }
         }
-
         showItemSelectionDialog(
             context = context,
             title = title,
@@ -273,7 +135,204 @@ object PiiRedactionDialog {
                 val chosenClasses = syntheticItems.filter { it.id in selectedIds }.map { it.piiClass }.toSet()
                 onApply(chosenClasses, chosenStyle)
             },
-            onClear = onClear
+            onClear = onClear,
         )
+    }
+}
+
+@Composable
+private fun PiiRedactionDialogContent(
+    title: String,
+    subtitle: String?,
+    items: List<PiiRedactableItem>,
+    availableStyles: List<PiiRedactionStyle>,
+    initialStyle: PiiRedactionStyle,
+    hasActiveRedactions: Boolean,
+    onApply: (Set<String>, PiiRedactionStyle) -> Unit,
+    onClear: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val checkedMap = remember(items) {
+        mutableStateMapOf<String, Boolean>().apply {
+            items.forEach { put(it.id, it.defaultChecked) }
+        }
+    }
+    var chosenStyle by remember(availableStyles, initialStyle) {
+        mutableStateOf(availableStyles.firstOrNull { it == initialStyle } ?: availableStyles.first())
+    }
+    val grouped = remember(items) {
+        items.groupBy { it.piiClass }.entries.sortedBy { it.key.ordinal }
+    }
+    val selectedCount = checkedMap.values.count { it }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 640.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            color = colors.onSurface,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Detected targets (${items.size})",
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = colors.onSurface,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(
+                    onClick = { items.forEach { checkedMap[it.id] = true } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("All") }
+                TextButton(
+                    onClick = { items.forEach { checkedMap[it.id] = false } },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("None") }
+            }
+        }
+        grouped.forEach { (piiClass, classItems) ->
+            val classCheckedCount = classItems.count { checkedMap[it.id] == true }
+            val triState = when (classCheckedCount) {
+                0 -> ToggleableState.Off
+                classItems.size -> ToggleableState.On
+                else -> ToggleableState.Indeterminate
+            }
+            Surface(
+                color = colors.surfaceContainerLow,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable {
+                                val next = triState != ToggleableState.On
+                                classItems.forEach { checkedMap[it.id] = next }
+                            }
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        TriStateCheckbox(state = triState, onClick = null)
+                        Text(
+                            text = "${piiClass.label} (${classItems.size})",
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            color = colors.onSurface,
+                        )
+                    }
+                    classItems.forEach { item ->
+                        val isChecked = checkedMap[item.id] == true
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable { checkedMap[item.id] = !isChecked }
+                                .padding(start = 32.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
+                        ) {
+                            Checkbox(checked = isChecked, onCheckedChange = null)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurface,
+                                )
+                                if (item.subtext.isNotBlank()) {
+                                    Text(
+                                        text = item.subtext,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            text = "Redaction mode",
+            style = MaterialTheme.typography.titleSmallEmphasized,
+            color = colors.onSurface,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            availableStyles.forEachIndexed { index, style ->
+                val isSelected = style == chosenStyle
+                SegmentedListItem(
+                    checked = isSelected,
+                    onCheckedChange = { chosenStyle = style },
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = availableStyles.size),
+                    colors = ListItemDefaults.segmentedColors(
+                        containerColor = colors.surfaceContainerLow,
+                        selectedContainerColor = colors.secondaryContainer,
+                        contentColor = colors.onSurface,
+                        selectedContentColor = colors.onSecondaryContainer,
+                    ),
+                    leadingContent = {
+                        RadioButton(selected = isSelected, onClick = null)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(
+                        text = style.label,
+                        style = if (isSelected) {
+                            MaterialTheme.typography.titleSmallEmphasized
+                        } else {
+                            MaterialTheme.typography.bodyMedium
+                        },
+                    )
+                }
+            }
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasActiveRedactions) {
+                TextButton(
+                    onClick = onClear,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Clear Active")
+                }
+            }
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+            Button(
+                onClick = { onApply(checkedMap.filterValues { it }.keys.toSet(), chosenStyle) },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(if (selectedCount > 0) "Redact ($selectedCount)" else "Redact Selected")
+            }
+        }
     }
 }

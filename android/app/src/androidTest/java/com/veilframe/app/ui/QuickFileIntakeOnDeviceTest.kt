@@ -2,17 +2,20 @@ package com.veilframe.app.ui
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.graphics.Color
 import android.net.Uri
-import android.view.View
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.google.android.material.button.MaterialButton
+import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.veilframe.app.MainActivity
-import com.veilframe.app.R
+import com.veilframe.app.ui.compose.home.HomeIntakeKind
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -27,191 +30,116 @@ class QuickFileIntakeOnDeviceTest {
     private lateinit var testImageUri: Uri
     private lateinit var testVideoUri: Uri
     private lateinit var testPdfUri: Uri
-
     private lateinit var testMarkdownUri: Uri
 
     @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-
-        val imgFile = File(context.cacheDir, "test_sample_photo.jpg").apply {
-            if (!exists()) writeBytes(ByteArray(1024) { 0x55 })
-        }
+    fun setup() {
+        context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context)
+        val imgFile = File(context.cacheDir, "test_intake_photo.png")
+        val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.DKGRAY) }
+        FileOutputStream(imgFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bmp.recycle()
         testImageUri = Uri.fromFile(imgFile)
 
-        val vidFile = File(context.cacheDir, "test_sample_video.mp4").apply {
-            if (!exists()) writeBytes(ByteArray(2048) { 0x66 })
-        }
+        val vidFile = File(context.cacheDir, "test_intake_clip.mp4").apply { writeBytes(ByteArray(256)) }
         testVideoUri = Uri.fromFile(vidFile)
 
-        val pdfFile = File(context.cacheDir, "test_sample_doc.pdf").apply {
-            if (!exists()) writeBytes(ByteArray(1024) { 0x77 })
+        val pdfFile = File(context.cacheDir, "test_intake_doc.pdf")
+        PDDocument().use { document ->
+            val page = PDPage()
+            document.addPage(page)
+            PDPageContentStream(document, page).use { content ->
+                content.beginText()
+                content.setFont(PDType1Font.HELVETICA_BOLD, 14f)
+                content.newLineAtOffset(40f, 700f)
+                content.showText("VeilFrame Compose Intake Test")
+                content.endText()
+            }
+            FileOutputStream(pdfFile).use { document.save(it) }
         }
         testPdfUri = Uri.fromFile(pdfFile)
 
         val mdFile = File(context.cacheDir, "test_sample_notes.md").apply {
-            if (!exists()) writeText("# Sample Markdown\n\nVeilFrame Intelligent Forensics")
+            writeText("# Sample Markdown\n\nVeilFrame Compose Intake Test")
         }
         testMarkdownUri = Uri.fromFile(mdFile)
     }
 
+    private fun awaitState(
+        scenario: ActivityScenario<MainActivity>,
+        timeoutMs: Long = 3_000L,
+        predicate: (MainActivity) -> Boolean,
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            var matched = false
+            scenario.onActivity { activity -> matched = predicate(activity) }
+            if (matched) return
+            Thread.sleep(25)
+        }
+    }
+
     @Test
-    fun testUnmountedIntakeLayoutHasUniformButtonsAndNoTextClipping() {
+    fun testUnmountedIntakeStateStartsEmpty() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
-            val btnPhoto = activity.findViewById<MaterialButton>(R.id.btnHomeIntakePhoto)
-            val btnVideo = activity.findViewById<MaterialButton>(R.id.btnHomeIntakeVideo)
-            val btnDoc = activity.findViewById<MaterialButton>(R.id.btnHomeIntakeDoc)
-            val btnBrowse = activity.findViewById<MaterialButton>(R.id.btnHomeIntakeBrowse)
-
-            assertNotNull(btnPhoto)
-            assertNotNull(btnVideo)
-            assertNotNull(btnDoc)
-            assertNotNull(btnBrowse)
-
-            assertEquals("Photo", btnPhoto.text.toString())
-            assertEquals("Video", btnVideo.text.toString())
-            assertEquals("PDF", btnDoc.text.toString())
-            assertEquals("Browse Any File...", btnBrowse.text.toString())
+            assertFalse(activity.homeFileIntakeCoordinator.uiState.hasFile)
         }
         scenario.close()
     }
 
     @Test
-    fun testImageFileIntakeRecommendsFlagshipImageStudio() {
+    fun testImageFileIntakeRecommendsImageStudioAndLocationRemoval() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             activity.handleHomeFileIntake(testImageUri)
-
-            val layoutMounted = activity.findViewById<View>(R.id.layoutHomeIntakeMounted)
-            val layoutPickers = activity.findViewById<View>(R.id.layoutHomeIntakePickers)
-            val btnEngine1 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine1)
-            val btnEngine2 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine2)
-            val btnEngine3 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine3)
-
-            assertEquals(View.VISIBLE, layoutMounted.visibility)
-            assertEquals(View.GONE, layoutPickers.visibility)
-
-            // Primary hero recommendation: Image Studio
-            assertEquals("Open in Image Studio", btnEngine1.text.toString())
-            // Secondary matched action pair: AI Upscale and Remove BG
-            assertEquals("AI Upscale", btnEngine2.text.toString())
-            assertEquals("Remove BG", btnEngine3.text.toString())
         }
+        awaitState(scenario) { activity ->
+            val st = activity.homeFileIntakeCoordinator.uiState
+            st.hasFile && !st.isLoadingMetadata && st.actions.isNotEmpty()
+        }
+        var labels = emptyList<String>()
+        var kind: HomeIntakeKind? = null
+        scenario.onActivity { activity ->
+            val st = activity.homeFileIntakeCoordinator.uiState
+            kind = st.kind
+            labels = st.actions.map { it.label }
+        }
+        assertEquals(HomeIntakeKind.PHOTO, kind)
+        assertTrue(labels.contains("Open in Image Studio"))
+        assertTrue(labels.contains("Remove location data"))
         scenario.close()
     }
 
     @Test
-    fun testVideoFileIntakeRecommendsFlagshipVideoStudio() {
+    fun testVideoPdfMarkdownAndClearTransitions() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testVideoUri)
-
-            val btnEngine1 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine1)
-            val btnEngine2 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine2)
-            val btnEngine3 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine3)
-
-            assertEquals("Open in Video Studio", btnEngine1.text.toString())
-            assertEquals("Remove Metadata", btnEngine2.text.toString())
-            assertEquals("Motion Lab", btnEngine3.text.toString())
+        for ((uri, expectedKind, expectedLabel) in listOf(
+            Triple(testVideoUri, HomeIntakeKind.VIDEO, "Open in Video Studio"),
+            Triple(testPdfUri, HomeIntakeKind.PDF, "PDF Quick Tool"),
+            Triple(testMarkdownUri, HomeIntakeKind.MARKDOWN, "View Markdown"),
+        )) {
+            scenario.onActivity { activity -> activity.handleHomeFileIntake(uri) }
+            awaitState(scenario) { activity ->
+                val st = activity.homeFileIntakeCoordinator.uiState
+                st.kind == expectedKind && !st.isLoadingMetadata && st.actions.isNotEmpty()
+            }
+            var actualKind: HomeIntakeKind? = null
+            var labels = emptyList<String>()
+            scenario.onActivity { activity ->
+                val st = activity.homeFileIntakeCoordinator.uiState
+                actualKind = st.kind
+                labels = st.actions.map { it.label }
+            }
+            assertEquals(expectedKind, actualKind)
+            assertTrue("Expected $expectedLabel in $labels", expectedLabel in labels)
         }
-        scenario.close()
-    }
 
-    @Test
-    fun testPdfFileIntakeRecommendsQuickToolAndSignature() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testPdfUri)
-
-            val btnEngine1 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine1)
-            val btnEngine2 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine2)
-            val btnEngine3 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine3)
-
-            assertEquals("PDF Quick Tool", btnEngine1.text.toString())
-            assertEquals("Extract Text", btnEngine2.text.toString())
-            assertEquals("Verify Signature", btnEngine3.text.toString())
-        }
-        scenario.close()
-    }
-
-    @Test
-    fun testMarkdownFileIntakeRecommendsViewerAndExporters() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testMarkdownUri)
-
-            val btnEngine1 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine1)
-            val btnEngine2 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine2)
-            val btnEngine3 = activity.findViewById<MaterialButton>(R.id.btnSuggestEngine3)
-
-            assertEquals("View Markdown", btnEngine1.text.toString())
-            assertEquals("Save as PDF", btnEngine2.text.toString())
-            assertEquals("Save as DOCX", btnEngine3.text.toString())
-        }
-        scenario.close()
-    }
-
-    @Test
-    fun testClearFileIntakeRestoresUnmountedPickers() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testImageUri)
-            val layoutMounted = activity.findViewById<View>(R.id.layoutHomeIntakeMounted)
-            assertEquals(View.VISIBLE, layoutMounted.visibility)
-
             activity.clearHomeFileIntake()
-            val layoutPickers = activity.findViewById<View>(R.id.layoutHomeIntakePickers)
-            assertEquals(View.GONE, layoutMounted.visibility)
-            assertEquals(View.VISIBLE, layoutPickers.visibility)
+            assertFalse(activity.homeFileIntakeCoordinator.uiState.hasFile)
         }
-        scenario.close()
-    }
-
-    @Test
-    fun testCaptureMountedCardVisual() {
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testImageUri)
-            val card = activity.findViewById<View>(R.id.cardHomeFileIntake)
-            card.post {
-                val bitmap = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                card.draw(canvas)
-                FileOutputStream(File(context.cacheDir, "intake_card_image.png")).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-            }
-        }
-        Thread.sleep(1500)
-
-        scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testPdfUri)
-            val card = activity.findViewById<View>(R.id.cardHomeFileIntake)
-            card.post {
-                val bitmap = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                card.draw(canvas)
-                FileOutputStream(File(context.cacheDir, "intake_card_pdf.png")).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-            }
-        }
-        Thread.sleep(1500)
-
-        scenario.onActivity { activity ->
-            activity.handleHomeFileIntake(testMarkdownUri)
-            val card = activity.findViewById<View>(R.id.cardHomeFileIntake)
-            card.post {
-                val bitmap = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                card.draw(canvas)
-                FileOutputStream(File(context.cacheDir, "intake_card_markdown.png")).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-            }
-        }
-        Thread.sleep(1500)
         scenario.close()
     }
 }

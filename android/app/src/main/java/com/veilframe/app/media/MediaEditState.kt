@@ -261,7 +261,9 @@ data class ImageOutputConfig(
     var compressionMode: String = "percentage", // "percentage" or "target_size"
     var targetSizeKb: Int? = null,
     var targetSizeBytes: Long? = null,
-    var outputFileName: String = ""
+    var outputFileName: String = "",
+    /** Optional physical print density (36..1200 DPI). Null keeps encoder default. */
+    var dpi: Int? = null,
 )
 
 /**
@@ -283,6 +285,7 @@ data class VideoEditState(
     var flipV: Boolean = false,
     var rotationAngle: Int = 0, // 0, 90, 180, 270
     var customCropPercent: Int = 0,
+    var customCropSpec: CropSpec? = null,
     var fps: Int? = null,
     var colorProfile: String = "Original",
     var dynamicCropFilter: String? = null,
@@ -308,6 +311,7 @@ data class VideoEditState(
                 flipV ||
                 (rotationAngle != 0) ||
                 (customCropPercent > 0) ||
+                (customCropSpec != null && !customCropSpec!!.isIdentity()) ||
                 (fps != null) ||
                 (!dynamicCropFilter.isNullOrBlank()) ||
                 isStabilized ||
@@ -324,6 +328,7 @@ data class VideoEditState(
                 flipV ||
                 (rotationAngle != 0) ||
                 (customCropPercent > 0) ||
+                (customCropSpec != null && !customCropSpec!!.isIdentity()) ||
                 (fps != null && fps!! > 0) ||
                 (!dynamicCropFilter.isNullOrBlank()) ||
                 isStabilized ||
@@ -355,6 +360,7 @@ data class VideoEditState(
         flipV = false
         rotationAngle = 0
         customCropPercent = 0
+        customCropSpec = null
         fps = null
         dynamicCropFilter = null
         isStabilized = false
@@ -382,6 +388,7 @@ data class VideoEditState(
         flipV = other.flipV
         rotationAngle = other.rotationAngle
         customCropPercent = other.customCropPercent
+        customCropSpec = other.customCropSpec
         fps = other.fps
         colorProfile = other.colorProfile
         dynamicCropFilter = other.dynamicCropFilter

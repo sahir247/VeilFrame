@@ -6,13 +6,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.veilframe.app.databinding.LayoutPdfExtractPagesBinding
-import com.veilframe.app.databinding.LayoutPdfExtractTextBinding
-import com.veilframe.app.databinding.LayoutPdfFlattenBinding
-import com.veilframe.app.databinding.LayoutPdfImpositionBinding
-import com.veilframe.app.databinding.LayoutPdfQuickToolBinding
-import com.veilframe.app.databinding.LayoutPdfStudioBinding
-import com.veilframe.app.databinding.LayoutPdfWatermarkBinding
+import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.navigation.MainNavigationController
 import com.veilframe.app.navigation.ScreenState
 import com.veilframe.app.navigation.ToolWorkStateContract
@@ -67,9 +61,14 @@ class PdfSuiteCoordinator(
     lateinit var quickToolController: PdfQuickToolController
         private set
 
+    val isQuickToolControllerInitialized: Boolean
+        get() = ::quickToolController.isInitialized
+
     // Pending export bytes
     private var pendingWatermarkSaveBytes: ByteArray? = null
     private var pendingExtractTextSaveBytes: ByteArray? = null
+    private var pendingExtractTextSaveFile: File? = null
+    private var pendingExtractTextSaveMessage: String = "Extracted document saved"
     private var pendingExtractPagesSaveBytes: ByteArray? = null
     private var pendingFlattenSaveFile: File? = null
     private var pendingImpositionSaveBytes: ByteArray? = null
@@ -97,8 +96,7 @@ class PdfSuiteCoordinator(
             var successful = false
             try {
                 PdfFileExport.copyAndDelete(file) {
-                    activity.contentResolver.openOutputStream(destination)
-                        ?: throw IOException("Unable to open destination document")
+                    PdfFileExport.openTruncatingOutputStream(activity.contentResolver, destination)
                 }
                 successful = true
                 withContext(Dispatchers.Main) {
@@ -114,6 +112,36 @@ class PdfSuiteCoordinator(
                 file.delete()
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                     onComplete?.invoke(successful)
+                }
+            }
+        }
+    }
+
+    private fun savePendingBytes(
+        bytes: ByteArray,
+        destination: Uri,
+        successMessage: String,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
+        scope.launch(Dispatchers.IO) {
+            var successful = false
+            try {
+                writeBytesToDestination(activity.contentResolver, destination, bytes)
+                successful = true
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(activity, successMessage, Toast.LENGTH_LONG).show()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                if (onComplete != null) {
+                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                        onComplete.invoke(successful)
+                    }
                 }
             }
         }
@@ -136,20 +164,15 @@ class PdfSuiteCoordinator(
             pendingWatermarkSaveBytes = null
             pendingWatermarkSaveFile = null
             if (file != null) {
-                savePendingFile(file, destUri, "Watermarked PDF saved")
-            } else if (destUri != null && bytes != null) {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Watermarked PDF saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                savePendingFile(file, destUri, "Watermarked PDF saved") { success ->
+                    if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
                 }
+            } else if (destUri != null && bytes != null) {
+                savePendingBytes(bytes, destUri, "Watermarked PDF saved") { success ->
+                    if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
+                }
+            } else {
+                if (::watermarkController.isInitialized) watermarkController.onSaveResult(false)
             }
         }
 
@@ -162,23 +185,33 @@ class PdfSuiteCoordinator(
             }
         }
 
+    private val extractTextImagesPickerLauncher: ActivityResultLauncher<Array<String>> =
+        activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (!uris.isNullOrEmpty()) {
+                uris.forEach { safStorageManager.persistReadPermission(it) }
+                workspaceHost.getOrInflatePdfExtractText()
+                extractTextController.handleImagesSelected(uris)
+            }
+        }
+
     private val extractTextSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
             val bytes = pendingExtractTextSaveBytes
+            val file = pendingExtractTextSaveFile
+            val msg = pendingExtractTextSaveMessage
             pendingExtractTextSaveBytes = null
-            if (destUri != null && bytes != null) {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Extracted text saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+            pendingExtractTextSaveFile = null
+            pendingExtractTextSaveMessage = "Extracted document saved"
+            if (file != null) {
+                savePendingFile(file, destUri, msg) { success ->
+                    if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
                 }
+            } else if (destUri != null && bytes != null) {
+                savePendingBytes(bytes, destUri, msg) { success ->
+                    if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
+                }
+            } else {
+                if (::extractTextController.isInitialized) extractTextController.onSaveResult(false)
             }
         }
 
@@ -198,20 +231,15 @@ class PdfSuiteCoordinator(
             pendingExtractPagesSaveBytes = null
             pendingExtractPagesSaveFile = null
             if (file != null) {
-                savePendingFile(file, destUri, "Extracted pages saved")
-            } else if (destUri != null && bytes != null) {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Extracted pages saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                savePendingFile(file, destUri, "Extracted pages saved") { success ->
+                    if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
                 }
+            } else if (destUri != null && bytes != null) {
+                savePendingBytes(bytes, destUri, "Extracted pages saved") { success ->
+                    if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
+                }
+            } else {
+                if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(false)
             }
         }
 
@@ -228,27 +256,12 @@ class PdfSuiteCoordinator(
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
             val file = pendingFlattenSaveFile
             pendingFlattenSaveFile = null
-            if (destUri == null || file == null) {
-                file?.delete()
-            } else {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val output = activity.contentResolver.openOutputStream(destUri)
-                            ?: throw IOException("Unable to open destination document")
-                        output.use { destination ->
-                            file.inputStream().use { source -> source.copyTo(destination) }
-                        }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Flattened PDF saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    } finally {
-                        file.delete()
-                    }
+            if (file != null) {
+                savePendingFile(file, destUri, "Flattened PDF saved") { success ->
+                    if (::flattenController.isInitialized) flattenController.onSaveResult(success)
                 }
+            } else {
+                if (::flattenController.isInitialized) flattenController.onSaveResult(false)
             }
         }
 
@@ -268,20 +281,15 @@ class PdfSuiteCoordinator(
             pendingImpositionSaveBytes = null
             pendingImpositionSaveFile = null
             if (file != null) {
-                savePendingFile(file, destUri, "Print imposition PDF saved")
-            } else if (destUri != null && bytes != null) {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Print imposition PDF saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                savePendingFile(file, destUri, "Print imposition PDF saved") { success ->
+                    if (::impositionController.isInitialized) impositionController.onSaveResult(success)
                 }
+            } else if (destUri != null && bytes != null) {
+                savePendingBytes(bytes, destUri, "Print imposition PDF saved") { success ->
+                    if (::impositionController.isInitialized) impositionController.onSaveResult(success)
+                }
+            } else {
+                if (::impositionController.isInitialized) impositionController.onSaveResult(false)
             }
         }
 
@@ -314,34 +322,18 @@ class PdfSuiteCoordinator(
                     quickToolController.onSaveResult(success)
                 }
             } else if (destUri != null && bytes != null) {
-                scope.launch(Dispatchers.IO) {
-                    var successful = false
-                    try {
-                        activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                            ?: throw IOException("Unable to open destination document")
-                        successful = true
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Processed PDF saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    } finally {
-                        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
-                            quickToolController.onSaveResult(successful)
-                        }
-                    }
+                savePendingBytes(bytes, destUri, "Processed PDF saved") { success ->
+                    quickToolController.onSaveResult(success)
                 }
             } else {
                 quickToolController.onSaveResult(false)
             }
         }
 
-    fun initPdfStudio(binding: LayoutPdfStudioBinding) {
+    fun initPdfStudio(composeView: ComposeView) {
         studioController = PdfStudioController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             onOpenMerge = { openQuickTool(PdfQuickToolController.QuickMode.MERGE) },
             onOpenSplit = { openQuickTool(PdfQuickToolController.QuickMode.SPLIT) },
             onOpenReorder = { openQuickTool(PdfQuickToolController.QuickMode.REORDER) },
@@ -351,7 +343,10 @@ class PdfSuiteCoordinator(
             onOpenCompress = { openQuickTool(PdfQuickToolController.QuickMode.COMPRESS) },
             onOpenPdfToImage = { openQuickTool(PdfQuickToolController.QuickMode.PDF_TO_IMAGE) },
             onOpenImageToPdf = { openQuickTool(PdfQuickToolController.QuickMode.IMAGE_TO_PDF) },
-            onOpenExtractText = { openExtractText() },
+            onOpenExtractText = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.TEXT_AND_OCR) },
+            onOpenToExcel = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.EXCEL) },
+            onOpenToWord = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.WORD) },
+            onOpenImageSearchablePdf = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.SEARCHABLE_PDF) },
             onOpenHtmlToPdf = { openQuickTool(PdfQuickToolController.QuickMode.HTML_TO_PDF) },
             onOpenDocToPdf = { openQuickTool(PdfQuickToolController.QuickMode.DOC_TO_PDF) },
             onOpenLock = { openQuickTool(PdfQuickToolController.QuickMode.LOCK) },
@@ -367,10 +362,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfWatermark(binding: LayoutPdfWatermarkBinding) {
+    fun initPdfWatermark(composeView: ComposeView) {
         watermarkController = PdfWatermarkController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { watermarkPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { bytes, fileName ->
@@ -395,24 +390,41 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfExtractText(binding: LayoutPdfExtractTextBinding) {
+    fun initPdfExtractText(composeView: ComposeView) {
         extractTextController = PdfExtractTextController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { extractTextPickerLauncher.launch(arrayOf("application/pdf")) },
+            onPickImagesRequest = { extractTextImagesPickerLauncher.launch(arrayOf("image/*")) },
             onSaveTextRequest = { bytes, fileName ->
+                pendingExtractTextSaveFile?.delete()
+                pendingExtractTextSaveFile = null
                 pendingExtractTextSaveBytes = bytes
+                pendingExtractTextSaveMessage = "Extracted text saved"
                 extractTextSaveLauncher.launch(fileName to "text/plain")
+            },
+            onSaveFileFromDiskRequest = { file, fileName, mimeType ->
+                pendingExtractTextSaveFile?.delete()
+                pendingExtractTextSaveFile = file
+                pendingExtractTextSaveBytes = null
+                pendingExtractTextSaveMessage = "Saved $fileName"
+                try {
+                    extractTextSaveLauncher.launch(fileName to mimeType)
+                } catch (error: Exception) {
+                    pendingExtractTextSaveFile = null
+                    file.delete()
+                    throw error
+                }
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
     }
 
-    fun initPdfExtractPages(binding: LayoutPdfExtractPagesBinding) {
+    fun initPdfExtractPages(composeView: ComposeView) {
         extractPagesController = PdfExtractPagesController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { extractPagesPickerLauncher.launch(arrayOf("application/pdf")) },
             onSaveFileRequest = { bytes, fileName ->
@@ -451,10 +463,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfFlatten(binding: LayoutPdfFlattenBinding) {
+    fun initPdfFlatten(composeView: ComposeView) {
         flattenController = PdfFlattenController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { flattenPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { file, fileName ->
@@ -470,10 +482,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfImposition(binding: LayoutPdfImpositionBinding) {
+    fun initPdfImposition(composeView: ComposeView) {
         impositionController = PdfImpositionController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { impositionPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { bytes, fileName ->
@@ -498,10 +510,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfQuickTool(binding: LayoutPdfQuickToolBinding) {
+    fun initPdfQuickTool(composeView: ComposeView) {
         quickToolController = PdfQuickToolController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickFileRequest = { mimes, multiple ->
                 if (multiple) {
@@ -572,7 +584,10 @@ class PdfSuiteCoordinator(
         log("[UI] Opened Watermark PDF workspace.")
     }
 
-    fun openExtractText() {
+    fun openExtractText(
+        preset: com.veilframe.app.pdf.operations.DocumentExportPreset =
+            com.veilframe.app.pdf.operations.DocumentExportPreset.TEXT_AND_OCR
+    ) {
         if (!canNavigate()) return
         discardInactiveResources()
         onClearBackTimer()
@@ -581,8 +596,11 @@ class PdfSuiteCoordinator(
             onSaveActiveToolState()
         }
         workspaceHost.getOrInflatePdfExtractText()
+        if (::extractTextController.isInitialized) {
+            extractTextController.setPreset(preset)
+        }
         navigationController.showPdfExtractTextScreen()
-        log("[UI] Opened Extract Text & OCR workspace.")
+        log("[UI] Opened ${preset.title} workspace.")
     }
 
     fun openExtractPages() {
@@ -682,5 +700,16 @@ class PdfSuiteCoordinator(
         if (::flattenController.isInitialized) flattenController.discardAndReleaseAllResources()
         if (::impositionController.isInitialized) impositionController.discardAndReleaseAllResources()
         if (::quickToolController.isInitialized) quickToolController.discardAndReleaseAllResources()
+    }
+
+    companion object {
+        internal fun writeBytesToDestination(
+            contentResolver: android.content.ContentResolver,
+            destination: Uri,
+            bytes: ByteArray
+        ) {
+            val stream = PdfFileExport.openTruncatingOutputStream(contentResolver, destination)
+            stream.use { it.write(bytes) }
+        }
     }
 }

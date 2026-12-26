@@ -2,6 +2,7 @@
   'use strict';
 
   let currentToc = [];
+  let activeRenderId = "";
   let searchMatches = [];
   let currentSearchIndex = -1;
   let isDarkMode = true;
@@ -23,10 +24,11 @@
   }, { passive: true });
 
   window.VeilFrameMarkdown = {
-    render: function(markdownText, baseUri) {
+    render: function(markdownText, baseUri, renderId = "") {
+      activeRenderId = renderId;
       try {
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-          window.VeilFrameBridge.onStageChanged('RENDERING');
+          window.VeilFrameBridge.onStageChanged(renderId, 'RENDERING');
         }
 
         currentToc = [];
@@ -42,10 +44,10 @@
           frontMatterEl.style.display = 'none';
           emptyEl.style.display = 'block';
           if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onTableOfContents === 'function') {
-            window.VeilFrameBridge.onTableOfContents('[]');
+            window.VeilFrameBridge.onTableOfContents(renderId, '[]');
           }
           if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-            window.VeilFrameBridge.onRenderFinished();
+            window.VeilFrameBridge.onRenderFinished(renderId);
           }
           return;
         }
@@ -239,6 +241,9 @@
               resolvedHref = '/__vf_resource__?path=' + encodeURIComponent(href) + '&base=' + encodeURIComponent(baseUri);
             }
           }
+          if (!isSafeUrl(resolvedHref, true)) {
+            resolvedHref = '';
+          }
           const titleAttr = title ? ' title="' + escapeHtml(title) + '"' : '';
           return '<img src="' + escapeHtml(resolvedHref) + '" alt="' + escapeHtml(text || '') + '"' + titleAttr + ' loading="lazy" style="max-width: 100%; height: auto; border-radius: 6px;">';
         };
@@ -255,19 +260,21 @@
             title = legacyTitle || '';
             content = legacyText || '';
           }
+          const safeHref = isSafeUrl(href, false) ? href : '#';
           const titleAttr = title ? ' title="' + escapeHtml(title) + '"' : '';
-          return '<a href="' + escapeHtml(href) + '"' + titleAttr + ' target="_blank" rel="noopener noreferrer">' + content + '</a>';
+          return '<a href="' + escapeHtml(safeHref) + '"' + titleAttr + ' target="_blank" rel="noopener noreferrer">' + content + '</a>';
         };
 
-        // 4. Parse Markdown into HTML
-        let html = marked.parse(content, {
+        // 4. Parse Markdown and sanitize decoded DOM allowlist BEFORE restoring trusted offline KaTeX math.
+        const rawHtml = marked.parse(content, {
           renderer: renderer,
           gfm: true,
           breaks: true,
           pedantic: false
         });
+        let html = sanitizeHtml(rawHtml);
 
-        // 5. Restore Math with KaTeX
+        // 5. Restore Math with KaTeX (trust=false prevents \href{javascript:...} and \htmlData injection)
         for (let i = 0; i < mathPlaceholders.length; i++) {
           const item = mathPlaceholders[i];
           let renderedMath = '';
@@ -281,7 +288,7 @@
                 displayMode: item.display,
                 throwOnError: false,
                 strict: false,
-                trust: true
+                trust: false
               });
             } catch (e) {
               renderedMath = '<span class="katex-error">' + escapeHtml(item.math) + '</span>';
@@ -292,7 +299,7 @@
           html = html.split(item.id).join(renderedMath);
         }
 
-        bodyEl.innerHTML = sanitizeHtml(html);
+        bodyEl.innerHTML = html;
 
         // Resolve relative paths in raw HTML <img> tags if baseUri is provided
         if (baseUri) {
@@ -308,18 +315,18 @@
 
         // 6. Notify TOC to Kotlin immediately
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onTableOfContents === 'function') {
-          window.VeilFrameBridge.onTableOfContents(JSON.stringify(currentToc));
+          window.VeilFrameBridge.onTableOfContents(renderId, JSON.stringify(currentToc));
         }
 
         // 7. Check for Mermaid Diagrams
         const hasMermaid = document.querySelectorAll('.mermaid').length > 0;
         if (hasMermaid) {
-          renderMermaidDiagrams();
+          renderMermaidDiagrams(renderId);
         } else {
           // No Mermaid: document is fully rendered immediately
           requestAnimationFrame(function() {
             if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-              window.VeilFrameBridge.onRenderFinished();
+              window.VeilFrameBridge.onRenderFinished(renderId);
             }
           });
         }
@@ -327,12 +334,12 @@
       } catch (renderErr) {
         console.error('[MARKDOWN] Render error:', renderErr);
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderError === 'function') {
-          window.VeilFrameBridge.onRenderError('RENDERING', renderErr.message || String(renderErr));
+          window.VeilFrameBridge.onRenderError(renderId, 'RENDERING', renderErr.message || String(renderErr));
         }
       }
     },
 
-    setTheme: function(theme) {
+    setTheme: function(theme, beforeRender = false) {
       isDarkMode = (theme === 'dark');
       document.body.className = document.body.className.replace(/theme-(dark|light)/g, '').trim();
       document.body.classList.add(isDarkMode ? 'theme-dark' : 'theme-light');
@@ -350,7 +357,7 @@
             securityLevel: 'strict',
             fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
           });
-          renderMermaidDiagrams();
+          if (!beforeRender) renderMermaidDiagrams(activeRenderId);
         } catch (e) {}
       }
     },
@@ -470,7 +477,7 @@
   let mermaidCallbacks = [];
   let mermaidLoadError = null;
 
-  function loadMermaidAsync(callback) {
+  function loadMermaidAsync(renderId, callback) {
     if (typeof mermaid !== 'undefined' && isMermaidLoaded) {
       callback(null);
       return;
@@ -485,7 +492,7 @@
     }
     isMermaidLoading = true;
     if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-      window.VeilFrameBridge.onStageChanged('MERMAID_LOADING');
+      window.VeilFrameBridge.onStageChanged(renderId, 'MERMAID_LOADING');
     }
 
     const script = document.createElement('script');
@@ -505,7 +512,7 @@
         console.warn('[MARKDOWN] Mermaid init error:', e);
       }
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-        window.VeilFrameBridge.onStageChanged('MERMAID_RENDERING');
+        window.VeilFrameBridge.onStageChanged(renderId, 'MERMAID_RENDERING');
       }
       const cbs = mermaidCallbacks.slice();
       mermaidCallbacks = [];
@@ -516,7 +523,7 @@
       mermaidLoadError = new Error('Failed to load local mermaid asset');
       console.error('[MARKDOWN] Failed to load local mermaid asset:', err);
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderError === 'function') {
-        window.VeilFrameBridge.onRenderError('MERMAID_LOADING', 'Failed to load local mermaid asset');
+        window.VeilFrameBridge.onRenderError(renderId, 'MERMAID_LOADING', 'Failed to load local mermaid asset');
       }
       const cbs = mermaidCallbacks.slice();
       mermaidCallbacks = [];
@@ -525,16 +532,17 @@
     document.head.appendChild(script);
   }
 
-  function renderMermaidDiagrams() {
+  function renderMermaidDiagrams(renderId) {
     const containers = document.querySelectorAll('.mermaid');
     if (containers.length === 0) {
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-        window.VeilFrameBridge.onRenderFinished();
+        window.VeilFrameBridge.onRenderFinished(renderId);
       }
       return;
     }
 
-    loadMermaidAsync(function(err) {
+    loadMermaidAsync(renderId, function(err) {
+      if (renderId !== activeRenderId) return;
       if (err) {
         containers.forEach(function(el) {
           const source = el.getAttribute('data-source') ? decodeURIComponent(el.getAttribute('data-source')) : el.textContent;
@@ -544,13 +552,13 @@
                          '</div>';
         });
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-          window.VeilFrameBridge.onRenderFinished();
+          window.VeilFrameBridge.onRenderFinished(renderId);
         }
         return;
       }
 
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-        window.VeilFrameBridge.onStageChanged('MERMAID_RENDERING');
+        window.VeilFrameBridge.onStageChanged(renderId, 'MERMAID_RENDERING');
       }
 
       const promises = [];
@@ -558,7 +566,7 @@
         const source = el.getAttribute('data-source') ? decodeURIComponent(el.getAttribute('data-source')) : el.textContent;
         const uniqueId = 'mermaid-svg-' + idx + '-' + Date.now();
         const p = mermaid.render(uniqueId, source).then(function(res) {
-          el.innerHTML = '<div class="mermaid-diagram-box">' + res.svg + '</div>';
+          el.innerHTML = '<div class="mermaid-diagram-box">' + sanitizeSvgFragment(res.svg) + '</div>';
         }).catch(function(err) {
           el.innerHTML = '<div class="mermaid-error">' +
                            '<div class="mermaid-error-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:text-bottom;margin-right:6px"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>Mermaid rendering error</div>' +
@@ -570,7 +578,7 @@
 
       Promise.allSettled(promises).then(function() {
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-          window.VeilFrameBridge.onRenderFinished();
+          window.VeilFrameBridge.onRenderFinished(renderId);
         }
       });
     });
@@ -716,29 +724,90 @@
               .replace(/'/g, '&#039;');
   }
 
+  function isSafeUrl(rawUrl, allowRasterDataImage) {
+    if (typeof rawUrl !== 'string') return false;
+    const normalized = rawUrl.replace(/[\u0000-\u0020\u007f]+/g, '').trim();
+    if (!normalized) return false;
+    const lower = normalized.toLowerCase();
+    if (lower.startsWith('#')) return true;
+    if (lower.startsWith('/__vf_resource__?')) return allowRasterDataImage;
+    if (lower.startsWith('data:')) {
+      return allowRasterDataImage && /^data:image\/(png|jpe?g|gif|webp|bmp|avif);base64,/i.test(normalized);
+    }
+    const colonIdx = lower.indexOf(':');
+    if (colonIdx < 0) {
+      return !lower.startsWith('//');
+    }
+    const scheme = lower.substring(0, colonIdx);
+    return scheme === 'http' || scheme === 'https' || scheme === 'mailto';
+  }
+
+  function sanitizeSvgFragment(rawSvg) {
+    if (!rawSvg) return '';
+    try {
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawSvg, 'image/svg+xml');
+      const root = doc.documentElement;
+      if (!root || root.tagName.toLowerCase() !== 'svg') return '';
+      const forbiddenSvg = doc.querySelectorAll('script, iframe, object, embed, foreignObject');
+      forbiddenSvg.forEach(function(n) { n.remove(); });
+      const nodes = doc.querySelectorAll('*');
+      nodes.forEach(function(el) {
+        Array.from(el.attributes).forEach(function(attr) {
+          const n = attr.name.toLowerCase();
+          if (n.startsWith('on') || n === 'href' || n === 'xlink:href') {
+            if (n.startsWith('on') || !isSafeUrl(attr.value, false)) {
+              el.removeAttribute(attr.name);
+            }
+          }
+        });
+      });
+      return new XMLSerializer().serializeToString(root);
+    } catch (e) {
+      return '';
+    }
+  }
+
   function sanitizeHtml(rawHtml) {
     if (!rawHtml) return '';
     try {
       const parser = new DOMParser();
       const doc = parser.parseFromString(rawHtml, 'text/html');
 
-      const forbiddenTags = new Set([
-        'SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM',
-        'BASE', 'META', 'LINK', 'FRAME', 'FRAMESET', 'APPLET'
+      const dropWithChildren = new Set([
+        'SCRIPT', 'IFRAME', 'OBJECT', 'EMBED', 'FORM', 'STYLE', 'SVG', 'MATH',
+        'TEMPLATE', 'TEXTAREA', 'TITLE', 'NOSCRIPT', 'AUDIO', 'VIDEO', 'SOURCE',
+        'BASE', 'META', 'LINK', 'FRAME', 'FRAMESET', 'APPLET', 'MARQUEE'
+      ]);
+
+      const allowedTags = new Set([
+        'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'P', 'BR', 'HR', 'BLOCKQUOTE',
+        'PRE', 'CODE', 'UL', 'OL', 'LI', 'DL', 'DT', 'DD', 'TABLE', 'THEAD',
+        'TBODY', 'TFOOT', 'TR', 'TH', 'TD', 'DIV', 'SPAN', 'A', 'IMG', 'STRONG',
+        'B', 'EM', 'I', 'U', 'S', 'DEL', 'INS', 'SUB', 'SUP', 'KBD', 'MARK',
+        'ABBR', 'SMALL', 'DETAILS', 'SUMMARY', 'BUTTON', 'INPUT', 'CAPTION',
+        'COLGROUP', 'COL', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER'
+      ]);
+
+      const globalAllowedAttrs = new Set([
+        'id', 'class', 'title', 'alt', 'colspan', 'rowspan', 'align', 'loading',
+        'start', 'open', 'type', 'data-source', 'data-code', 'aria-label'
       ]);
 
       const allElements = Array.from(doc.body.querySelectorAll('*'));
       for (let i = 0; i < allElements.length; i++) {
         const el = allElements[i];
+        if (!el.parentNode) continue;
         const tag = el.tagName.toUpperCase();
 
-        if (forbiddenTags.has(tag)) {
+        if (dropWithChildren.has(tag)) {
           el.remove();
           continue;
         }
 
         if (tag === 'INPUT') {
-          if (el.getAttribute('type') === 'checkbox') {
+          if ((el.getAttribute('type') || '').toLowerCase() === 'checkbox') {
+            el.setAttribute('type', 'checkbox');
             el.setAttribute('disabled', 'disabled');
           } else {
             el.remove();
@@ -746,26 +815,45 @@
           }
         }
 
-        // Clean attributes
+        if (!allowedTags.has(tag)) {
+          el.remove();
+          continue;
+        }
+
         const attrs = Array.from(el.attributes);
         for (let j = 0; j < attrs.length; j++) {
           const attr = attrs[j];
           const name = attr.name.toLowerCase();
-          const val = (attr.value || '').trim().toLowerCase();
+          const value = attr.value || '';
 
-          // Block all inline event handlers (onclick, onerror, onload, etc.)
-          if (name.startsWith('on')) {
+          if (name === 'href') {
+            if (tag !== 'A' || !isSafeUrl(value, false)) {
+              el.removeAttribute(attr.name);
+            }
+            continue;
+          }
+          if (name === 'src') {
+            if (tag !== 'IMG' || !isSafeUrl(value, true)) {
+              el.removeAttribute(attr.name);
+            }
+            continue;
+          }
+          if (name === 'target') {
+            if (tag === 'A' && value === '_blank') continue;
             el.removeAttribute(attr.name);
             continue;
           }
+          if (name === 'rel') {
+            if (tag === 'A') el.setAttribute('rel', 'noopener noreferrer');
+            else el.removeAttribute(attr.name);
+            continue;
+          }
+          if (name === 'disabled' && tag === 'INPUT') continue;
+          if (name === 'checked' && tag === 'INPUT') continue;
+          if (name === 'style' && tag === 'IMG' && value.toLowerCase() === 'max-width: 100%; height: auto; border-radius: 6px;') continue;
 
-          // Block dangerous URI schemes
-          if (name === 'href' || name === 'src' || name === 'action' || name === 'formaction' || name === 'xlink:href') {
-            if (val.startsWith('javascript:') || val.startsWith('vbscript:')) {
-              el.removeAttribute(attr.name);
-            } else if (val.startsWith('data:') && !val.startsWith('data:image/')) {
-              el.removeAttribute(attr.name);
-            }
+          if (!globalAllowedAttrs.has(name)) {
+            el.removeAttribute(attr.name);
           }
         }
       }

@@ -23,7 +23,7 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             'versionCode = 231\nversionName = "2.3.1"\n')
         (self.repo / "android/update.json").write_text(json.dumps({
             "versionCode": 231, "versionName": "2.3.1", "tag": "v2.3.1",
-            "apk": "VeilFrame-android-arm64.apk", "sha256": "a" * 64,
+            "apk": "VeilFrame-android-arm64-v8a.apk", "sha256": "a" * 64,
             "changelog": ["fixture"],
         }))
         self.assets = {
@@ -34,7 +34,7 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             "VeilFrame-macos-arm64-dmg": ["VeilFrame-macos-arm64.dmg"],
             "VeilFrame-python-dist": [
                 "veilframe-2.3.1-py3-none-any.whl", "veilframe-2.3.1.tar.gz"],
-            "VeilFrame-android-packages": ["VeilFrame-android-arm64.apk"],
+            "VeilFrame-android-packages": ["VeilFrame-android-arm64-v8a.apk"],
         }
         for group, filenames in self.assets.items():
             folder = self.downloads / group
@@ -53,21 +53,21 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         self.assertEqual(len(names), 10)
         self.assertNotIn("app-debug.apk", names)
         actual = hashlib.sha256(
-            (self.downloads / "VeilFrame-android-packages/VeilFrame-android-arm64.apk").read_bytes()
+            (self.downloads / "VeilFrame-android-packages/VeilFrame-android-arm64-v8a.apk").read_bytes()
         ).hexdigest()
         data = json.loads((self.out / "update.json").read_text())
         self.assertEqual(data["sha256"], actual)
-        self.assertIn("VeilFrame-android-arm64.apk",
+        self.assertIn("VeilFrame-android-arm64-v8a.apk",
                       (self.out / "SHA256SUMS.txt").read_text())
 
     def test_missing_production_apk_rejected(self):
-        (self.downloads / "VeilFrame-android-packages/VeilFrame-android-arm64.apk").unlink()
+        (self.downloads / "VeilFrame-android-packages/VeilFrame-android-arm64-v8a.apk").unlink()
         with self.assertRaises(ReleaseAssetError):
             assemble(self.repo, self.downloads, self.out)
 
     def test_debug_apk_cannot_substitute(self):
         folder = self.downloads / "VeilFrame-android-packages"
-        (folder / "VeilFrame-android-arm64.apk").unlink()
+        (folder / "VeilFrame-android-arm64-v8a.apk").unlink()
         (folder / "app-debug.apk").write_bytes(b"debug")
         with self.assertRaises(ReleaseAssetError):
             assemble(self.repo, self.downloads, self.out)
@@ -86,7 +86,7 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             assemble(self.repo, self.downloads, self.out)
 
     def test_invalid_release_apk_rejected(self):
-        (self.downloads / "VeilFrame-android-packages/VeilFrame-android-arm64.apk").write_bytes(
+        (self.downloads / "VeilFrame-android-packages/VeilFrame-android-arm64-v8a.apk").write_bytes(
             b"bad content")
         with self.assertRaises(ReleaseAssetError):
             assemble(self.repo, self.downloads, self.out)
@@ -101,6 +101,24 @@ class ReleaseArtifactGateTests(unittest.TestCase):
             path.unlink()
         with self.assertRaises(ReleaseAssetError):
             assemble(self.repo, self.downloads, self.out)
+
+    def test_android_only_release_succeeds_without_desktop_assets(self):
+        import shutil
+        for group in (
+            "VeilFrame-windows-x86_64",
+            "VeilFrame-linux-x86_64",
+            "VeilFrame-macos-arm64-tar",
+            "VeilFrame-macos-arm64-dmg",
+            "VeilFrame-python-dist",
+        ):
+            shutil.rmtree(self.downloads / group)
+        names = assemble(self.repo, self.downloads, self.out, include_desktop=False)
+        self.assertEqual(names, ["VeilFrame-android-arm64-v8a.apk", "update.json", "SHA256SUMS.txt"])
+        self.assertTrue((self.out / "VeilFrame-android-arm64-v8a.apk").is_file())
+
+    def test_android_only_release_rejects_unexpected_desktop_assets(self):
+        with self.assertRaises(ReleaseAssetError):
+            assemble(self.repo, self.downloads, self.out, include_desktop=False)
 
 
 if __name__ == "__main__":

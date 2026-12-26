@@ -2,6 +2,7 @@ package com.veilframe.app.qr.renderer
 
 import android.graphics.Bitmap
 import android.util.LruCache
+import androidx.core.graphics.scale
 
 /**
  * Thread-safe LRU cache for resized source images and reusable layer buffers.
@@ -51,7 +52,7 @@ object BitmapCache {
             }
         }
 
-        val scaled = Bitmap.createScaledBitmap(source, safeW, safeH, filter)
+        val scaled = source.scale(safeW, safeH, filter)
         synchronized(cache) {
             cache.put(key, scaled)
         }

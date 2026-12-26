@@ -13,6 +13,11 @@ class CancellationToken:
     def __init__(self) -> None:
         self._event = threading.Event()
 
+    @property
+    def event(self) -> threading.Event:
+        """Share cancellation with streaming readers and the hash pool."""
+        return self._event
+
     def cancel(self) -> None:
         """Signal cancellation."""
         self._event.set()

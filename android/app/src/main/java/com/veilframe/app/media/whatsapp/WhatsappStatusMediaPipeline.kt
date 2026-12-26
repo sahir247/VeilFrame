@@ -48,6 +48,7 @@ object WhatsappStatusMediaPipeline {
         speed: Float = 1.0f,
         colorProfile: String = "Original",
         isMuted: Boolean = false,
+        strictPassthrough: Boolean = false,
         onStatistics: ((encodedMs: Long) -> Unit)? = null,
         onSessionId: ((Long) -> Unit)? = null
     ): CompressionResult = runBlocking {
@@ -65,6 +66,7 @@ object WhatsappStatusMediaPipeline {
             speed = speed,
             colorProfile = colorProfile,
             isMuted = isMuted,
+            strictPassthrough = strictPassthrough,
             onStatistics = onStatistics,
             onSessionId = onSessionId
         )
@@ -87,6 +89,7 @@ object WhatsappStatusMediaPipeline {
         speed: Float = 1.0f,
         colorProfile: String = "Original",
         isMuted: Boolean = false,
+        strictPassthrough: Boolean = false,
         onStatistics: ((encodedMs: Long) -> Unit)? = null,
         onSessionId: ((Long) -> Unit)? = null
     ): CompressionResult {
@@ -104,14 +107,23 @@ object WhatsappStatusMediaPipeline {
                 else -> 10.0
             }
 
-            // Step 2: Rate Control Calculation with 16 MiB Ceiling
+            // Step 2: Rate Control Calculation (15.5 MB decimal Pass-Through / 16 MiB Classic)
             val effectiveMute = isMuted || !analysis.hasAudio
             val audioKbps = if (effectiveMute) 0 else WhatsappStatusConstants.AUDIO_BITRATE_KBPS
-            val initialEffectiveRate = WhatsappStatusRateControl.effectiveMaxRate(resolution, effectiveDuration, audioKbps)
+            val initialEffectiveRate = WhatsappStatusRateControl.effectiveMaxRate(
+                resolution = resolution,
+                durationSec = effectiveDuration,
+                audioKbps = audioKbps,
+                strictPassthrough = strictPassthrough,
+            )
             var currentRate = initialEffectiveRate
-            var currentBufSize = WhatsappStatusRateControl.calculateBufSize(currentRate, effectiveDuration)
+            var currentBufSize = WhatsappStatusRateControl.calculateBufSize(
+                baseKbps = currentRate,
+                durationSec = effectiveDuration,
+                strictPassthrough = strictPassthrough,
+            )
 
-            Log.i(TAG, "WhatsApp Status Rate Control: Mode=${resolution.displayName}, Duration=${String.format(Locale.US, "%.2f", effectiveDuration)}s, EffectiveRate=${currentRate}k, BufSize=${currentBufSize}k")
+            Log.i(TAG, "WhatsApp Status Rate Control: Mode=${resolution.displayName}, PassThrough=$strictPassthrough, Duration=${String.format(Locale.US, "%.2f", effectiveDuration)}s, EffectiveRate=${currentRate}k, BufSize=${currentBufSize}k")
 
             // Step 3: Build Filter Graph (handling HDR to SDR, crop, rotation, SAR, etc.)
             val parsedSar = try {
@@ -128,10 +140,19 @@ object WhatsappStatusMediaPipeline {
                 1.0
             }
 
+            // FFmpeg auto-rotates Display Matrix videos BEFORE filter_complex, so feed post-rotation
+            // display dimensions into the filter builder without applying an extra transpose.
+            val (displayW, displayH, displaySar) = resolveAutoRotatedDisplayGeometry(
+                width = analysis.width,
+                height = analysis.height,
+                rotationDegrees = analysis.rotation,
+                sar = parsedSar,
+            )
+
             val filterGraph = WhatsappStatusFilterGraphBuilder.buildVideoFilterGraph(
                 resolution = resolution,
-                srcWidth = analysis.width,
-                srcHeight = analysis.height,
+                srcWidth = displayW,
+                srcHeight = displayH,
                 aspect = aspect,
                 cropSpec = cropSpec,
                 isHdr = analysis.isHdr,
@@ -140,7 +161,7 @@ object WhatsappStatusMediaPipeline {
                 rotate = rotate,
                 speed = speed,
                 colorProfile = colorProfile,
-                sar = parsedSar
+                sar = displaySar
             )
 
             // Step 4: Stage 1 — Prepare Clip (Trim / Remux with -c copy)
@@ -158,7 +179,7 @@ object WhatsappStatusMediaPipeline {
                 )
                 Log.d(TAG, "Executing Stage 1 (trim/remux): ${stage1Args.joinToString(" ")}")
 
-                val s1Session = executeAsyncCancellable(stage1Args)
+                val s1Session = executeAsyncCancellable(stage1Args, onSessionId = onSessionId)
                 var stage1Verified = false
 
                 if (ReturnCode.isSuccess(s1Session.returnCode) && tempIntermediate.exists() && tempIntermediate.length() > 0L) {
@@ -201,10 +222,11 @@ object WhatsappStatusMediaPipeline {
                     filterGraph = filterGraph,
                     baseMaxRateKbps = currentRate,
                     bufSizeKbps = currentBufSize,
-                    crf = resolution.crf,
+                    crf = if (strictPassthrough) WhatsappStatusConstants.PASSTHROUGH_CRF else resolution.crf,
                     isMuted = effectiveMute,
                     trimStartSec = stage2TrimStart,
-                    trimDurationSec = stage2TrimDuration
+                    trimDurationSec = stage2TrimDuration,
+                    strictPassthrough = strictPassthrough,
                 )
                 Log.d(TAG, "Executing Stage 2 (attempt ${retryCount + 1}): ${stage2Args.joinToString(" ")}")
 
@@ -222,16 +244,40 @@ object WhatsappStatusMediaPipeline {
                 }
 
                 val outSize = outFile.length()
-                if (!WhatsappStatusRateControl.exceedsSizeCeiling(outSize)) {
-                    // Successfully under 16 MiB ceiling
+                val exceedsCeiling = WhatsappStatusRateControl.exceedsSizeCeiling(outSize, strictPassthrough)
+                val measuredOverallKbps = if (strictPassthrough && !exceedsCeiling) {
+                    measureOverallBitrateKbps(outFile, effectiveDuration)
+                } else {
+                    0
+                }
+                val exceedsPassthroughCliff = strictPassthrough &&
+                    resolution == WhatsappStatusResolution.FHD_1080P &&
+                    measuredOverallKbps > WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS
+
+                if (!exceedsCeiling && !exceedsPassthroughCliff) {
+                    // Successfully under size ceiling and WhatsApp HD passthrough bitrate cliff
                     break
                 }
 
                 if (retryCount < WhatsappStatusRateControl.MAX_SIZE_RETRIES) {
-                    val nextRate = WhatsappStatusRateControl.retryRate(currentRate, outSize, 0.92)
-                    Log.w(TAG, "Output size ${outSize} bytes exceeded 16 MiB ceiling. Retrying (${retryCount + 1}/${WhatsappStatusRateControl.MAX_SIZE_RETRIES}) with rate ${nextRate}k (was ${currentRate}k)...")
+                    val nextRate = if (exceedsCeiling) {
+                        WhatsappStatusRateControl.retryRate(currentRate, outSize, 0.92, strictPassthrough)
+                    } else {
+                        ((currentRate * 2700.0) / measuredOverallKbps.toDouble())
+                            .toInt()
+                            .coerceAtMost(currentRate - 100)
+                            .coerceAtLeast(100)
+                    }
+                    Log.w(
+                        TAG,
+                        if (exceedsCeiling) {
+                            "Output size $outSize bytes exceeded ceiling (${WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough)} B). Retrying (${retryCount + 1}/${WhatsappStatusRateControl.MAX_SIZE_RETRIES}) with rate ${nextRate}k (was ${currentRate}k)..."
+                        } else {
+                            "Overall rate ${measuredOverallKbps}k exceeded ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k HD passthrough cliff. Retrying (${retryCount + 1}/${WhatsappStatusRateControl.MAX_SIZE_RETRIES}) with rate ${nextRate}k (was ${currentRate}k)..."
+                        }
+                    )
                     currentRate = nextRate
-                    currentBufSize = WhatsappStatusRateControl.calculateBufSize(currentRate, effectiveDuration)
+                    currentBufSize = WhatsappStatusRateControl.calculateBufSize(currentRate, effectiveDuration, strictPassthrough)
                 }
                 retryCount++
             }
@@ -240,8 +286,9 @@ object WhatsappStatusMediaPipeline {
 
             if (ReturnCode.isSuccess(returnCode) && outFile.exists() && outFile.length() > 0L) {
                 val finalSize = outFile.length()
-                if (WhatsappStatusRateControl.exceedsSizeCeiling(finalSize)) {
-                    val errMsg = "SIZE_LIMIT_UNACHIEVABLE: Encoded output ($finalSize bytes) exceeds WhatsApp Status 16 MiB ceiling after ${WhatsappStatusRateControl.MAX_SIZE_RETRIES} retries."
+                if (WhatsappStatusRateControl.exceedsSizeCeiling(finalSize, strictPassthrough)) {
+                    val ceilingLabel = if (strictPassthrough) "15.5 MB" else "16 MiB"
+                    val errMsg = "SIZE_LIMIT_UNACHIEVABLE: Encoded output ($finalSize bytes) exceeds WhatsApp Status $ceilingLabel ceiling after ${WhatsappStatusRateControl.MAX_SIZE_RETRIES} retries."
                     Log.e(TAG, errMsg)
                     return CompressionResult(
                         success = false,
@@ -261,7 +308,9 @@ object WhatsappStatusMediaPipeline {
                         height = analysis.height,
                         rotation = analysis.rotation,
                         sampleAspectRatio = analysis.sampleAspectRatio
-                    )
+                    ),
+                    maxSizeBytes = WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough),
+                    requireZeroEditList = strictPassthrough,
                 )
                 val report = WhatsappStatusOutputValidator.validate(outFile, validationSpec)
                 val diagnostic = report.toDiagnosticString()
@@ -289,7 +338,9 @@ object WhatsappStatusMediaPipeline {
                     error = errorMsg
                 )
             }
-        } catch (e: Throwable) {
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
             Log.e(TAG, "WhatsApp Status pipeline exception: ${e.message}", e)
             CompressionResult(
                 success = false,
@@ -313,6 +364,7 @@ object WhatsappStatusMediaPipeline {
         srcImageFile: File,
         outFile: File,
         resolution: WhatsappStatusResolution = WhatsappStatusResolution.HD_720P,
+        strictPassthrough: Boolean = false,
         onSessionId: ((Long) -> Unit)? = null
     ): CompressionResult = runBlocking {
         try {
@@ -322,7 +374,8 @@ object WhatsappStatusMediaPipeline {
             val args = WhatsappStatusCommandBuilder.buildPhotoStatusArguments(
                 inputImageFile = srcImageFile,
                 outFile = outFile,
-                filterGraph = filterGraph
+                filterGraph = filterGraph,
+                strictPassthrough = strictPassthrough,
             )
 
             Log.d(TAG, "Executing Photo-to-Status: ${args.joinToString(" ")}")
@@ -330,7 +383,14 @@ object WhatsappStatusMediaPipeline {
             val returnCode = session.returnCode
 
             if (ReturnCode.isSuccess(returnCode) && outFile.exists() && outFile.length() > 0L) {
-                val report = WhatsappStatusOutputValidator.validate(outFile, resolution)
+                val report = WhatsappStatusOutputValidator.validate(
+                    outFile,
+                    WhatsappStatusValidationSpec(
+                        resolution = resolution,
+                        maxSizeBytes = WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough),
+                        requireZeroEditList = strictPassthrough,
+                    ),
+                )
                 CompressionResult(
                     success = report.isValid,
                     outputPath = outFile.absolutePath,
@@ -348,7 +408,9 @@ object WhatsappStatusMediaPipeline {
                     error = "Photo-to-Status failed (code $returnCode):\n$tailLogs"
                 )
             }
-        } catch (e: Throwable) {
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
             Log.e(TAG, "Photo-to-Status exception: ${e.message}", e)
             CompressionResult(
                 success = false,
@@ -356,6 +418,43 @@ object WhatsappStatusMediaPipeline {
                 sizeBytes = 0L,
                 error = e.message
             )
+        }
+    }
+
+    /**
+     * Resolves post-auto-rotate display dimensions and SAR for FFmpeg filter graphs.
+     * FFmpeg applies container Display Matrix rotation before `-filter_complex`, so coded
+     * portrait videos (e.g. `1920x1080` with `90°`/`270°` rotation) must swap dimensions here
+     * without injecting a duplicate `transpose` filter.
+     */
+    internal fun resolveAutoRotatedDisplayGeometry(
+        width: Int,
+        height: Int,
+        rotationDegrees: Int,
+        sar: Double = 1.0,
+    ): Triple<Int, Int, Double> {
+        val normalized = ((rotationDegrees % 360) + 360) % 360
+        val isQuarterTurn = normalized == 90 || normalized == 270
+        val safeSar = if (sar.isFinite() && sar > 0.0) sar else 1.0
+        return if (isQuarterTurn) {
+            Triple(height, width, if (safeSar != 1.0) 1.0 / safeSar else 1.0)
+        } else {
+            Triple(width, height, safeSar)
+        }
+    }
+
+    private fun measureOverallBitrateKbps(file: File, fallbackDurationSec: Double): Int {
+        return try {
+            val info = FFprobeKit.getMediaInformation(file.absolutePath)?.mediaInformation
+            val fmtBr = info?.bitrate?.toLongOrNull()
+            if (fmtBr != null && fmtBr > 0L) {
+                (fmtBr / 1000L).toInt()
+            } else {
+                val dur = info?.duration?.toDoubleOrNull()?.takeIf { it > 0.5 } ?: fallbackDurationSec
+                if (dur > 0.5) ((file.length() * 8.0) / (dur * 1000.0)).toInt() else 0
+            }
+        } catch (_: Throwable) {
+            if (fallbackDurationSec > 0.5) ((file.length() * 8.0) / (fallbackDurationSec * 1000.0)).toInt() else 0
         }
     }
 

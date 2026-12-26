@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="compose_home_tab" type="id" />
+    <item name="compose_tools_tab" type="id" />
+    <item name="compose_library_tab" type="id" />
     <!-- View tag key: in-flight VfSprings SpringAnimations (for real cancellation) -->
     <item name="vf_tag_spring_anims" type="id" />
     <!-- View tag key: initial base padding for additive WorkspaceInsets -->
     <item name="vf_tag_initial_padding" type="id" />
-    <!-- View tag key: MorphDialogController attached to dialog view -->
-    <item name="vf_tag_morph_controller" type="id" />
     <!-- View tag key: active ObjectAnimator attached to ProgressBar -->
     <item name="vf_tag_progress_anim" type="id" />
     <!-- View tag key: pending staggerRise Runnable attached to child view -->
@@ -14,4 +15,11 @@
     <item name="vf_tag_base_text_size" type="id" />
     <!-- View tag key: slider haptics listener attached flag -->
     <item name="vf_tag_slider_haptics" type="id" />
+    <!-- Stable QR preset keys retained after removing dead layout_qr_generate_content.xml -->
+    <item name="chip_preset_text" type="id" />
+    <item name="chip_preset_wifi" type="id" />
+    <item name="chip_preset_vcard" type="id" />
+    <item name="chip_preset_email" type="id" />
+    <item name="chip_preset_sms" type="id" />
+    <item name="chip_preset_upi" type="id" />
 </resources>

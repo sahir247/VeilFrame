@@ -536,6 +536,42 @@ class TestAIBundleFixes(unittest.TestCase):
                 self.assertIsNotNone(bundle_res.content)
                 self.assertTrue(len(bundle_res.content) > 0)
 
+    def test_manifest_parser_pom_and_csproj_reject_xxe_doctype(self):
+        """XML manifest parsers must handle valid pom.xml/csproj and reject DOCTYPE/ENTITY payloads."""
+        from veilframe.folder.project_context.manifest_parser import parse_manifest
+
+        with tempfile.TemporaryDirectory() as td:
+            pom = os.path.join(td, "pom.xml")
+            with open(pom, "w", encoding="utf-8") as f:
+                f.write(
+                    '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+                    "<artifactId>demo</artifactId><version>1.2.3</version>"
+                    "<dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId>"
+                    "<version>2.0</version></dependency></dependencies></project>"
+                )
+            parsed = parse_manifest(pom)
+            self.assertIsNotNone(parsed)
+            self.assertEqual(parsed.project_name, "demo")
+            self.assertEqual(parsed.dependencies.get("g:a"), "2.0")
+
+            csproj = os.path.join(td, "App.csproj")
+            with open(csproj, "w", encoding="utf-8") as f:
+                f.write('<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                        '<PackageReference Include="Serilog" Version="3.1.1" />'
+                        "</ItemGroup></Project>")
+            parsed_cs = parse_manifest(csproj)
+            self.assertIsNotNone(parsed_cs)
+            self.assertEqual(parsed_cs.dependencies.get("Serilog"), "3.1.1")
+
+            xxe_pom = os.path.join(td, "pom.xml")
+            with open(xxe_pom, "w", encoding="utf-8") as f:
+                f.write(
+                    '<?xml version="1.0"?>'
+                    '<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+                    "<project><artifactId>&xxe;</artifactId></project>"
+                )
+            self.assertIsNone(parse_manifest(xxe_pom))
+
 
 if __name__ == "__main__":
     unittest.main()

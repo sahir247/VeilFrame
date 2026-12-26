@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import kotlin.math.ceil
 import kotlin.math.floor
+import androidx.core.graphics.createBitmap
 
 /**
  * Production Android/Skia implementation of [EfRasterBackend].
@@ -30,7 +31,7 @@ object SkiaEfRasterBackend : EfRasterBackend {
         }
         if (width == source.width && height == source.height) return source
         val dst: Bitmap = try {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            createBitmap(width, height, Bitmap.Config.ARGB_8888)
         } catch (t: Throwable) {
             throw EfRasterException("Failed to allocate destination bitmap ($width x $height) in SkiaEfRasterBackend.resize", t)
         } ?: throw EfRasterException("Bitmap.createBitmap returned null in SkiaEfRasterBackend.resize (headless JVM stub or unavailable graphics driver)")
@@ -54,7 +55,7 @@ object SkiaEfRasterBackend : EfRasterBackend {
             throw EfRasterException("Invalid destination dimensions ($destinationWidth x $destinationHeight): dimensions must be positive")
         }
         val dst: Bitmap = try {
-            Bitmap.createBitmap(destinationWidth, destinationHeight, Bitmap.Config.ARGB_8888)
+            createBitmap(destinationWidth, destinationHeight, Bitmap.Config.ARGB_8888)
         } catch (t: Throwable) {
             throw EfRasterException("Failed to allocate destination bitmap ($destinationWidth x $destinationHeight) in SkiaEfRasterBackend.drawInto", t)
         } ?: throw EfRasterException("Bitmap.createBitmap returned null in SkiaEfRasterBackend.drawInto (headless JVM stub or unavailable graphics driver)")

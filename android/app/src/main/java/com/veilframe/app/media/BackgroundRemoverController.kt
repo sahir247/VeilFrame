@@ -1,90 +1,178 @@
 package com.veilframe.app.media
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.ComponentDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.veilframe.app.R
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.scale
 import com.veilframe.app.cv.core.CvPriority
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.segmentation.rembg.CelBackgroundRemover
 import com.veilframe.app.cv.segmentation.rembg.ColorOsMattingPlugin
-import com.veilframe.app.cv.segmentation.rembg.RembgProgress
-import com.veilframe.app.cv.segmentation.rembg.RembgSessionManager
-import com.veilframe.app.cv.segmentation.rembg.RembgExportFormat
+import com.veilframe.app.cv.segmentation.rembg.CutoutBackdrop
+import com.veilframe.app.cv.segmentation.rembg.MaskPostprocessor
+import com.veilframe.app.cv.segmentation.rembg.OriginalResolutionCutout
+import com.veilframe.app.cv.segmentation.rembg.RembgAlphaMatte
+import com.veilframe.app.cv.segmentation.rembg.RembgImageSource
 import com.veilframe.app.cv.segmentation.rembg.RembgImageUtils
 import com.veilframe.app.cv.segmentation.rembg.RembgModel
 import com.veilframe.app.cv.segmentation.rembg.RembgModelDownloadManager
 import com.veilframe.app.cv.segmentation.rembg.RembgModelRepository
-import com.veilframe.app.databinding.DialogModelRequiredBinding
-import com.veilframe.app.databinding.DialogRembgModelManagerBinding
-import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
-import com.veilframe.app.ui.motion.MorphDialogController
-import com.veilframe.app.ui.motion.VeilFrameInteraction
+import com.veilframe.app.cv.segmentation.rembg.RembgProgress
+import com.veilframe.app.cv.segmentation.rembg.RembgResult
+import com.veilframe.app.cv.segmentation.rembg.RembgSessionManager
+import com.veilframe.app.cv.segmentation.rembg.RembgSourceInfo
+import com.veilframe.app.media.refine.CutoutStroke
+import com.veilframe.app.navigation.ToolWorkStateContract
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
+import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
+import com.veilframe.app.ui.compose.rembg.BackgroundRemoverCallbacks
+import com.veilframe.app.ui.compose.rembg.BackgroundRemoverComposeScreen
+import com.veilframe.app.ui.compose.rembg.BackgroundRemoverUiState
+import com.veilframe.app.ui.compose.rembg.RembgCutoutAction
+import com.veilframe.app.ui.compose.rembg.RembgExportFormat
+import com.veilframe.app.ui.compose.rembg.RembgModelManagerContent
+import com.veilframe.app.ui.compose.rembg.RembgModelRowUi
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
+import com.veilframe.app.ui.dialogs.M3ExpressiveProgressDialog
 import com.veilframe.app.ui.views.BeforeAfterSplitView
 import com.veilframe.app.ui.views.RefineBrushCanvasView
-import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import androidx.appcompat.widget.PopupMenu
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.content.res.ColorStateList
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Controller managing the on-device AI Background Remover workspace:
- * - 1:1 adoption of Cel-Android neural background removal pipeline
- * - SOTA ONNX models: BiRefNet Lite, ISNet General, U2Net Human
- * - On-demand model download & management (no models bundled with APK)
- * - M3 Expressive Model Manager dialog with download, delete, redownload, storage accounting
- * - Edge post-processing: tighten edges (1px alpha erosion), feather edges (1px blur), trim transparent
- * - Interactive Before / After Split comparison slider with synchronized pan & zoom
- * - Transparent PNG & White-backdrop JPG export to Gallery
+ * Controller managing the on-device AI Background Remover workspace hosted in M3 Expressive Compose.
+ * Preserves governed NCNN/LiteRT inference, original-resolution strip export, ordered brush replay,
+ * resource leases, and cancellation safety while wrapping [BeforeAfterSplitView] and
+ * [RefineBrushCanvasView] inside `AndroidView`.
  */
 class BackgroundRemoverController(
     private val activity: AppCompatActivity,
-    private val binding: LayoutBackgroundRemoverBinding,
+    private val composeView: ComposeView,
     private val scope: CoroutineScope,
     private val onPickImageRequest: () -> Unit,
-    private val onExportPngRequest: (File) -> Unit,
-    private val onNavigateBack: () -> Unit
-) : com.veilframe.app.navigation.ToolWorkStateContract {
+    private val onExportPngRequest: (File, Boolean) -> Boolean,
+    private val onNavigateBack: () -> Unit,
+) : ToolWorkStateContract {
+
     private var processingJob: Job? = null
-    private var sourceBytes: ByteArray? = null
-    private var sourceBitmap: Bitmap? = null
-    private var resultBitmap: Bitmap? = null
+    private var sourceLoadJob: Job? = null
+    @Volatile private var sourceGeneration = 0L
+
+    private fun invalidateSourceLoad() {
+        sourceGeneration++
+        originalExportJob?.cancel()
+        originalExportJob = null
+        sourceLoadJob?.cancel()
+        sourceLoadJob = null
+    }
+
+    private var sourceImage: RembgImageSource.Staged? = null
+    private val sourceLeases = ResourceLeases<RembgImageSource.Staged> { it.file.delete() }
+    private var removalGeneration = 0L
+    private var originalMatte: RembgAlphaMatte? = null
+    private var originalInfo: RembgSourceInfo? = null
+    private var originalStrokes: List<CutoutStroke> = emptyList()
+    private var lastMattingSummary: com.veilframe.app.cv.segmentation.rembg.RembgMattingSummary? = null
+    private var originalExportJob: Job? = null
+
+    private fun invalidateOriginalExport() {
+        originalExportJob?.cancel()
+        originalExportJob = null
+        originalMatte = null
+        originalInfo = null
+        originalStrokes = emptyList()
+        lastMattingSummary = null
+    }
+
+    private fun releaseSourceImage() {
+        sourceImage?.let(sourceLeases::retire)
+        sourceImage = null
+    }
+
+    private var sourceBitmap by mutableStateOf<Bitmap?>(null)
+    private var resultBitmap by mutableStateOf<Bitmap?>(null)
     private var rawCutoutBitmap: Bitmap? = null
+    private val cutoutLeases = ResourceLeases<Bitmap> { if (!it.isRecycled) it.recycle() }
+
+    private var splitViewRef: BeforeAfterSplitView? = null
+    private var refineCanvasRef: RefineBrushCanvasView? = null
+    private var pendingRefineSource: Bitmap? = null
+    private var pendingRefineCutout: Bitmap? = null
+    private var pendingRefineToken = 0L
+    private var attachedRefineToken = -1L
+
+    private fun clearPendingRefine() {
+        val pending = pendingRefineCutout
+        pendingRefineCutout = null
+        pendingRefineSource = null
+        if (pending != null && pending !== rawCutoutBitmap && !pending.isRecycled) {
+            pending.recycle()
+        }
+    }
+
+    // Acquire before scheduling: even a queued encoder owns its pixels until completion.
+    private fun launchCutoutExport(bitmap: Bitmap, block: suspend CoroutineScope.() -> Unit) {
+        val release = cutoutLeases.acquire(bitmap)
+        try {
+            scope.launch(Dispatchers.IO, block = block).invokeOnCompletion { release() }
+        } catch (failure: Throwable) {
+            release()
+            throw failure
+        }
+    }
 
     private fun releaseCutoutBitmaps() {
+        invalidateOriginalExport()
         if (resultBitmap !== rawCutoutBitmap) {
-            resultBitmap?.recycle()
+            resultBitmap?.let(cutoutLeases::retire)
         }
-        rawCutoutBitmap?.recycle()
+        rawCutoutBitmap?.let(cutoutLeases::retire)
         resultBitmap = null
         rawCutoutBitmap = null
     }
+
     private var sourceFileName: String = "image"
     var currentSourceUri: Uri? = null
 
@@ -92,7 +180,7 @@ class BackgroundRemoverController(
         IDLE,
         SAVING,
         SAVED,
-        SAVE_AGAIN
+        SAVE_AGAIN,
     }
 
     private var currentSaveCutoutState: SaveCutoutState = SaveCutoutState.IDLE
@@ -102,19 +190,32 @@ class BackgroundRemoverController(
         HYBRID,
         U2NETP,
         MODNET,
-        LIFT_AND_SHIFT
+        LIFT_AND_SHIFT,
     }
 
     var currentMode: RembgMode = RembgMode.HYBRID
         private set
 
-    /** Selected AI model (defaults to bundled U^2-Net-P) */
     private var currentModel: RembgModel = RembgModel.U2NETP
-
-    /** Last error message if processing failed */
     private var lastFailure: String? = null
+    private var trimTransparent: Boolean = false
+    private var backdropMode: BeforeAfterSplitView.BackgroundMode = BeforeAfterSplitView.BackgroundMode.TRANSPARENT_CHECKERBOARD
+    private var exportFormat: RembgExportFormat = RembgExportFormat.PNG
+    private var splitFraction: Float = 0.5f
+    private var isProcessingOverlayVisible: Boolean = false
+    private var progressPercent: Int = 0
+    private var progressMessage: String = ""
+    private var brushMode: RefineBrushCanvasView.BrushMode = RefineBrushCanvasView.BrushMode.ERASE
+    private var brushRadiusPx: Float = 30f
+    private var canUndo: Boolean = false
+    private var canRedo: Boolean = false
 
-    /** Model storage and execution subsystems */
+    var isRefineMode: Boolean = false
+        private set
+
+    internal var uiState by mutableStateOf(BackgroundRemoverUiState())
+        private set
+
     private val repository = RembgModelRepository(activity)
     private val downloadManager = RembgModelDownloadManager(activity, repository)
     private val sessionManager = RembgSessionManager(repository)
@@ -124,265 +225,250 @@ class BackgroundRemoverController(
         const val TAG = "VeilFrame.BgRemover"
     }
 
+    private val callbacks = BackgroundRemoverCallbacks(
+        onBack = {
+            if (isRefineMode) exitRefineMode(applyEdits = false) else onNavigateBack()
+        },
+        onOpenModelManager = { showModelManagerDialog() },
+        onOpenModelInfo = { showModelInfoDialog() },
+        onPickImage = { onPickImageRequest() },
+        onSelectMode = { selectMode(it) },
+        onToggleTrim = { toggleTrimTransparent(it) },
+        onSelectBackdrop = { selectBackdrop(it) },
+        onSelectExportFormat = { selectExportFormat(it) },
+        onExecuteRemoval = { executeRemoval() },
+        onEnterRefine = { enterRefineMode() },
+        onSave = {
+            if (currentSaveCutoutState != SaveCutoutState.SAVING) exportImage()
+        },
+        onMenuAction = { action ->
+            when (action) {
+                RembgCutoutAction.SAVE_AS_STICKER -> saveAsSticker()
+                RembgCutoutAction.COPY_IMAGE -> copyImageToClipboard()
+                RembgCutoutAction.SHARE_IMAGE -> shareCutoutImage()
+                RembgCutoutAction.REPROCESS -> executeRemoval()
+                RembgCutoutAction.EXPORT_ORIGINAL_RES -> confirmOriginalResolutionExport()
+            }
+        },
+        onSetSplitFraction = { fraction ->
+            splitFraction = fraction.coerceIn(0f, 1f)
+            splitViewRef?.splitFraction = splitFraction
+            syncUiState()
+        },
+        onResetSplitZoom = {
+            splitViewRef?.resetViewAnimated()
+        },
+        onSelectBrushMode = { mode ->
+            brushMode = mode
+            refineCanvasRef?.brushMode = mode
+            syncUiState()
+        },
+        onBrushRadiusChange = { radius ->
+            brushRadiusPx = radius.coerceIn(4f, 120f)
+            refineCanvasRef?.brushRadiusPx = brushRadiusPx
+            refineCanvasRef?.showStrokePreview(brushRadiusPx, keepVisible = true)
+            syncUiState()
+        },
+        onBrushPreviewFinished = {
+            refineCanvasRef?.hideStrokePreview()
+        },
+        onRefineUndo = { refineCanvasRef?.undo() },
+        onRefineRedo = { refineCanvasRef?.redo() },
+        onRefineResetZoom = { refineCanvasRef?.resetView() },
+        onRefineCancel = { exitRefineMode(applyEdits = false) },
+        onRefineApply = { exitRefineMode(applyEdits = true) },
+        onAttachSplitView = { view ->
+            splitViewRef = view
+            view.backgroundMode = backdropMode
+            view.splitFraction = splitFraction
+        },
+        onAttachRefineCanvas = { view ->
+            refineCanvasRef = view
+            view.brushMode = brushMode
+            view.brushRadiusPx = brushRadiusPx
+            view.onHistoryChangedListener = { undo, redo ->
+                if (canUndo != undo || canRedo != redo) {
+                    canUndo = undo
+                    canRedo = redo
+                    syncUiState()
+                }
+            }
+            val src = pendingRefineSource
+            val cut = pendingRefineCutout
+            if (isRefineMode && src != null && cut != null && attachedRefineToken != pendingRefineToken) {
+                if (view.canEdit(cut)) {
+                    view.setBitmaps(src, cut)
+                    attachedRefineToken = pendingRefineToken
+                    canUndo = view.canUndo()
+                    canRedo = view.canRedo()
+                    syncUiState()
+                } else {
+                    exitRefineMode(applyEdits = false)
+                    Toast.makeText(activity, "Not enough memory for cutout refinement.", Toast.LENGTH_LONG).show()
+                }
+            }
+        },
+    )
+
     fun init() {
-        binding.toolbarBgRemover.setNavigationOnClickListener {
-            if (isRefineMode) {
-                exitRefineMode(applyEdits = false)
-            } else {
-                onNavigateBack()
+        syncUiState()
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            VeilFrameExpressiveTheme(context = activity) {
+                BackgroundRemoverComposeScreen(
+                    state = uiState,
+                    sourceBitmap = sourceBitmap,
+                    resultBitmap = resultBitmap,
+                    callbacks = callbacks,
+                )
             }
         }
+    }
 
-        binding.btnBgModelManager.setOnClickListener {
-            showModelManagerDialog(binding.btnBgModelManager)
-        }
-
-        binding.btnBgModelInfo.setOnClickListener {
-            showModelInfoDialog()
-        }
-
-        binding.toggleGroupMattingMode.check(
-            when (currentMode) {
-                RembgMode.HYBRID -> binding.btnModeSelectHybrid.id
-                RembgMode.U2NETP -> binding.btnModeSelectU2Net.id
-                RembgMode.MODNET -> binding.btnModeSelectModNet.id
-                RembgMode.LIFT_AND_SHIFT -> binding.btnModeSelectLiftAndShift.id
-            }
-        )
-        binding.toggleGroupMattingMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isChecked) {
-                currentMode = when (checkedId) {
-                    binding.btnModeSelectLiftAndShift.id -> {
-                        currentModel = RembgModel.COLOROS_LIFT_SHIFT
-                        if (sourceBytes == null && !repository.isModelReady(RembgModel.COLOROS_LIFT_SHIFT)) {
-                            showRequiredModelDownloadDialog(
-                                title = "Download ColorOS Lift & Shift?",
-                                message = "ColorOS Lift & Shift (8.4 MB) provides Snapdragon 8 Gen 5 hardware-accelerated subject separation.\n\nWould you like to download Lift & Shift now, or proceed with the bundled engine?",
-                                targetModel = RembgModel.COLOROS_LIFT_SHIFT,
-                                originView = binding.btnModeSelectLiftAndShift,
-                                onProceedWithBundled = {
-                                    currentMode = RembgMode.U2NETP
-                                    currentModel = RembgModel.U2NETP
-                                    binding.toggleGroupMattingMode.check(binding.btnModeSelectU2Net.id)
-                                    updateActiveModelBadge()
-                                }
-                            )
-                        }
-                        RembgMode.LIFT_AND_SHIFT
-                    }
-                    binding.btnModeSelectU2Net.id -> {
-                        currentModel = RembgModel.U2NETP
-                        RembgMode.U2NETP
-                    }
-                    binding.btnModeSelectModNet.id -> {
-                        currentModel = RembgModel.MODNET
-                        RembgMode.MODNET
-                    }
-                    else -> {
-                        currentModel = if (repository.isModelReady(RembgModel.MODNET)) RembgModel.MODNET else RembgModel.U2NETP
-                        RembgMode.HYBRID
-                    }
-                }
-                updateActiveModelBadge()
-                if (sourceBytes != null) {
-                    executeRemoval()
+    internal fun selectMode(nextMode: RembgMode) {
+        currentMode = nextMode
+        when (nextMode) {
+            RembgMode.LIFT_AND_SHIFT -> {
+                currentModel = RembgModel.COLOROS_LIFT_SHIFT
+                if (sourceImage == null && !repository.isModelReady(RembgModel.COLOROS_LIFT_SHIFT)) {
+                    showRequiredModelDownloadDialog(
+                        title = "Download ColorOS Lift & Shift?",
+                        message = "ColorOS Lift & Shift (${RembgModel.COLOROS_LIFT_SHIFT.sizeMbFormatted}) provides hardware-accelerated subject separation.\n\nWould you like to download Lift & Shift now, or proceed with the bundled engine?",
+                        targetModel = RembgModel.COLOROS_LIFT_SHIFT,
+                        onProceedWithBundled = {
+                            currentMode = RembgMode.U2NETP
+                            currentModel = RembgModel.U2NETP
+                            syncUiState()
+                        },
+                    )
                 }
             }
+            RembgMode.U2NETP -> currentModel = RembgModel.U2NETP
+            RembgMode.MODNET -> currentModel = RembgModel.MODNET
+            RembgMode.HYBRID -> {
+                currentModel = if (repository.isModelReady(RembgModel.MODNET)) RembgModel.MODNET else RembgModel.U2NETP
+            }
         }
-
-        binding.btnBgPickImage.setOnClickListener {
-            onPickImageRequest()
-        }
-
-        binding.btnBgChangeImage.setOnClickListener {
-            onPickImageRequest()
-        }
-
-        binding.btnBgExecuteRemoval.setOnClickListener {
+        syncUiState()
+        if (sourceImage != null) {
             executeRemoval()
         }
+    }
 
-        binding.btnBgMoreOptions.setOnClickListener {
-            showMoreOptionsMenu(binding.btnBgMoreOptions)
-        }
-
-        binding.btnBgSavePng.setOnClickListener {
-            if (currentSaveCutoutState == SaveCutoutState.SAVING) return@setOnClickListener
-            exportImage()
-        }
-
-        binding.btnBgToolbarExport.setOnClickListener {
-            if (currentSaveCutoutState == SaveCutoutState.SAVING) return@setOnClickListener
-            exportImage()
-        }
-
-        binding.btnBgRefineBrush.setOnClickListener {
-            enterRefineMode()
-        }
-
-        binding.chipGroupBgBackdrop.setOnCheckedStateChangeListener { _, checkedIds ->
-            val mode = when {
-                checkedIds.contains(binding.chipBackdropWhite.id) ->
-                    BeforeAfterSplitView.BackgroundMode.PURE_WHITE
-                checkedIds.contains(binding.chipBackdropBlack.id) ->
-                    BeforeAfterSplitView.BackgroundMode.PURE_BLACK
-                else ->
-                    BeforeAfterSplitView.BackgroundMode.TRANSPARENT_CHECKERBOARD
+    private fun toggleTrimTransparent(checked: Boolean) {
+        trimTransparent = checked
+        val raw = rawCutoutBitmap
+        if (raw != null) {
+            val prev = resultBitmap
+            resultBitmap = if (checked) MaskPostprocessor.trimTransparent(raw) else raw
+            if (prev !== resultBitmap && prev !== raw) {
+                prev?.let(cutoutLeases::retire)
             }
-            binding.splitViewBgCompare.backgroundMode = mode
+            splitViewRef?.setBitmaps(sourceBitmap, resultBitmap)
         }
+        syncUiState()
+    }
 
-        // Toggle transparency trimming dynamically without re-running inference or losing edits
-        binding.switchTrimTransparent.setOnCheckedChangeListener { _, isChecked ->
-            val raw = rawCutoutBitmap
-            if (raw != null) {
-                val prev = resultBitmap
-                resultBitmap = if (isChecked) {
-                    com.veilframe.app.cv.segmentation.rembg.MaskPostprocessor.trimTransparent(raw)
-                } else {
-                    raw
-                }
-                if (prev !== resultBitmap && prev !== raw) {
-                    prev?.recycle()
-                }
-                binding.splitViewBgCompare.setBitmaps(sourceBitmap, resultBitmap)
-                updateUi()
-            }
-        }
+    private fun selectBackdrop(mode: BeforeAfterSplitView.BackgroundMode) {
+        backdropMode = mode
+        splitViewRef?.backgroundMode = mode
+        syncUiState()
+    }
 
-        // Picsart-style manual brush refine listeners
-        binding.toggleGroupBrushMode.check(binding.btnModeErase.id)
-        binding.toggleGroupBrushMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isChecked) {
-                when (checkedId) {
-                    binding.btnModeErase.id -> binding.refineBrushCanvas.brushMode = RefineBrushCanvasView.BrushMode.ERASE
-                    binding.btnModeRestore.id -> binding.refineBrushCanvas.brushMode = RefineBrushCanvasView.BrushMode.RESTORE
-                }
-            }
-        }
-
-        binding.sliderBrushSize.addOnChangeListener { _, value, _ ->
-            binding.refineBrushCanvas.brushRadiusPx = value
-            binding.tvBrushSizeVal.text = "${value.toInt()} px"
-            binding.refineBrushCanvas.showStrokePreview(value, keepVisible = true)
-        }
-
-        binding.sliderBrushSize.addOnSliderTouchListener(object : com.google.android.material.slider.Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) {
-                binding.refineBrushCanvas.showStrokePreview(slider.value, keepVisible = true)
-            }
-
-            override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
-                binding.refineBrushCanvas.hideStrokePreview()
-            }
-        })
-
-        binding.refineBrushCanvas.onHistoryChangedListener = { canUndo, canRedo ->
-            binding.btnRefineUndo.isEnabled = canUndo
-            binding.btnRefineRedo.isEnabled = canRedo
-            binding.btnRefineUndo.alpha = if (canUndo) 1.0f else 0.4f
-            binding.btnRefineRedo.alpha = if (canRedo) 1.0f else 0.4f
-        }
-
-        binding.btnRefineUndo.setOnClickListener {
-            binding.refineBrushCanvas.undo()
-        }
-
-        binding.btnRefineRedo.setOnClickListener {
-            binding.refineBrushCanvas.redo()
-        }
-
-        binding.btnRefineResetZoom.setOnClickListener {
-            binding.refineBrushCanvas.resetView()
-        }
-
-        binding.btnRefineCancel.setOnClickListener {
-            exitRefineMode(applyEdits = false)
-        }
-
-        binding.btnRefineDone.setOnClickListener {
-            exitRefineMode(applyEdits = true)
-        }
-
-        VeilFrameInteraction.bindWorkspace(binding.root)
-        updateActiveModelBadge()
-        updateUi()
+    private fun selectExportFormat(format: RembgExportFormat) {
+        exportFormat = format
+        syncUiState()
     }
 
     fun cleanup() {
+        invalidateSourceLoad()
+        cancelProcessing()
         try {
-            binding.refineBrushCanvas.cleanup()
-            com.veilframe.app.cv.segmentation.rembg.ColorOsMattingPlugin.close()
+            clearPendingRefine()
+            splitViewRef?.setBitmaps(null, null)
+            refineCanvasRef?.cleanup()
+            splitViewRef = null
+            refineCanvasRef = null
+            ColorOsMattingPlugin.close()
             sessionManager.closeAll()
             downloadManager.cancelDownload()
             sourceBitmap?.recycle()
             sourceBitmap = null
             releaseCutoutBitmaps()
-            sourceBytes = null
+            releaseSourceImage()
             currentSourceUri = null
-        } catch (ignored: Throwable) {}
+        } catch (_: Throwable) {
+        }
     }
 
     fun handleImageSelected(uri: Uri) {
-        currentSourceUri = uri
-        scope.launch(Dispatchers.IO) {
-            val bytes = try {
-                activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.readBytes()
+        if (processingJob?.isActive == true) {
+            Toast.makeText(activity, "Finish or cancel the current removal first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        invalidateSourceLoad()
+        val generation = sourceGeneration
+        sourceLoadJob = scope.launch(Dispatchers.Main) {
+            var pendingBitmap: Bitmap? = null
+            var pendingSource: RembgImageSource.Staged? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    val cc = kotlin.coroutines.coroutineContext
+                    activity.contentResolver.openInputStream(uri)?.use { input ->
+                        pendingSource = RembgImageSource.stage(input, activity.cacheDir) { cc.ensureActive() }
+                    } ?: throw java.io.IOException("Could not open selected image")
+                    pendingBitmap = RembgImageUtils.decodeAdaptivePreview(
+                        checkNotNull(pendingSource),
+                        maxDimension = RembgImageUtils.MAX_DISPLAY_PX,
+                        checkpoint = { cc.ensureActive() },
+                    )
                 }
+                if (generation != sourceGeneration) return@launch
+                val decoded = checkNotNull(pendingBitmap)
+                val oldSrc = sourceBitmap
+                releaseSourceImage()
+                sourceImage = checkNotNull(pendingSource)
+                pendingSource = null
+                sourceBitmap = decoded
+                currentSourceUri = uri
+                pendingBitmap = null
+                releaseCutoutBitmaps()
+                oldSrc?.recycle()
+                lastFailure = null
+                val rawName = uri.lastPathSegment?.substringAfterLast('/') ?: "photo"
+                sourceFileName = rawName.substringBeforeLast('.', rawName)
+                currentSaveCutoutState = SaveCutoutState.IDLE
+                saveStateJob?.cancel()
+                syncUiState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                Log.e(TAG, "Failed reading image stream", e)
-                null
-            }
-
-            if (bytes == null || bytes.isEmpty()) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Could not open selected image", Toast.LENGTH_SHORT).show()
+                Log.e(TAG, "Image import failed", e)
+                if (generation == sourceGeneration) {
+                    Toast.makeText(activity, "Could not open selected image: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
-                return@launch
-            }
-
-            val decoded = try {
-                RembgImageUtils.decodeOrientedBitmap(bytes, maxDimension = RembgImageUtils.MAX_DISPLAY_PX)
-            } catch (e: Exception) {
-                Log.e(TAG, "Decoding oriented bitmap failed", e)
-                null
-            }
-
-            withContext(Dispatchers.Main) {
-                if (decoded != null) {
-                    val oldSrc = sourceBitmap
-                    sourceBytes = bytes
-                    sourceBitmap = decoded
-                    releaseCutoutBitmaps()
-                    oldSrc?.recycle()
-                    lastFailure = null
-                    val rawName = uri.lastPathSegment?.substringAfterLast('/') ?: "photo"
-                    sourceFileName = rawName.substringBeforeLast('.', rawName)
-                    updateUi()
-                } else {
-                    Toast.makeText(activity, "Could not decode image", Toast.LENGTH_SHORT).show()
-                }
+            } finally {
+                pendingBitmap?.recycle()
+                pendingSource?.file?.delete()
             }
         }
     }
 
     private fun executeRemoval() {
-        val bytes = sourceBytes ?: return
+        if (sourceLoadJob?.isActive == true || processingJob?.isActive == true) return
+        val source = sourceImage ?: return
 
         if (currentMode == RembgMode.LIFT_AND_SHIFT && !repository.isModelReady(RembgModel.COLOROS_LIFT_SHIFT)) {
             showRequiredModelDownloadDialog(
                 title = "ColorOS Lift & Shift Model Required",
-                message = "ColorOS Lift & Shift (8.4 MB) provides Snapdragon 8 Gen 5 hardware-accelerated subject separation.\n\nWould you like to download Lift & Shift now, or switch to the bundled U²-Net-P model?",
+                message = "ColorOS Lift & Shift (${RembgModel.COLOROS_LIFT_SHIFT.sizeMbFormatted}) provides hardware-accelerated subject separation.\n\nDownload it now, or switch to the bundled U²-Net-P model?",
                 targetModel = RembgModel.COLOROS_LIFT_SHIFT,
-                originView = binding.btnBgExecuteRemoval,
                 onProceedWithBundled = {
                     currentMode = RembgMode.U2NETP
                     currentModel = RembgModel.U2NETP
-                    binding.toggleGroupMattingMode.check(binding.btnModeSelectU2Net.id)
-                    updateActiveModelBadge()
-                    runRemovalPipeline(bytes)
-                }
+                    syncUiState()
+                    runRemovalPipeline(source)
+                },
             )
             return
         }
@@ -390,16 +476,14 @@ class BackgroundRemoverController(
         if (currentMode == RembgMode.MODNET && !repository.isModelReady(RembgModel.MODNET)) {
             showRequiredModelDownloadDialog(
                 title = "MODNet HD Model Required",
-                message = "MODNet HD Portrait Matting (12.9 MB) is required to run in MODNet mode. Download it now to continue, or switch to the bundled U²-Net-P model instantly.",
+                message = "MODNet HD Portrait Matting (${RembgModel.MODNET.sizeMbFormatted}) is required for MODNet mode. Download it now, or switch to the bundled U²-Net-P model?",
                 targetModel = RembgModel.MODNET,
-                originView = binding.btnBgExecuteRemoval,
                 onProceedWithBundled = {
                     currentMode = RembgMode.U2NETP
                     currentModel = RembgModel.U2NETP
-                    binding.toggleGroupMattingMode.check(binding.btnModeSelectU2Net.id)
-                    updateActiveModelBadge()
-                    runRemovalPipeline(bytes)
-                }
+                    syncUiState()
+                    runRemovalPipeline(source)
+                },
             )
             return
         }
@@ -407,59 +491,36 @@ class BackgroundRemoverController(
         if (currentMode == RembgMode.HYBRID && !repository.isModelReady(RembgModel.MODNET)) {
             showRequiredModelDownloadDialog(
                 title = "Enhance Hybrid with HD Portrait Model?",
-                message = "MODNet HD Portrait Model (12.9 MB) enables Hybrid Mode to perform sub-pixel human hair matting while keeping U²-Net-P for objects.\n\nWould you like to download MODNet now, or proceed immediately with the bundled engine?",
+                message = "MODNet HD Portrait Model (${RembgModel.MODNET.sizeMbFormatted}) enables Hybrid Mode to handle fine hair while keeping U²-Net-P for objects.\n\nDownload MODNet now, or proceed immediately with the bundled engine?",
                 targetModel = RembgModel.MODNET,
-                originView = binding.btnBgExecuteRemoval,
-                onProceedWithBundled = {
-                    runRemovalPipeline(bytes)
-                }
+                onProceedWithBundled = { runRemovalPipeline(source) },
             )
             return
         }
 
-        runRemovalPipeline(bytes)
+        runRemovalPipeline(source)
     }
 
     private fun showRequiredModelDownloadDialog(
         title: String,
         message: String,
         targetModel: RembgModel,
-        originView: View? = null,
-        onProceedWithBundled: () -> Unit
+        onProceedWithBundled: () -> Unit,
     ) {
-        val dialogBinding = DialogModelRequiredBinding.inflate(LayoutInflater.from(activity))
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .setCancelable(true)
-            .create()
-
-        dialogBinding.tvModelReqTitle.text = title
-        dialogBinding.tvModelReqMessage.text = message
-        dialogBinding.btnModelReqDownload.text = "Download & Process"
-        dialogBinding.btnModelReqUseLanczos.text = "Use Bundled U²-Net-P"
-
-        dialogBinding.btnModelReqClose.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-        dialogBinding.btnModelReqCancel.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-
-        dialogBinding.btnModelReqUseLanczos.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            onProceedWithBundled()
-        }
+        val intendedSource = sourceImage
+        val intendedGeneration = sourceGeneration
+        lateinit var reqHandle: ModelRequiredComposeDialog.Handle
 
         val reqListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
                 if (modelId != targetModel.id) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
+                    if (reqHandle.dialog.isShowing) {
                         val speedMb = speedBytesPerSec / (1024.0 * 1024.0)
-                        dialogBinding.progressModelReq.isIndeterminate = false
-                        dialogBinding.progressModelReq.progress = percent
-                        dialogBinding.tvModelReqProgressStatus.text =
-                            String.format(Locale.US, "Downloading %s: %d%% (%.1f MB/s)", targetModel.displayName, percent, speedMb)
+                        reqHandle.updateProgress(
+                            percent,
+                            String.format(Locale.US, "Downloading %s: %d%% (%.1f MB/s)", targetModel.displayName, percent, speedMb),
+                        )
                     }
                 }
             }
@@ -467,10 +528,7 @@ class BackgroundRemoverController(
             override fun onVerifying(modelId: String) {
                 if (modelId != targetModel.id) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.isIndeterminate = true
-                        dialogBinding.tvModelReqProgressStatus.text = "Verifying integrity…"
-                    }
+                    if (reqHandle.dialog.isShowing) reqHandle.showVerifying("Verifying integrity…")
                 }
             }
 
@@ -478,13 +536,13 @@ class BackgroundRemoverController(
                 if (modelId != targetModel.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-                    }
-                    updateActiveModelBadge()
-                    Toast.makeText(activity, "${targetModel.displayName} ready! Starting removal…", Toast.LENGTH_SHORT).show()
-                    sourceBytes?.let { bytes ->
-                        runRemovalPipeline(bytes)
+                    val stillIntended = reqHandle.dialog.isShowing && intendedSource != null &&
+                        intendedSource === sourceImage && intendedGeneration == sourceGeneration
+                    reqHandle.dismissWithMorph()
+                    syncUiState()
+                    if (stillIntended) {
+                        Toast.makeText(activity, "${targetModel.displayName} ready! Starting removal…", Toast.LENGTH_SHORT).show()
+                        runRemovalPipeline(checkNotNull(intendedSource))
                     }
                 }
             }
@@ -493,13 +551,7 @@ class BackgroundRemoverController(
                 if (modelId != targetModel.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.visibility = View.GONE
-                        dialogBinding.tvModelReqProgressStatus.text = "Download failed: $error"
-                        dialogBinding.tvModelReqProgressStatus.setTextColor(activity.getColor(R.color.vf_accent_red))
-                        dialogBinding.btnModelReqDownload.isEnabled = true
-                        dialogBinding.btnModelReqUseLanczos.isEnabled = true
-                    }
+                    if (reqHandle.dialog.isShowing) reqHandle.showError("Download failed: $error")
                 }
             }
 
@@ -507,580 +559,446 @@ class BackgroundRemoverController(
                 if (modelId != targetModel.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.visibility = View.GONE
-                        dialogBinding.btnModelReqDownload.isEnabled = true
-                        dialogBinding.btnModelReqUseLanczos.isEnabled = true
-                    }
+                    if (reqHandle.dialog.isShowing) reqHandle.resetIdle()
                 }
             }
         }
-        ModelDownloadBackgroundService.addListener(reqListener)
 
-        dialog.setOnDismissListener {
-            ModelDownloadBackgroundService.removeListener(reqListener)
-            if (ModelDownloadBackgroundService.isDownloading(targetModel.id)) {
-                ModelDownloadBackgroundService.promoteToBackground(activity)
-                Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        dialogBinding.btnModelReqDownload.setOnClickListener {
-            dialogBinding.progressModelReq.visibility = View.VISIBLE
-            dialogBinding.progressModelReq.isIndeterminate = true
-            dialogBinding.tvModelReqProgressStatus.visibility = View.VISIBLE
-            dialogBinding.tvModelReqProgressStatus.text = "Connecting to download server…"
-            dialogBinding.tvModelReqProgressStatus.setTextColor(activity.getColor(R.color.vf_accent_blue))
-            dialogBinding.btnModelReqDownload.isEnabled = false
-            dialogBinding.btnModelReqUseLanczos.isEnabled = false
-            ModelDownloadBackgroundService.startDownload(activity, "REMBG", targetModel.id, targetModel.displayName, runInBackground = false)
-        }
-
-        MorphDialogController.showWithMorph(dialog, dialogBinding.root, originView)
+        reqHandle = ModelRequiredComposeDialog.show(
+            activity = activity,
+            title = title,
+            message = message,
+            downloadLabel = "Download & Process",
+            fallbackLabel = "Use Bundled U²-Net-P",
+            originView = null,
+            onCancelDownload = { ModelDownloadBackgroundService.cancelDownload(activity, targetModel.id) },
+            onDownloadClick = { h ->
+                ModelDownloadBackgroundService.addListener(reqListener)
+                h.showConnecting("Connecting to download server…")
+                ModelDownloadBackgroundService.startDownload(activity, "REMBG", targetModel.id, targetModel.displayName, runInBackground = false)
+            },
+            onFallbackClick = { onProceedWithBundled() },
+            onDismiss = {
+                ModelDownloadBackgroundService.removeListener(reqListener)
+                if (ModelDownloadBackgroundService.isDownloading(targetModel.id)) {
+                    ModelDownloadBackgroundService.promoteToBackground(activity)
+                    Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 
-    private fun runRemovalPipeline(bytes: ByteArray) {
-        val effectiveModel = when (currentMode) {
+    private fun runRemovalPipeline(source: RembgImageSource.Staged) {
+        if (source !== sourceImage || sourceLoadJob?.isActive == true || processingJob?.isActive == true) return
+        val mode = currentMode
+        val generation = ++removalGeneration
+        fun ownsResult(): Boolean = generation == removalGeneration && source === sourceImage &&
+            !activity.isFinishing && !activity.isDestroyed
+        val effectiveModel = when (mode) {
             RembgMode.LIFT_AND_SHIFT -> RembgModel.COLOROS_LIFT_SHIFT
             RembgMode.U2NETP -> RembgModel.U2NETP
             RembgMode.MODNET -> RembgModel.MODNET
-            RembgMode.HYBRID -> {
-                if (repository.isModelReady(RembgModel.MODNET)) {
-                    RembgModel.MODNET
-                } else {
-                    RembgModel.U2NETP
-                }
-            }
+            RembgMode.HYBRID -> if (repository.isModelReady(RembgModel.MODNET)) RembgModel.MODNET else RembgModel.U2NETP
         }
 
-        binding.cardBgProcessingOverlay.visibility = View.VISIBLE
-        binding.progressBgInference.isIndeterminate = false
-        binding.progressBgInference.progress = 10
-        binding.tvBgProgressPercent.text = "10%"
-        binding.tvBgProgressMessage.text = when (currentMode) {
-            RembgMode.LIFT_AND_SHIFT -> "Running Lift & Shift Cutout…"
-            RembgMode.HYBRID -> "Running Hybrid Engine (YOLO + ${effectiveModel.displayName})…"
+        isProcessingOverlayVisible = true
+        progressPercent = 10
+        progressMessage = when (mode) {
+            RembgMode.LIFT_AND_SHIFT -> "Running Lift & Shift cutout…"
+            RembgMode.HYBRID -> "Running Hybrid (${effectiveModel.displayName})…"
             else -> "Loading ${effectiveModel.displayName}…"
         }
+        syncUiState()
 
-        val trim = binding.switchTrimTransparent.isChecked
-        val tighten = false
-        val feather = false
-
-        // Governed execution: INTERACTIVE lane + memory admission check via CvRuntime.
         val srcBmp = sourceBitmap
-        val w = srcBmp?.width ?: 1024
-        val h = srcBmp?.height ?: 1024
-        val estimate = CvRuntime.estimateBytes(w, h, 4)
+        val estimate = CvRuntime.estimateBytes(srcBmp?.width ?: 1024, srcBmp?.height ?: 1024, 4)
 
-        processingJob = scope.launch {
-            val job = CvRuntime.engine.submit(
-                name = "background-removal",
-                priority = CvPriority.INTERACTIVE,
-                memoryEstimate = estimate,
-                timeoutMs = 60_000L,
-            ) { ctx ->
-                // Cooperative cancellation check
-                ctx.ensureActive()
-
-                if (currentMode == RembgMode.LIFT_AND_SHIFT) {
-                    ColorOsMattingPlugin.process(
-                        context = activity,
-                        imageBytes = bytes,
-                        trim = false,
-                        onProgress = { progress ->
+        val releaseSource = sourceLeases.acquire(source)
+        try {
+            processingJob = scope.launch {
+                val pending = AtomicReference<RembgResult?>(null)
+                var worker: com.veilframe.app.cv.core.CvJob<RembgResult>? = null
+                try {
+                    val job = CvRuntime.engine.submit(
+                        name = "background-removal",
+                        priority = CvPriority.INTERACTIVE,
+                        memoryEstimate = estimate,
+                        timeoutMs = 60_000L,
+                    ) { ctx ->
+                        ctx.ensureActive()
+                        val progress: suspend (RembgProgress) -> Unit = { update ->
                             ctx.ensureActive()
-                            ctx.reportProgress(progress.percent / 100f)
+                            ctx.reportProgress(update.percent / 100f)
                             withContext(Dispatchers.Main) {
-                                binding.progressBgInference.progress = progress.percent
-                                binding.tvBgProgressPercent.text = "${progress.percent}%"
-                                binding.tvBgProgressMessage.text = progress.message
+                                if (!ownsResult()) throw CancellationException("Obsolete removal")
+                                progressPercent = update.percent
+                                progressMessage = update.message
+                                syncUiState()
                             }
                         }
-                    )
-                } else {
-                    remover.removeBackground(
-                        imageBytes = bytes,
-                        model = effectiveModel,
-                        trim = false,
-                        tightenEdges = tighten,
-                        featherEdges = feather,
-                        onProgress = { progress ->
-                            ctx.ensureActive()
-                            ctx.reportProgress(progress.percent / 100f)
-                            withContext(Dispatchers.Main) {
-                                binding.progressBgInference.progress = progress.percent
-                                binding.tvBgProgressPercent.text = "${progress.percent}%"
-                                binding.tvBgProgressMessage.text = progress.message
-                            }
-                        }
-                    )
-                }
-            }
-
-            val outcome = job.await()
-            withContext(Dispatchers.Main) {
-                binding.cardBgProcessingOverlay.visibility = View.GONE
-                outcome.fold(
-                    onOk = { result ->
-                        val prevRaw = rawCutoutBitmap
-                        val prevRes = resultBitmap
-                        rawCutoutBitmap = result.cutoutBitmap
-                        resultBitmap = if (binding.switchTrimTransparent.isChecked) {
-                            com.veilframe.app.cv.segmentation.rembg.MaskPostprocessor.trimTransparent(result.cutoutBitmap)
+                        val result = if (mode == RembgMode.LIFT_AND_SHIFT) {
+                            ColorOsMattingPlugin.process(activity, source, trim = false, onProgress = progress)
                         } else {
-                            result.cutoutBitmap
+                            remover.removeBackground(
+                                source,
+                                effectiveModel,
+                                trim = false,
+                                allowHybridRouting = (mode == RembgMode.HYBRID),
+                                onProgress = progress,
+                            )
                         }
-                        if (prevRaw !== rawCutoutBitmap && prevRaw !== resultBitmap) {
-                            prevRaw?.recycle()
-                        }
-                        if (prevRes !== resultBitmap && prevRes !== rawCutoutBitmap) {
-                            prevRes?.recycle()
-                        }
-                        lastFailure = null
-                        updateUi()
-
-                        if (result.warnings.isNotEmpty()) {
-                            Toast.makeText(activity, result.warnings.first(), Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onErr = { err ->
-                        Log.e(TAG, "Background removal failed: [${err.code}] ${err.message}")
-                        lastFailure = err.message
-                        Toast.makeText(
-                            activity,
-                            "Removal failed: ${err.message}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        updateUi()
+                        pending.set(result)
+                        result
                     }
-                )
-            }
+                    worker = job
+                    val outcome = job.await()
+                    withContext(Dispatchers.Main) {
+                        if (!ownsResult()) return@withContext
+                        isProcessingOverlayVisible = false
+                        outcome.fold(
+                            onOk = { result ->
+                                val newRaw = result.cutoutBitmap
+                                val newResult = if (trimTransparent) MaskPostprocessor.trimTransparent(newRaw) else newRaw
+                                val prevRaw = rawCutoutBitmap
+                                val prevRes = resultBitmap
+                                invalidateOriginalExport()
+                                rawCutoutBitmap = newRaw
+                                resultBitmap = newResult
+                                originalMatte = result.originalMatte
+                                originalInfo = result.sourceInfo.takeIf { result.originalMatte != null }
+                                lastMattingSummary = result.mattingSummary
+                                pending.compareAndSet(result, null)
+                                if (prevRaw !== newRaw && prevRaw !== newResult) prevRaw?.let(cutoutLeases::retire)
+                                if (prevRes !== newResult && prevRes !== newRaw && prevRes !== prevRaw) prevRes?.let(cutoutLeases::retire)
+                                lastFailure = null
+                                syncUiState()
+                                if (result.warnings.isNotEmpty()) {
+                                    Toast.makeText(activity, result.warnings.first(), Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            onErr = { err ->
+                                lastFailure = err.message
+                                Log.e(TAG, "Background removal failed: [${err.code}] ${err.message}")
+                                Toast.makeText(activity, "Removal failed: ${err.message}", Toast.LENGTH_LONG).show()
+                                syncUiState()
+                            },
+                        )
+                    }
+                } catch (cancelled: CancellationException) {
+                    worker?.cancel("Background removal cancelled")
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (ownsResult()) {
+                        lastFailure = failure.message
+                        isProcessingOverlayVisible = false
+                        Toast.makeText(activity, "Removal failed: ${failure.message}", Toast.LENGTH_LONG).show()
+                        syncUiState()
+                    }
+                } finally {
+                    withContext(NonCancellable) {
+                        worker?.let {
+                            if (it.isActive) it.cancel("Removal owner left")
+                            it.joinWorker()
+                        }
+                        pending.getAndSet(null)?.cutoutBitmap?.takeUnless { it.isRecycled }?.recycle()
+                    }
+                }
+            }.also { it.invokeOnCompletion { releaseSource() } }
+        } catch (failure: Throwable) {
+            releaseSource()
+            isProcessingOverlayVisible = false
+            syncUiState()
+            throw failure
         }
     }
 
     private fun showModelInfoDialog() {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
-            .setTitle("AI Matting Engines")
-            .setMessage(
-                "• Lift & Shift (Cutout)\n" +
-                "Hardware-accelerated neural subject separation running on-device via LiteRT GPU/CPU for clean subject cutouts.\n\n" +
-                "• Hybrid (Smart Auto)\n" +
-                "Intelligently routes humans, animals, and objects for optimal edge preservation. Uses MODNet for portraits when available, and U\u00b2-Net-P for general objects.\n\n" +
-                "• U\u00b2-Net-P (Bundled)\n" +
-                "Ultra-fast, on-device saliency model optimized for products, items, and general subjects with zero downloads needed.\n\n" +
+        showVfConfirmDialog(
+            activity = activity,
+            title = "AI Matting Engines",
+            message = "• Lift & Shift (Cutout)\n" +
+                "Hardware-accelerated neural subject separation running on-device via LiteRT GPU/CPU.\n\n" +
+                "• Hybrid (Auto)\n" +
+                "Detects humans and objects first: uses MODNet for portraits (when downloaded) and bundled U²-Net-P for objects/animals. Both models fuse per-region when a photo contains people and objects. Falls back to U²-Net-P only when MODNet is not installed.\n\n" +
+                "• U²-Net-P (Bundled)\n" +
+                "Fast on-device saliency model for products and general subjects; no download required.\n\n" +
                 "• MODNet (HD Portrait)\n" +
-                "High-resolution neural portrait matting engine specialized in fine human hair strands, transparent textures, and complex outlines."
-            )
-            .setPositiveButton("Got It", null)
-            .show()
+                "High-resolution neural portrait matting specialized in fine hair and outlines.",
+            confirmLabel = activity.getString(android.R.string.ok),
+            cancelLabel = null,
+            onConfirm = {},
+        )
     }
 
-    fun showModelManagerDialog(originView: View? = null) {
-        val dialogBinding = DialogRembgModelManagerBinding.inflate(LayoutInflater.from(activity))
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .setCancelable(true)
-            .create()
-
-        dialogBinding.btnModelManagerClose.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
+    fun showModelManagerDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
+        val dlg = ComponentDialog(activity).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
         }
+        var refreshTick by mutableIntStateOf(0)
+        val progressMap = mutableStateMapOf<String, Int>()
+        val verifyingMap = mutableStateMapOf<String, Boolean>()
 
-        lateinit var refreshCards: () -> Unit
-
+        val models = listOf(RembgModel.U2NETP, RembgModel.MODNET, RembgModel.COLOROS_LIFT_SHIFT)
+        val modelsById = models.associateBy { it.id }
         val managerListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        if (modelId == RembgModel.MODNET.id) {
-                            dialogBinding.progressModelIsNet.visibility = View.VISIBLE
-                            dialogBinding.progressModelIsNet.isIndeterminate = false
-                            dialogBinding.progressModelIsNet.progress = percent
-                            dialogBinding.btnDownloadModelIsNet.isEnabled = false
-                            dialogBinding.btnRedownloadModelIsNet.isEnabled = false
-                        } else if (modelId == RembgModel.COLOROS_LIFT_SHIFT.id) {
-                            dialogBinding.progressModelU2Net.visibility = View.VISIBLE
-                            dialogBinding.progressModelU2Net.isIndeterminate = false
-                            dialogBinding.progressModelU2Net.progress = percent
-                            dialogBinding.btnDownloadModelU2Net.isEnabled = false
-                            dialogBinding.btnRedownloadModelU2Net.isEnabled = false
-                        }
+                    if (dlg.isShowing) {
+                        progressMap[modelId] = percent
+                        verifyingMap[modelId] = false
+                        refreshTick++
                     }
                 }
             }
 
             override fun onVerifying(modelId: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        if (modelId == RembgModel.MODNET.id) {
-                            dialogBinding.progressModelIsNet.visibility = View.VISIBLE
-                            dialogBinding.progressModelIsNet.isIndeterminate = true
-                        } else if (modelId == RembgModel.COLOROS_LIFT_SHIFT.id) {
-                            dialogBinding.progressModelU2Net.visibility = View.VISIBLE
-                            dialogBinding.progressModelU2Net.isIndeterminate = true
-                        }
+                    if (dlg.isShowing) {
+                        verifyingMap[modelId] = true
+                        refreshTick++
                     }
                 }
             }
 
             override fun onSuccess(modelId: String, modelType: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        refreshCards()
-                    }
-                    updateActiveModelBadge()
-                    val name = if (modelId == RembgModel.COLOROS_LIFT_SHIFT.id) "ColorOS Lift & Shift" else "MODNet"
+                    progressMap.remove(modelId)
+                    verifyingMap.remove(modelId)
+                    refreshTick++
+                    syncUiState()
+                    val name = modelsById.getValue(modelId).displayName
                     Toast.makeText(activity, "$name ready!", Toast.LENGTH_SHORT).show()
                 }
             }
 
             override fun onError(modelId: String, error: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        refreshCards()
+                    progressMap.remove(modelId)
+                    verifyingMap.remove(modelId)
+                    refreshTick++
+                    if (dlg.isShowing) {
                         Toast.makeText(activity, "Download failed: $error", Toast.LENGTH_LONG).show()
                     }
                 }
             }
 
             override fun onCancelled(modelId: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        refreshCards()
-                    }
+                    progressMap.remove(modelId)
+                    verifyingMap.remove(modelId)
+                    refreshTick++
                 }
             }
         }
         ModelDownloadBackgroundService.addListener(managerListener)
-
-        dialog.setOnDismissListener {
+        dlg.setOnDismissListener {
             ModelDownloadBackgroundService.removeListener(managerListener)
-            if (ModelDownloadBackgroundService.isAnyDownloading()) {
+            if (modelsById.keys.any { ModelDownloadBackgroundService.isDownloading(it) }) {
                 ModelDownloadBackgroundService.promoteToBackground(activity)
                 Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
             }
         }
 
-        refreshCards = {
-            val usedBytes = repository.getTotalStorageUsedBytes()
-            val availBytes = repository.getAvailableStorageBytes()
-            val usedMb = String.format(Locale.US, "%.1f MB", usedBytes / (1024.0 * 1024.0))
-            val availGb = String.format(Locale.US, "%.1f GB", availBytes / (1024.0 * 1024.0 * 1024.0))
-            dialogBinding.tvModelStorageSummary.text = "Models Storage: $usedMb used • $availGb available"
-
-            val readyCount = repository.listReadyModels().size
-            dialogBinding.tvModelCountSummary.text = "$readyCount of 3 AI Models Ready"
-
-            // Card 1: U^2-Net-P (Bundled)
-            dialogBinding.tvModelStatusBiRefNet.text = "Bundled in App"
-            dialogBinding.tvModelStatusBiRefNet.setTextColor(activity.getColor(R.color.vf_accent_green))
-            dialogBinding.btnDownloadModelBiRefNet.visibility = View.GONE
-            dialogBinding.btnDeleteModelBiRefNet.visibility = View.GONE
-            dialogBinding.btnRedownloadModelBiRefNet.visibility = View.GONE
-            dialogBinding.btnSelectModelBiRefNet.visibility = View.VISIBLE
-            if (currentMode == RembgMode.U2NETP) {
-                dialogBinding.btnSelectModelBiRefNet.text = "Active"
-                dialogBinding.btnSelectModelBiRefNet.isEnabled = false
-            } else {
-                dialogBinding.btnSelectModelBiRefNet.text = "Select"
-                dialogBinding.btnSelectModelBiRefNet.isEnabled = true
-            }
-
-            // Card 2: MODNet (HD Matting, Downloadable)
-            val isModNetReady = repository.isModelReady(RembgModel.MODNET)
-            if (isModNetReady) {
-                dialogBinding.tvModelStatusIsNet.text = "Installed"
-                dialogBinding.tvModelStatusIsNet.setTextColor(activity.getColor(R.color.vf_accent_green))
-                dialogBinding.btnDownloadModelIsNet.visibility = View.GONE
-                dialogBinding.btnDeleteModelIsNet.visibility = View.VISIBLE
-                dialogBinding.btnRedownloadModelIsNet.visibility = View.VISIBLE
-                dialogBinding.btnSelectModelIsNet.visibility = View.VISIBLE
-                if (currentMode == RembgMode.MODNET) {
-                    dialogBinding.btnSelectModelIsNet.text = "Active"
-                    dialogBinding.btnSelectModelIsNet.isEnabled = false
-                } else {
-                    dialogBinding.btnSelectModelIsNet.text = "Select"
-                    dialogBinding.btnSelectModelIsNet.isEnabled = true
+        val view = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                @Suppress("UNUSED_VARIABLE")
+                val ignored = refreshTick
+                val usedBytes = repository.getTotalStorageUsedBytes()
+                val availBytes = repository.getAvailableStorageBytes()
+                val usedMb = String.format(Locale.US, "%.1f MB", usedBytes / (1024.0 * 1024.0))
+                val availGb = String.format(Locale.US, "%.1f GB", availBytes / (1024.0 * 1024.0 * 1024.0))
+                val readyCount = repository.listReadyModels().size
+                val rows = models.map { model ->
+                    val isDl = ModelDownloadBackgroundService.isDownloading(model.id)
+                    val isActive = when (model) {
+                        RembgModel.U2NETP -> currentMode == RembgMode.U2NETP
+                        RembgModel.MODNET -> currentMode == RembgMode.MODNET
+                        RembgModel.COLOROS_LIFT_SHIFT -> currentMode == RembgMode.LIFT_AND_SHIFT
+                    }
+                    RembgModelRowUi(
+                        modelId = model.id,
+                        displayName = model.displayName,
+                        description = model.description,
+                        sizeMbFormatted = model.sizeMbFormatted,
+                        isBundled = model.isBundled,
+                        isReady = model.isBundled || repository.isModelReady(model),
+                        isActive = isActive,
+                        isDownloading = isDl,
+                        isVerifying = verifyingMap[model.id] == true,
+                        progressPercent = progressMap[model.id] ?: 0,
+                    )
                 }
-            } else {
-                dialogBinding.tvModelStatusIsNet.text = "Not Installed"
-                dialogBinding.tvModelStatusIsNet.setTextColor(activity.getColor(R.color.vf_text_muted))
-                dialogBinding.btnDownloadModelIsNet.visibility = View.VISIBLE
-                dialogBinding.btnDeleteModelIsNet.visibility = View.GONE
-                dialogBinding.btnRedownloadModelIsNet.visibility = View.GONE
-                dialogBinding.btnSelectModelIsNet.visibility = View.GONE
-            }
-
-            val isModNetDownloading = ModelDownloadBackgroundService.isDownloading(RembgModel.MODNET.id)
-            if (isModNetDownloading) {
-                dialogBinding.progressModelIsNet.visibility = View.VISIBLE
-                dialogBinding.progressModelIsNet.isIndeterminate = true
-                dialogBinding.btnDownloadModelIsNet.isEnabled = false
-                dialogBinding.btnRedownloadModelIsNet.isEnabled = false
-            } else {
-                dialogBinding.progressModelIsNet.visibility = View.GONE
-                dialogBinding.btnDownloadModelIsNet.isEnabled = true
-                dialogBinding.btnRedownloadModelIsNet.isEnabled = true
-            }
-
-            // Card 3: ColorOS Lift & Shift (Downloadable)
-            dialogBinding.cardModelU2Net.visibility = View.VISIBLE
-            val isLiftShiftReady = repository.isModelReady(RembgModel.COLOROS_LIFT_SHIFT)
-            if (isLiftShiftReady) {
-                dialogBinding.tvModelStatusU2Net.text = "Installed"
-                dialogBinding.tvModelStatusU2Net.setTextColor(activity.getColor(R.color.vf_accent_green))
-                dialogBinding.btnDownloadModelU2Net.visibility = View.GONE
-                dialogBinding.btnDeleteModelU2Net.visibility = View.VISIBLE
-                dialogBinding.btnRedownloadModelU2Net.visibility = View.VISIBLE
-                dialogBinding.btnSelectModelU2Net.visibility = View.VISIBLE
-                if (currentMode == RembgMode.LIFT_AND_SHIFT) {
-                    dialogBinding.btnSelectModelU2Net.text = "Active"
-                    dialogBinding.btnSelectModelU2Net.isEnabled = false
-                } else {
-                    dialogBinding.btnSelectModelU2Net.text = "Select"
-                    dialogBinding.btnSelectModelU2Net.isEnabled = true
+                VeilFrameExpressiveTheme(context = activity) {
+                    RembgModelManagerContent(
+                        storageSummary = "Model storage: $usedMb used · $availGb available",
+                        readySummary = "$readyCount of ${models.size} models ready",
+                        rows = rows,
+                        onSelect = { modelId ->
+                            val model = modelsById.getValue(modelId)
+                            currentMode = when (model) {
+                                RembgModel.MODNET -> RembgMode.MODNET
+                                RembgModel.COLOROS_LIFT_SHIFT -> RembgMode.LIFT_AND_SHIFT
+                                else -> RembgMode.U2NETP
+                            }
+                            currentModel = model
+                            releaseCutoutBitmaps()
+                            syncUiState()
+                            dlg.dismiss()
+                        },
+                        onDownload = { modelId ->
+                            val model = modelsById.getValue(modelId)
+                            progressMap[model.id] = 0
+                            verifyingMap[model.id] = false
+                            refreshTick++
+                            ModelDownloadBackgroundService.startDownload(activity, "REMBG", model.id, model.displayName, runInBackground = false)
+                        },
+                        onRedownload = { modelId ->
+                            val model = modelsById.getValue(modelId)
+                            progressMap[model.id] = 0
+                            verifyingMap[model.id] = false
+                            refreshTick++
+                            ModelDownloadBackgroundService.startDownload(
+                                activity, "REMBG", model.id, model.displayName, forceRedownload = true
+                            )
+                        },
+                        onDelete = { modelId ->
+                            val model = modelsById.getValue(modelId)
+                            ModelDownloadBackgroundService.cancelDownload(activity, model.id)
+                            repository.deleteModel(model)
+                            if (model == RembgModel.COLOROS_LIFT_SHIFT) {
+                                ColorOsMattingPlugin.close()
+                                if (currentMode == RembgMode.LIFT_AND_SHIFT) currentMode = RembgMode.U2NETP
+                            } else {
+                                sessionManager.closeSession(model)
+                                if (currentMode == RembgMode.MODNET) currentMode = RembgMode.HYBRID
+                            }
+                            currentModel = RembgModel.U2NETP
+                            refreshTick++
+                            syncUiState()
+                        },
+                        onCancelDownload = { modelId ->
+                            val model = modelsById.getValue(modelId)
+                            ModelDownloadBackgroundService.cancelDownload(activity, model.id)
+                            progressMap.remove(model.id)
+                            verifyingMap.remove(model.id)
+                            refreshTick++
+                        },
+                        onClose = { dlg.dismiss() },
+                    )
                 }
-            } else {
-                dialogBinding.tvModelStatusU2Net.text = "Not Installed"
-                dialogBinding.tvModelStatusU2Net.setTextColor(activity.getColor(R.color.vf_text_muted))
-                dialogBinding.btnDownloadModelU2Net.visibility = View.VISIBLE
-                dialogBinding.btnDeleteModelU2Net.visibility = View.GONE
-                dialogBinding.btnRedownloadModelU2Net.visibility = View.GONE
-                dialogBinding.btnSelectModelU2Net.visibility = View.GONE
-            }
-
-            val isLiftShiftDownloading = ModelDownloadBackgroundService.isDownloading(RembgModel.COLOROS_LIFT_SHIFT.id)
-            if (isLiftShiftDownloading) {
-                dialogBinding.progressModelU2Net.visibility = View.VISIBLE
-                dialogBinding.progressModelU2Net.isIndeterminate = true
-                dialogBinding.btnDownloadModelU2Net.isEnabled = false
-                dialogBinding.btnRedownloadModelU2Net.isEnabled = false
-            } else {
-                dialogBinding.progressModelU2Net.visibility = View.GONE
-                dialogBinding.btnDownloadModelU2Net.isEnabled = true
-                dialogBinding.btnRedownloadModelU2Net.isEnabled = true
             }
         }
-
-        fun download(model: RembgModel, progressView: com.google.android.material.progressindicator.LinearProgressIndicator, triggerButton: View) {
-            progressView.visibility = View.VISIBLE
-            progressView.isIndeterminate = true
-            triggerButton.isEnabled = false
-            ModelDownloadBackgroundService.startDownload(activity, "REMBG", model.id, model.displayName, runInBackground = false)
+        attachVeilFrameDialogOwners(dlg, activity)
+        dlg.setContentView(view)
+        dlg.window?.apply {
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
         }
-
-        // U2Net-P (Card 1) listeners
-        dialogBinding.btnSelectModelBiRefNet.setOnClickListener {
-            currentMode = RembgMode.U2NETP
-            currentModel = RembgModel.U2NETP
-            binding.toggleGroupMattingMode.check(binding.btnModeSelectU2Net.id)
-            refreshCards()
-            updateActiveModelBadge()
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            releaseCutoutBitmaps()
-            updateUi()
-        }
-
-        // MODNet (Card 2) listeners
-        dialogBinding.btnDownloadModelIsNet.setOnClickListener {
-            download(RembgModel.MODNET, dialogBinding.progressModelIsNet, dialogBinding.btnDownloadModelIsNet)
-        }
-        dialogBinding.btnRedownloadModelIsNet.setOnClickListener {
-            repository.deleteModel(RembgModel.MODNET)
-            sessionManager.closeSession(RembgModel.MODNET)
-            download(RembgModel.MODNET, dialogBinding.progressModelIsNet, dialogBinding.btnRedownloadModelIsNet)
-        }
-        dialogBinding.btnDeleteModelIsNet.setOnClickListener {
-            ModelDownloadBackgroundService.cancelDownload(activity, RembgModel.MODNET.id)
-            repository.deleteModel(RembgModel.MODNET)
-            sessionManager.closeSession(RembgModel.MODNET)
-            if (currentMode == RembgMode.MODNET) {
-                currentMode = RembgMode.HYBRID
-                binding.toggleGroupMattingMode.check(binding.btnModeSelectHybrid.id)
-            }
-            currentModel = RembgModel.U2NETP
-            refreshCards()
-            updateActiveModelBadge()
-        }
-        dialogBinding.btnSelectModelIsNet.setOnClickListener {
-            currentMode = RembgMode.MODNET
-            currentModel = RembgModel.MODNET
-            binding.toggleGroupMattingMode.check(binding.btnModeSelectModNet.id)
-            refreshCards()
-            updateActiveModelBadge()
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            releaseCutoutBitmaps()
-            updateUi()
-        }
-
-        // Lift & Shift (Card 3) listeners
-        dialogBinding.btnDownloadModelU2Net.setOnClickListener {
-            download(RembgModel.COLOROS_LIFT_SHIFT, dialogBinding.progressModelU2Net, dialogBinding.btnDownloadModelU2Net)
-        }
-        dialogBinding.btnRedownloadModelU2Net.setOnClickListener {
-            repository.deleteModel(RembgModel.COLOROS_LIFT_SHIFT)
-            ColorOsMattingPlugin.close()
-            download(RembgModel.COLOROS_LIFT_SHIFT, dialogBinding.progressModelU2Net, dialogBinding.btnRedownloadModelU2Net)
-        }
-        dialogBinding.btnDeleteModelU2Net.setOnClickListener {
-            ModelDownloadBackgroundService.cancelDownload(activity, RembgModel.COLOROS_LIFT_SHIFT.id)
-            repository.deleteModel(RembgModel.COLOROS_LIFT_SHIFT)
-            ColorOsMattingPlugin.close()
-            if (currentMode == RembgMode.LIFT_AND_SHIFT) {
-                currentMode = RembgMode.U2NETP
-                binding.toggleGroupMattingMode.check(binding.btnModeSelectU2Net.id)
-            }
-            currentModel = RembgModel.U2NETP
-            refreshCards()
-            updateActiveModelBadge()
-        }
-        dialogBinding.btnSelectModelU2Net.setOnClickListener {
-            currentMode = RembgMode.LIFT_AND_SHIFT
-            currentModel = RembgModel.COLOROS_LIFT_SHIFT
-            binding.toggleGroupMattingMode.check(binding.btnModeSelectLiftAndShift.id)
-            refreshCards()
-            updateActiveModelBadge()
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            releaseCutoutBitmaps()
-            updateUi()
-        }
-
-        refreshCards()
-        MorphDialogController.showWithMorph(dialog, dialogBinding.root, originView)
+        dlg.show()
     }
-
-    private fun updateActiveModelBadge() {
-        val isModNetReady = repository.isModelReady(RembgModel.MODNET)
-        when (currentMode) {
-            RembgMode.LIFT_AND_SHIFT -> {
-                binding.tvBgCurrentModelName.text = "Lift & Shift (Cutout)"
-                val isReady = repository.isModelReady(RembgModel.COLOROS_LIFT_SHIFT)
-                if (isReady) {
-                    binding.tvBgModelBadge.text = "Ready (LiteRT)"
-                    binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
-                    binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_pass)
-                } else {
-                    binding.tvBgModelBadge.text = "Download Needed"
-                    binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_accent_amber))
-                    binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_pass)
-                }
-            }
-            RembgMode.HYBRID -> {
-                binding.tvBgCurrentModelName.text = "Hybrid (Smart Auto)"
-                if (isModNetReady) {
-                    binding.tvBgModelBadge.text = "Studio Ready"
-                    binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
-                    binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_pass)
-                } else {
-                    binding.tvBgModelBadge.text = "Bundled Engine"
-                    binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_primary))
-                    binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_pass)
-                }
-            }
-            RembgMode.U2NETP -> {
-                binding.tvBgCurrentModelName.text = "U²-Net-P (Bundled)"
-                binding.tvBgModelBadge.text = "Ready (Bundled)"
-                binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
-                binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_pass)
-            }
-            RembgMode.MODNET -> {
-                binding.tvBgCurrentModelName.text = "MODNet (HD Portrait)"
-                if (isModNetReady) {
-                    binding.tvBgModelBadge.text = "Installed (12.9 MB)"
-                    binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
-                    binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_pass)
-                } else {
-                    binding.tvBgModelBadge.text = "Download Needed"
-                    binding.tvBgModelBadge.setTextColor(activity.getColor(R.color.vf_accent_amber))
-                    binding.tvBgModelBadge.setBackgroundResource(R.drawable.bg_badge_warn)
-                }
-            }
-        }
-    }
-
-    var isRefineMode: Boolean = false
-        private set
 
     fun enterRefineMode() {
         val src = sourceBitmap ?: return
-        val res = resultBitmap ?: return
+        val res = rawCutoutBitmap ?: return
+        val probe = RefineBrushCanvasView(activity)
+        var selected: Bitmap? = null
+        var reduced = false
+        for (edge in listOf(2048, 1024, 512, 256)) {
+            var working: Bitmap? = null
+            try {
+                val (w, h) = BeforeAfterSplitView.previewDimensions(res.width, res.height, edge)
+                val candidate = if (w == res.width && h == res.height) res
+                else res.scale(w, h)
+                working = candidate
+                if (!probe.canEdit(candidate)) continue
+                selected = candidate
+                reduced = candidate !== res
+                working = null
+                break
+            } catch (_: OutOfMemoryError) {
+                // try smaller edge
+            } catch (_: IllegalStateException) {
+                // try smaller edge
+            } finally {
+                working?.takeUnless { it === res || it.isRecycled }?.recycle()
+            }
+        }
+        probe.cleanup()
+        if (selected == null) {
+            Toast.makeText(activity, "Not enough memory even for a small refinement preview.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (reduced) {
+            Toast.makeText(
+                activity,
+                if (originalMatte != null) {
+                    "Editing a lightweight preview. Original-resolution export remains available in More options."
+                } else {
+                    "Editing a lightweight preview. Applied edits will use the preview resolution."
+                },
+                Toast.LENGTH_LONG,
+            ).show()
+        }
 
+        clearPendingRefine()
+        pendingRefineSource = src
+        pendingRefineCutout = selected
+        pendingRefineToken++
+        attachedRefineToken = -1L
+        canUndo = false
+        canRedo = false
         isRefineMode = true
-        binding.splitViewBgCompare.visibility = View.GONE
-        binding.containerBgControls.visibility = View.GONE
-        binding.cardBgActionDock.visibility = View.GONE
-
-        binding.refineBrushCanvas.visibility = View.VISIBLE
-        binding.cardBgRefineDock.visibility = View.VISIBLE
-
-        binding.refineBrushCanvas.setBitmaps(src, res)
-        binding.toolbarBgRemover.title = "Refine Cutout"
-        binding.toolbarBgRemover.subtitle = "Erase residue or restore details"
+        syncUiState()
         (activity as? com.veilframe.app.MainActivity)?.navigationController?.updateBackCallbackState()
     }
 
     fun exitRefineMode(applyEdits: Boolean) {
-        if (applyEdits) {
-            val edited = binding.refineBrushCanvas.getRefinedBitmap()
+        val canvas = refineCanvasRef
+        if (applyEdits && canvas != null) {
+            val edited = if (canvas.hasEdits) canvas.getRefinedBitmap() else null
             if (edited != null) {
                 val prevRaw = rawCutoutBitmap
                 val prevRes = resultBitmap
-                rawCutoutBitmap = edited
-                resultBitmap = if (binding.switchTrimTransparent.isChecked) {
-                    com.veilframe.app.cv.segmentation.rembg.MaskPostprocessor.trimTransparent(edited)
-                } else {
-                    edited
+                val edits = canvas.replaySnapshot()
+                originalExportJob?.cancel()
+                originalExportJob = null
+                if (originalMatte != null) {
+                    originalStrokes = originalStrokes + edits
                 }
+                rawCutoutBitmap = edited
+                resultBitmap = if (trimTransparent) MaskPostprocessor.trimTransparent(edited) else edited
                 if (prevRaw !== rawCutoutBitmap && prevRaw !== resultBitmap) {
-                    prevRaw?.recycle()
+                    prevRaw?.let(cutoutLeases::retire)
                 }
                 if (prevRes !== resultBitmap && prevRes !== rawCutoutBitmap) {
-                    prevRes?.recycle()
+                    prevRes?.let(cutoutLeases::retire)
                 }
-                binding.splitViewBgCompare.setBitmaps(sourceBitmap, resultBitmap)
                 Toast.makeText(activity, "Refinement applied successfully", Toast.LENGTH_SHORT).show()
             }
         }
-
+        canvas?.cleanup()
+        refineCanvasRef = null
+        clearPendingRefine()
         isRefineMode = false
-        binding.cardBgRefineDock.translationY = 0f
-        binding.refineBrushCanvas.alpha = 1f
-        binding.refineBrushCanvas.visibility = View.GONE
-        binding.cardBgRefineDock.visibility = View.GONE
-
-        binding.splitViewBgCompare.visibility = View.VISIBLE
-        binding.containerBgControls.visibility = View.VISIBLE
-        binding.cardBgActionDock.visibility = View.VISIBLE
-
-        binding.toolbarBgRemover.title = "BG Remover"
-        binding.toolbarBgRemover.subtitle = "On-Device Neural Matting"
-        updateUi()
+        canUndo = false
+        canRedo = false
+        syncUiState()
         (activity as? com.veilframe.app.MainActivity)?.navigationController?.updateBackCallbackState()
     }
 
-    fun getRefineDockView(): View = binding.cardBgRefineDock
+    fun getRefineDockView(): View? = null
 
-    fun handlePredictiveBackProgress(progress: Float, edge: Int) {
-        if (!isRefineMode) return
-        val dockHeight = binding.cardBgRefineDock.height.toFloat().coerceAtLeast(100f)
-        binding.cardBgRefineDock.translationY = progress * dockHeight
-        binding.refineBrushCanvas.alpha = (1f - (progress * 0.4f)).coerceIn(0f, 1f)
-    }
+    fun handlePredictiveBackProgress(@Suppress("UNUSED_PARAMETER") progress: Float, @Suppress("UNUSED_PARAMETER") edge: Int) = Unit
 
-    fun handlePredictiveBackCancelled() {
-        if (!isRefineMode) return
-        binding.cardBgRefineDock.animate()
-            ?.translationY(0f)
-            ?.setDuration(180L)
-            ?.setInterpolator(FastOutSlowInInterpolator())
-            ?.start()
-        binding.refineBrushCanvas.animate()
-            ?.alpha(1f)
-            ?.setDuration(180L)
-            ?.setInterpolator(FastOutSlowInInterpolator())
-            ?.start()
-    }
+    fun handlePredictiveBackCancelled() = Unit
 
     fun handleBackPressed(): Boolean {
         if (isRefineMode) {
@@ -1090,111 +1008,138 @@ class BackgroundRemoverController(
         return false
     }
 
-    private fun updateSaveCutoutButton() {
-        if (resultBitmap == null) {
-            binding.btnBgExecuteRemoval.visibility = View.VISIBLE
-            binding.btnBgExecuteRemoval.text = "Remove Background"
-            binding.btnBgExecuteRemoval.setIconResource(R.drawable.ic_eraser)
-            binding.btnBgExecuteRemoval.isEnabled = true
-            binding.btnBgExecuteRemoval.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_primary)
-            binding.btnBgSavePng.visibility = View.GONE
-            binding.btnBgSavePng.isEnabled = false
-            binding.btnBgRefineBrush.visibility = View.GONE
-            binding.btnBgMoreOptions.visibility = View.GONE
-            return
+    private fun confirmOriginalResolutionExport(offerStandardOption: Boolean = false) {
+        val source = sourceImage ?: return
+        val matte = originalMatte ?: return
+        val info = originalInfo ?: return
+        val stdBmp = resultBitmap
+        val generation = sourceGeneration
+        val strokes = originalStrokes
+        val jpeg = exportFormat == RembgExportFormat.JPG
+        val trim = trimTransparent
+        val backdrop = when (backdropMode) {
+            BeforeAfterSplitView.BackgroundMode.PURE_WHITE -> CutoutBackdrop.WHITE
+            BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> CutoutBackdrop.BLACK
+            else -> if (jpeg) CutoutBackdrop.WHITE else CutoutBackdrop.TRANSPARENT
         }
-
-        binding.btnBgExecuteRemoval.visibility = View.GONE
-        binding.btnBgRefineBrush.visibility = if (!isRefineMode) View.VISIBLE else View.GONE
-        binding.btnBgRefineBrush.text = "Refine"
-        binding.btnBgRefineBrush.setIconResource(R.drawable.ic_brush)
-        binding.btnBgSavePng.visibility = View.VISIBLE
-        binding.btnBgMoreOptions.visibility = View.VISIBLE
-        binding.btnBgMoreOptions.isEnabled = true
-
-        val colorPrimary = ContextCompat.getColor(activity, R.color.vf_primary)
-        val colorOnPrimary = ContextCompat.getColor(activity, R.color.vf_on_primary)
-        val primaryStateList = ColorStateList.valueOf(colorPrimary)
-        val onPrimaryStateList = ColorStateList.valueOf(colorOnPrimary)
-
-        when (currentSaveCutoutState) {
-            SaveCutoutState.IDLE -> {
-                binding.btnBgSavePng.text = "Save"
-                binding.btnBgSavePng.setIconResource(R.drawable.ic_action_save)
-                binding.btnBgSavePng.isEnabled = true
-                binding.btnBgSavePng.backgroundTintList = primaryStateList
-                binding.btnBgSavePng.setTextColor(colorOnPrimary)
-                binding.btnBgSavePng.iconTint = onPrimaryStateList
+        val backgroundLabel = when (backdrop) {
+            CutoutBackdrop.WHITE -> "White backdrop."
+            CutoutBackdrop.BLACK -> "Black backdrop."
+            else -> "Transparent backdrop."
+        }
+        val dimensionsLabel = if (trim) "Transparent borders are cropped before compositing."
+        else "Full dimensions are preserved."
+        val pngSizeNote = if (!jpeg) {
+            "\n\nNote: Lossless transparent PNG preserves alpha and every pixel, so it is typically 2–5× larger than a compressed JPEG photo. Choose JPG with a solid backdrop for a smaller file."
+        } else ""
+        val standardSummary = if (offerStandardOption && stdBmp != null) {
+            "Standard (${stdBmp.width}×${stdBmp.height}): faster export, smaller file.\n" +
+                "Original (${info.width}×${info.height}): full source colors" +
+                (if (strokes.isNotEmpty()) " with brush edits replayed at full resolution." else ".") +
+                "\n\n$dimensionsLabel $backgroundLabel$pngSizeNote"
+        } else {
+            "Export original colors from ${info.width}×${info.height} with the neural matte" +
+                (if (strokes.isNotEmpty()) " and recorded brush edits (edges rendered at original resolution)." else ".") +
+                " $dimensionsLabel $backgroundLabel$pngSizeNote"
+        }
+        val onOriginalExport = {
+            if (source === sourceImage && matte === originalMatte && strokes === originalStrokes && generation == sourceGeneration) {
+                exportOriginalResolution(source, info, matte, generation, trim, backdrop, strokes, jpeg)
             }
-            SaveCutoutState.SAVING -> {
-                binding.btnBgSavePng.text = "Saving…"
-                binding.btnBgSavePng.isEnabled = true
-                binding.btnBgSavePng.backgroundTintList = primaryStateList
-                binding.btnBgSavePng.setTextColor(colorOnPrimary)
-                binding.btnBgSavePng.iconTint = onPrimaryStateList
-
-                try {
-                    val density = activity.resources.displayMetrics.density
-                    val spec = com.google.android.material.progressindicator.CircularProgressIndicatorSpec(
-                        activity,
-                        null,
-                        0,
-                        com.google.android.material.R.style.Widget_Material3_CircularProgressIndicator
-                    ).apply {
-                        indicatorColors = intArrayOf(colorOnPrimary)
-                        indicatorSize = (16 * density).toInt()
-                        trackThickness = (2.2f * density).toInt()
-                    }
-                    val progressDrawable = com.google.android.material.progressindicator.IndeterminateDrawable.createCircularDrawable(activity, spec)
-                    binding.btnBgSavePng.icon = progressDrawable
-                    progressDrawable.start()
-                } catch (_: Throwable) {
-                    binding.btnBgSavePng.setIconResource(R.drawable.ic_loading_spinner)
-                }
-            }
-            SaveCutoutState.SAVED -> {
-                binding.btnBgSavePng.text = "Saved"
-                binding.btnBgSavePng.setIconResource(R.drawable.ic_done)
-                binding.btnBgSavePng.isEnabled = true
-                binding.btnBgSavePng.backgroundTintList = primaryStateList
-                binding.btnBgSavePng.setTextColor(colorOnPrimary)
-                binding.btnBgSavePng.iconTint = ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.vf_accent_green))
-            }
-            SaveCutoutState.SAVE_AGAIN -> {
-                binding.btnBgSavePng.text = "Save"
-                binding.btnBgSavePng.setIconResource(R.drawable.ic_action_save)
-                binding.btnBgSavePng.isEnabled = true
-                binding.btnBgSavePng.backgroundTintList = primaryStateList
-                binding.btnBgSavePng.setTextColor(colorOnPrimary)
-                binding.btnBgSavePng.iconTint = onPrimaryStateList
-            }
+        }
+        if (offerStandardOption && stdBmp != null) {
+            showVfChoiceDialog(
+                activity = activity,
+                title = "Choose export resolution",
+                message = standardSummary,
+                options = listOf(
+                    VfDialogOption(
+                        title = "Original (${info.width}×${info.height})",
+                        subtitle = "Full source colors & resolution",
+                        onClick = onOriginalExport,
+                    ),
+                    VfDialogOption(
+                        title = "Standard (${stdBmp.width}×${stdBmp.height})",
+                        subtitle = "Faster export, smaller file",
+                        onClick = { exportStandardResolution() },
+                    ),
+                ),
+            )
+        } else {
+            showVfConfirmDialog(
+                activity = activity,
+                title = if (jpeg) "Original-resolution JPEG" else "Original-resolution PNG",
+                message = standardSummary,
+                confirmLabel = "Export",
+                cancelLabel = "Cancel",
+                onConfirm = onOriginalExport,
+            )
         }
     }
 
-    private fun showMoreOptionsMenu(anchor: View) {
-        val popup = PopupMenu(activity, anchor)
-        popup.menu.add(0, 1, 0, "Save as Sticker").setIcon(R.drawable.ic_sticker)
-        popup.menu.add(0, 2, 1, "Copy Image").setIcon(R.drawable.ic_action_copy)
-        popup.menu.add(0, 3, 2, "Share").setIcon(R.drawable.ic_action_share)
-        popup.menu.add(0, 4, 3, "Re-process").setIcon(R.drawable.ic_reset)
-
+    private fun exportOriginalResolution(
+        source: RembgImageSource.Staged,
+        info: RembgSourceInfo,
+        matte: RembgAlphaMatte,
+        generation: Long,
+        trim: Boolean,
+        backdrop: CutoutBackdrop,
+        strokes: List<CutoutStroke>,
+        jpeg: Boolean,
+    ) {
+        if (originalExportJob?.isActive == true || processingJob?.isActive == true) return
+        val release = sourceLeases.acquire(source)
+        val progress = M3ExpressiveProgressDialog(activity)
         try {
-            val fieldMPopup = PopupMenu::class.java.getDeclaredField("mPopup")
-            fieldMPopup.isAccessible = true
-            val mPopup = fieldMPopup.get(popup)
-            mPopup?.javaClass?.getDeclaredMethod("setForceShowIcon", Boolean::class.javaPrimitiveType)?.invoke(mPopup, true)
-        } catch (_: Throwable) {}
-
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> saveAsSticker()
-                2 -> copyImageToClipboard()
-                3 -> shareCutoutImage()
-                4 -> executeRemoval()
-            }
-            true
+            progress.show(
+                title = "Original-resolution export",
+                initialStatus = if (trim) "Finding original-pixel alpha bounds and encoding…"
+                else "Decoding original pixels in strips and encoding…",
+                isIndeterminate = true,
+                cancelable = true,
+                onCancel = { originalExportJob?.cancel() },
+            )
+            originalExportJob = scope.launch(Dispatchers.Main) {
+                var destination: File? = null
+                var handedOff = false
+                try {
+                    withContext(Dispatchers.IO) {
+                        val cc = kotlin.coroutines.coroutineContext
+                        val dir = File(activity.cacheDir, "cutout_transfers").apply { mkdirs() }
+                        val out = File.createTempFile("cutout_original_", if (jpeg) ".jpg" else ".png", dir)
+                        destination = out
+                        OriginalResolutionCutout.export(
+                            source,
+                            info,
+                            matte,
+                            out,
+                            trim = trim,
+                            backdrop = backdrop,
+                            strokes = strokes,
+                            jpeg = jpeg,
+                        ) { cc.ensureActive() }
+                    }
+                    if (generation != sourceGeneration || source !== sourceImage ||
+                        matte !== originalMatte || strokes !== originalStrokes || activity.isFinishing || activity.isDestroyed
+                    ) return@launch
+                    progress.dismiss()
+                    handedOff = onExportPngRequest(checkNotNull(destination), true)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    if (generation == sourceGeneration && source === sourceImage) {
+                        Toast.makeText(activity, "Original-resolution export failed: ${failure.message}", Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    progress.dismiss()
+                    if (!handedOff) destination?.delete()
+                }
+            }.also { it.invokeOnCompletion { release() } }
+        } catch (failure: Throwable) {
+            release()
+            progress.dismiss()
+            throw failure
         }
-        popup.show()
     }
 
     private fun saveAsSticker() {
@@ -1202,55 +1147,47 @@ class BackgroundRemoverController(
             Toast.makeText(activity, "No cutout available", Toast.LENGTH_SHORT).show()
             return
         }
-        scope.launch(Dispatchers.IO) {
-            val trimmed = com.veilframe.app.cv.segmentation.rembg.MaskPostprocessor.trimTransparent(bmp)
+        val capturedName = sourceFileName
+        launchCutoutExport(bmp) {
+            val trimmed = MaskPostprocessor.trimTransparent(bmp)
             val resolver = activity.contentResolver
-            val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            }
-            val fileName = "${sourceFileName}_STICKER_${System.currentTimeMillis()}.png"
+            val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val fileName = "${capturedName}_STICKER_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/Stickers")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/Stickers")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             var success = false
             var savedUri: Uri? = null
             try {
-                val target = resolver.insert(collection, values)
-                    ?: throw java.io.IOException("MediaStore insert failed")
+                val target = resolver.insert(collection, values) ?: throw java.io.IOException("MediaStore insert failed")
                 savedUri = target
                 resolver.openOutputStream(target)?.use { out ->
                     if (!trimmed.compress(Bitmap.CompressFormat.PNG, 100, out)) {
                         throw java.io.IOException("Sticker PNG encoding failed")
                     }
                 } ?: throw java.io.IOException("openOutputStream failed")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(target, values, null, null)
-                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                check(resolver.update(target, values, null, null) > 0) { "Could not publish sticker" }
                 success = true
+            } catch (cancelled: CancellationException) {
+                savedUri?.let { runCatching { resolver.delete(it, null, null) } }
+                throw cancelled
             } catch (e: Exception) {
                 savedUri?.let { runCatching { resolver.delete(it, null, null) } }
                 Log.e(TAG, "Save sticker failed", e)
             } finally {
-                if (trimmed !== bmp) {
-                    trimmed.recycle()
-                }
+                if (trimmed !== bmp) trimmed.recycle()
             }
-
             withContext(Dispatchers.Main) {
-                if (success) {
-                    Toast.makeText(activity, "Saved as sticker to Gallery (Pictures/VeilFrame/Stickers)", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(activity, "Failed to save sticker", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(
+                    activity,
+                    if (success) "Saved as sticker to Gallery (Pictures/VeilFrame/Stickers)" else "Failed to save sticker",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -1260,29 +1197,30 @@ class BackgroundRemoverController(
             Toast.makeText(activity, "No cutout available", Toast.LENGTH_SHORT).show()
             return
         }
-        scope.launch(Dispatchers.IO) {
+        val capturedGeneration = sourceGeneration
+        launchCutoutExport(bmp) {
             try {
                 val cacheDir = File(activity.cacheDir, "clipboard").apply { mkdirs() }
-                val cacheFile = File(cacheDir, "cutout_clipboard.png")
+                val cacheFile = File(cacheDir, "cutout_${UUID.randomUUID()}.png")
                 FileOutputStream(cacheFile).use { fos ->
                     if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
                         throw java.io.IOException("Cutout PNG encoding failed")
                     }
                 }
-                val uri = FileProvider.getUriForFile(
-                    activity,
-                    "${activity.packageName}.provider",
-                    cacheFile
-                )
+                val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", cacheFile)
                 val clip = ClipData.newUri(activity.contentResolver, "VeilFrame Cutout", uri)
                 withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration) return@withContext
                     val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(clip)
                     Toast.makeText(activity, "Cutout copied to clipboard", Toast.LENGTH_SHORT).show()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Copy to clipboard failed", e)
                 withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration) return@withContext
                     Toast.makeText(activity, "Could not copy image: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1294,21 +1232,20 @@ class BackgroundRemoverController(
             Toast.makeText(activity, "No cutout available", Toast.LENGTH_SHORT).show()
             return
         }
-        scope.launch(Dispatchers.IO) {
+        val capturedName = sourceFileName
+        val capturedGeneration = sourceGeneration
+        launchCutoutExport(bmp) {
             try {
                 val cacheDir = File(activity.cacheDir, "shares").apply { mkdirs() }
-                val cacheFile = File(cacheDir, "${sourceFileName}_cutout.png")
+                val cacheFile = File(cacheDir, "${capturedName}_${UUID.randomUUID()}_cutout.png")
                 FileOutputStream(cacheFile).use { fos ->
                     if (!bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
                         throw java.io.IOException("Cutout PNG encoding failed")
                     }
                 }
-                val uri = FileProvider.getUriForFile(
-                    activity,
-                    "${activity.packageName}.provider",
-                    cacheFile
-                )
+                val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", cacheFile)
                 withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration) return@withContext
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "image/png"
                         putExtra(Intent.EXTRA_STREAM, uri)
@@ -1316,9 +1253,12 @@ class BackgroundRemoverController(
                     }
                     activity.startActivity(Intent.createChooser(shareIntent, "Share Cutout"))
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Share failed", e)
                 withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration) return@withContext
                     Toast.makeText(activity, "Share failed: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1326,65 +1266,72 @@ class BackgroundRemoverController(
     }
 
     private fun exportImage() {
+        val info = originalInfo
+        val raw = rawCutoutBitmap
+        if (originalMatte != null && info != null && raw != null &&
+            (raw.width != info.width || raw.height != info.height || originalStrokes.isNotEmpty())
+        ) {
+            confirmOriginalResolutionExport(offerStandardOption = true)
+            return
+        }
+        exportStandardResolution()
+    }
+
+    private fun exportStandardResolution() {
         val bmp = resultBitmap ?: run {
             Toast.makeText(
                 activity,
                 if (lastFailure != null) "No cutout to save — removal failed ($lastFailure)"
                 else "No cutout to save yet",
-                Toast.LENGTH_SHORT
+                Toast.LENGTH_SHORT,
             ).show()
             return
         }
 
         saveStateJob?.cancel()
         currentSaveCutoutState = SaveCutoutState.SAVING
-        updateSaveCutoutButton()
+        syncUiState()
 
-        val isJpg = binding.chipFormatJpg.isChecked
-        // View state is owned by the main thread; never inspect it in the encoder worker.
-        val backgroundMode = binding.splitViewBgCompare.backgroundMode
+        val isJpg = exportFormat == RembgExportFormat.JPG
+        val selectedBackdrop = backdropMode
         val exportBaseName = sourceFileName
-        scope.launch(Dispatchers.IO) {
-            val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
-            val ext = if (isJpg) "jpg" else "png"
-            val mimeType = if (isJpg) "image/jpeg" else "image/png"
-            val outFile = File(exportDir, "${exportBaseName}_BGREMOVED_${System.currentTimeMillis()}.$ext")
-
-            val finalExportBmp = if (isJpg) {
-                val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(flat)
-                val bgColor = when (backgroundMode) {
-                    BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> Color.BLACK
-                    else -> Color.WHITE
-                }
-                canvas.drawColor(bgColor)
-                canvas.drawBitmap(bmp, 0f, 0f, null)
-                flat
-            } else {
-                when (backgroundMode) {
-                    BeforeAfterSplitView.BackgroundMode.PURE_WHITE -> {
-                        val comp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(comp)
-                        canvas.drawColor(Color.WHITE)
-                        canvas.drawBitmap(bmp, 0f, 0f, null)
-                        comp
-                    }
-                    BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> {
-                        val comp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(comp)
-                        canvas.drawColor(Color.BLACK)
-                        canvas.drawBitmap(bmp, 0f, 0f, null)
-                        comp
-                    }
-                    else -> bmp
+        val capturedGeneration = sourceGeneration
+        launchCutoutExport(bmp) {
+            var staged: File? = null
+            var composite: Bitmap? = null
+            var retained = false
+            val cc = kotlinx.coroutines.currentCoroutineContext()
+            fun checkpoint() {
+                cc.ensureActive()
+                if (capturedGeneration != sourceGeneration) {
+                    throw CancellationException("Stale cutout export")
                 }
             }
-
-            var savedToGallery = false
-            var encodedSuccessfully = false
-            var saveErrorMessage: String? = null
-            var galleryUri: Uri? = null
             try {
+                checkpoint()
+                val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
+                val ext = if (isJpg) "jpg" else "png"
+                val mimeType = if (isJpg) "image/jpeg" else "image/png"
+                val safeName = VideoStudioIntake.safeStem(exportBaseName)
+                val outFile = File.createTempFile("${safeName}_BGREMOVED_", ".$ext", exportDir)
+                staged = outFile
+
+                val background = when {
+                    selectedBackdrop == BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> Color.BLACK
+                    isJpg || selectedBackdrop == BeforeAfterSplitView.BackgroundMode.PURE_WHITE -> Color.WHITE
+                    else -> null
+                }
+                val finalExportBmp = if (background != null) {
+                    val flat = createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+                    composite = flat
+                    Canvas(flat).apply {
+                        drawColor(background)
+                        drawBitmap(bmp, 0f, 0f, null)
+                    }
+                    flat
+                } else bmp
+
+                checkpoint()
                 FileOutputStream(outFile).buffered().use { output ->
                     val encoded = if (isJpg) {
                         finalExportBmp.compress(Bitmap.CompressFormat.JPEG, 90, output)
@@ -1393,125 +1340,176 @@ class BackgroundRemoverController(
                     }
                     if (!encoded) throw java.io.IOException("Cutout image encoding failed")
                 }
-                encodedSuccessfully = true
-
-                // MediaStore gallery save
-                val resolver = activity.contentResolver
-                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                check(outFile.length() > 0) { "Cutout image encoding produced no bytes" }
+                checkpoint()
+                val savedToGallery = try {
+                    MotionGalleryPublisher.publishImage(activity.contentResolver, outFile, mimeType, ::checkpoint)
+                    retained = true
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e(TAG, "Gallery save failed, falling back to SAF", failure)
+                    false
                 }
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, outFile.name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
+
+                withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration || activity.isFinishing || activity.isDestroyed) {
+                        return@withContext
+                    }
+                    if (savedToGallery) {
+                        Toast.makeText(activity, "Saved to Gallery (Pictures/VeilFrame)", Toast.LENGTH_SHORT).show()
+                        currentSaveCutoutState = SaveCutoutState.SAVED
+                        syncUiState()
+                        saveStateJob = scope.launch {
+                            delay(2000)
+                            currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
+                            syncUiState()
+                        }
+                    } else {
+                        retained = onExportPngRequest(outFile, false)
+                        if (!retained) {
+                            Toast.makeText(activity, "Save destination unavailable", Toast.LENGTH_SHORT).show()
+                        }
+                        currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
+                        syncUiState()
                     }
                 }
-                val savedUri = resolver.insert(collection, values)
-                    ?: throw java.io.IOException("MediaStore insert refused")
-                galleryUri = savedUri
-                resolver.openOutputStream(savedUri)?.use { out ->
-                    outFile.inputStream().buffered().use { inp -> inp.copyTo(out, 64 * 1024) }
-                } ?: throw java.io.IOException("openOutputStream returned null")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    resolver.update(savedUri, values, null, null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e(TAG, "Cutout export failed", failure)
+                withContext(Dispatchers.Main) {
+                    if (capturedGeneration == sourceGeneration && !activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(activity, "Save failed: ${failure.message ?: "Unknown error"}", Toast.LENGTH_SHORT).show()
+                        currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
+                        syncUiState()
+                    }
                 }
-                savedToGallery = true
-            } catch (e: Exception) {
-                galleryUri?.let { runCatching { activity.contentResolver.delete(it, null, null) } }
-                if (!encodedSuccessfully) outFile.delete()
-                Log.e(TAG, "Gallery save failed, falling back to SAF", e)
-                saveErrorMessage = e.message
             } finally {
-                if (finalExportBmp !== bmp) {
-                    finalExportBmp.recycle()
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                if (savedToGallery) {
-                    Toast.makeText(activity, "Saved to Gallery (Pictures/VeilFrame)", Toast.LENGTH_SHORT).show()
-                    currentSaveCutoutState = SaveCutoutState.SAVED
-                    updateSaveCutoutButton()
-                    saveStateJob = scope.launch {
-                        delay(2000)
-                        currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
-                        updateSaveCutoutButton()
-                    }
-                } else if (outFile.exists() && outFile.length() > 0) {
-                    onExportPngRequest(outFile)
-                    currentSaveCutoutState = SaveCutoutState.SAVED
-                    updateSaveCutoutButton()
-                    saveStateJob = scope.launch {
-                        delay(2000)
-                        currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
-                        updateSaveCutoutButton()
-                    }
-                } else {
-                    Toast.makeText(activity, "Save failed: ${saveErrorMessage ?: "Unknown error"}", Toast.LENGTH_SHORT).show()
-                    currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
-                    updateSaveCutoutButton()
-                }
+                composite?.recycle()
+                if (!retained) staged?.delete()
             }
         }
     }
 
-    private fun updateUi() {
-        updateActiveModelBadge()
-        if (sourceBitmap == null) {
-            currentSaveCutoutState = SaveCutoutState.IDLE
-            saveStateJob?.cancel()
-            binding.containerBgEmptyState.visibility = View.VISIBLE
-            binding.splitViewBgCompare.visibility = View.GONE
-            binding.cardBgActionDock.visibility = View.GONE
-            binding.containerBgControls.visibility = View.GONE
-            binding.btnBgToolbarExport.visibility = View.GONE
-            binding.btnBgSavePng.visibility = View.GONE
-            binding.btnBgSavePng.isEnabled = false
-            binding.btnBgToolbarExport.isEnabled = false
-        } else {
-            binding.containerBgEmptyState.visibility = View.GONE
-            binding.splitViewBgCompare.visibility = View.VISIBLE
-            binding.cardBgActionDock.visibility = View.VISIBLE
-            binding.containerBgControls.visibility = View.VISIBLE
-            binding.btnBgToolbarExport.visibility = View.GONE
-            binding.btnBgToolbarExport.isEnabled = false
-
-            updateSaveCutoutButton()
-
-            binding.splitViewBgCompare.setBitmaps(sourceBitmap, resultBitmap)
+    private fun syncUiState() {
+        val isModNetReady = repository.isModelReady(RembgModel.MODNET)
+        val isLiftShiftReady = repository.isModelReady(RembgModel.COLOROS_LIFT_SHIFT)
+        val (modelName, badge, tone) = when (currentMode) {
+            RembgMode.LIFT_AND_SHIFT -> Triple(
+                "Lift & Shift (Cutout)",
+                if (isLiftShiftReady) "Ready (LiteRT)" else "Download needed",
+                if (isLiftShiftReady) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
+            )
+            RembgMode.HYBRID -> {
+                val summary = lastMattingSummary
+                when {
+                    summary == null -> Triple(
+                        "Hybrid (Auto)",
+                        if (isModNetReady) "MODNet + U²-Net-P" else "U²-Net-P only",
+                        if (isModNetReady) VfStatusTone.SUCCESS else VfStatusTone.INFO,
+                    )
+                    summary.detectorFailed -> Triple(
+                        "Hybrid → ${if (summary.primaryModel == RembgModel.MODNET) "MODNet" else "U²-Net-P"}",
+                        "Detector fallback",
+                        VfStatusTone.WARNING,
+                    )
+                    summary.usedModels.size > 1 -> Triple(
+                        "Hybrid · MODNet + U²-Net-P",
+                        "${summary.humanCount} person · ${summary.objectCount} obj",
+                        VfStatusTone.SUCCESS,
+                    )
+                    summary.routedToObjectModel -> Triple(
+                        "Hybrid → U²-Net-P",
+                        if (summary.objectCount > 0) "${summary.objectCount} object" else "No person found",
+                        VfStatusTone.INFO,
+                    )
+                    summary.primaryModel == RembgModel.MODNET -> Triple(
+                        "Hybrid → MODNet",
+                        "${summary.humanCount} person",
+                        VfStatusTone.SUCCESS,
+                    )
+                    else -> Triple(
+                        "Hybrid → U²-Net-P",
+                        if (isModNetReady) "Auto" else "MODNet not installed",
+                        VfStatusTone.INFO,
+                    )
+                }
+            }
+            RembgMode.U2NETP -> Triple(
+                "U²-Net-P (Bundled)",
+                "Ready (Bundled)",
+                VfStatusTone.SUCCESS,
+            )
+            RembgMode.MODNET -> Triple(
+                "MODNet (HD Portrait)",
+                if (isModNetReady) "Installed (${RembgModel.MODNET.sizeMbFormatted})" else "Download needed",
+                if (isModNetReady) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
+            )
         }
+        uiState = BackgroundRemoverUiState(
+            hasSource = sourceBitmap != null,
+            hasResult = resultBitmap != null,
+            isRefineMode = isRefineMode,
+            isProcessing = isProcessingOverlayVisible,
+            progressPercent = progressPercent,
+            progressMessage = progressMessage,
+            mode = currentMode,
+            activeModelName = modelName,
+            activeModelBadge = badge,
+            activeModelBadgeTone = tone,
+            trimTransparent = trimTransparent,
+            backdropMode = backdropMode,
+            exportFormat = exportFormat,
+            saveState = currentSaveCutoutState,
+            splitFraction = splitFraction,
+            hasOriginalMatte = originalMatte != null && originalInfo != null,
+            canExportOriginalRes = originalExportJob?.isActive != true && processingJob?.isActive != true,
+            originalWidth = originalInfo?.width ?: 0,
+            originalHeight = originalInfo?.height ?: 0,
+            standardWidth = resultBitmap?.width ?: 0,
+            standardHeight = resultBitmap?.height ?: 0,
+            brushMode = brushMode,
+            brushRadiusPx = brushRadiusPx,
+            canUndo = canUndo,
+            canRedo = canRedo,
+            errorText = lastFailure,
+        )
     }
 
-    override fun hasPickedMedia(): Boolean = currentSourceUri != null || sourceBitmap != null
-    override fun hasUnsavedWork(): Boolean = currentSourceUri != null || resultBitmap != null
+    override fun hasPickedMedia(): Boolean = sourceLoadJob?.isActive == true || currentSourceUri != null || sourceBitmap != null
+    override fun hasUnsavedWork(): Boolean = sourceLoadJob?.isActive == true || currentSourceUri != null || resultBitmap != null
     override val isProcessing: Boolean
-        get() = processingJob?.isActive == true || binding.cardBgProcessingOverlay.visibility == View.VISIBLE
+        get() = processingJob?.isActive == true || originalExportJob?.isActive == true || isProcessingOverlayVisible
     override val supportsBackgroundExecution: Boolean get() = false
 
     override fun discardAndReleaseAllResources() {
+        invalidateSourceLoad()
         cancelProcessing()
-        binding.splitViewBgCompare.setBitmaps(null, null)
-        binding.refineBrushCanvas.cleanup()
+        clearPendingRefine()
+        splitViewRef?.setBitmaps(null, null)
+        refineCanvasRef?.cleanup()
         sessionManager.closeAll()
-        com.veilframe.app.cv.segmentation.rembg.ColorOsMattingPlugin.close()
+        ColorOsMattingPlugin.close()
         downloadManager.cancelDownload()
         sourceBitmap?.recycle()
         sourceBitmap = null
         releaseCutoutBitmaps()
-        sourceBytes = null
+        releaseSourceImage()
         currentSourceUri = null
-        updateUi()
+        currentSaveCutoutState = SaveCutoutState.IDLE
+        isRefineMode = false
+        syncUiState()
     }
 
     fun cancelProcessing() {
+        removalGeneration++
+        originalExportJob?.cancel()
+        originalExportJob = null
         processingJob?.cancel()
         processingJob = null
-        binding.cardBgProcessingOverlay.visibility = View.GONE
+        isProcessingOverlayVisible = false
+        syncUiState()
     }
 }

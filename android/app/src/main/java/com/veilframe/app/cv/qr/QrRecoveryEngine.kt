@@ -6,6 +6,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import androidx.core.graphics.createBitmap
 
 /**
  * QrRecoveryEngine — staged decode escalation for artistic VeilFrame QR.
@@ -18,7 +19,8 @@ import org.opencv.imgproc.Imgproc
  *   Stage 2  contrast / adaptive threshold  → WeChat
  *   Stage 3  perspective correction + upscale → WeChat
  *   Stage 4  alternative preprocessing      → WeChat
- *   Stage 5  ML Kit fallback (secondary)    → ML Kit
+ *   Stage 5  OpenCV QRCodeDetector fallback → QRCodeDetector (bounded raw + gray pad)
+ *   Stage 6  ML Kit fallback (secondary)    → ML Kit
  *
  * Each stage is bounded work; nothing runs "every variant on every frame".
  *
@@ -42,6 +44,7 @@ object QrRecoveryEngine {
         CHROMA_BRIDGE("chroma min + hole-closing bridge"),
         PERSPECTIVE("perspective correction + upscale"),
         ALTERNATIVE("alternative preprocessing"),
+        OPENCV_QR_FALLBACK("OpenCV QRCodeDetector fallback"),
         ML_KIT_FALLBACK("ML Kit fallback"),
     }
 
@@ -73,7 +76,7 @@ object QrRecoveryEngine {
         }
         val opaqueBmp = if (bitmap.hasAlpha() || bitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
             try {
-                val copy = android.graphics.Bitmap.createBitmap(
+                val copy = createBitmap(
                     bitmap.width,
                     bitmap.height,
                     android.graphics.Bitmap.Config.ARGB_8888
@@ -230,7 +233,16 @@ object QrRecoveryEngine {
         alternative.release()
         alternativeHit?.let { return RecoveryResult(it, Stage.ALTERNATIVE, log) }
 
-        // Stage 7 — ML Kit fallback (secondary engine, last resort).
+        // Stage 7 — bounded OpenCV QRCodeDetector fallback (recovers small/low-px-per-module
+        // symbols such as 41px codes where WeChat's CNN detector misses).
+        // Does NOT count as a WeChat PASS in QrReliabilityGate and never fabricates payloads.
+        checkActive()
+        log += Stage.OPENCV_QR_FALLBACK
+        runOpenCvQrDetectorFallback(image, expected, checkActive)?.let {
+            return RecoveryResult(it, Stage.OPENCV_QR_FALLBACK, log)
+        }
+
+        // Stage 8 — ML Kit fallback (secondary engine, last resort).
         if (secondary != null) {
             checkActive()
             log += Stage.ML_KIT_FALLBACK
@@ -363,6 +375,47 @@ object QrRecoveryEngine {
             minRgb.release()
             padded.release()
             bin.release()
+        }
+    }
+
+    private fun runOpenCvQrDetectorFallback(
+        image: Mat,
+        expected: String?,
+        checkActive: () -> Unit,
+    ): QrCvDetection? {
+        val detector = try {
+            org.opencv.objdetect.QRCodeDetector()
+        } catch (_: LinkageError) {
+            return null
+        } catch (_: Exception) {
+            return null
+        }
+        fun probe(mat: Mat): QrCvDetection? {
+            if (mat.empty()) return null
+            val pts = Mat()
+            return try {
+                val text = detector.detectAndDecode(mat, pts)
+                if (!text.isNullOrEmpty() && (expected == null || text == expected)) {
+                    QrCvDetection(text, null, QrDecodeSource.OPENCV_QR_DETECTOR)
+                } else {
+                    null
+                }
+            } catch (_: org.opencv.core.CvException) {
+                null
+            } catch (_: Exception) {
+                null
+            } finally {
+                pts.release()
+            }
+        }
+        // Attempt raw frame first, then quiet-zone-padded grayscale upscale (bounded by MAX_UPSCALE_EDGE).
+        probe(image)?.let { return it }
+        checkActive()
+        val grayUp = grayPaddedUpscaled(image)
+        return try {
+            probe(grayUp)
+        } finally {
+            grayUp.release()
         }
     }
 

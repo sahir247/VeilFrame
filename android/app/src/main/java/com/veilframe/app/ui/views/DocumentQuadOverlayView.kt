@@ -48,6 +48,7 @@ class DocumentQuadOverlayView @JvmOverloads constructor(
     }
 
     private val quadPath = Path()
+    private val viewCorners = Array(4) { PointF() }
 
     fun setDetectedQuad(corners: List<PointF>?, sourceWidth: Int, sourceHeight: Int) {
         this.targetCorners = corners
@@ -95,23 +96,26 @@ class DocumentQuadOverlayView @JvmOverloads constructor(
         val viewH = height.toFloat()
         if (viewW <= 0f || viewH <= 0f) return
 
-        // CameraX PreviewView with FILL_CENTER uniformly scales the camera stream to fill view
-        // dimensions and symmetrically crops any overflow along the longer axis.
+        // CameraX PreviewView with FIT_CENTER uniformly scales the full 4:3 camera stream to fit
+        // within view dimensions with centered letterboxing so live quad matches uncropped FOV.
         val fw = frameWidth.toFloat().coerceAtLeast(1f)
         val fh = frameHeight.toFloat().coerceAtLeast(1f)
-        val scale = maxOf(viewW / fw, viewH / fh)
+        val scale = minOf(viewW / fw, viewH / fh)
         val scaledW = fw * scale
         val scaledH = fh * scale
         val offsetX = (viewW - scaledW) / 2f
         val offsetY = (viewH - scaledH) / 2f
 
         quadPath.reset()
-        val pts = currentCorners.map { PointF(it.x * scale + offsetX, it.y * scale + offsetY) }
+        for (i in 0 until 4) {
+            val c = currentCorners[i]
+            viewCorners[i].set(c.x * scale + offsetX, c.y * scale + offsetY)
+        }
 
-        quadPath.moveTo(pts[0].x, pts[0].y)
-        quadPath.lineTo(pts[1].x, pts[1].y)
-        quadPath.lineTo(pts[2].x, pts[2].y)
-        quadPath.lineTo(pts[3].x, pts[3].y)
+        quadPath.moveTo(viewCorners[0].x, viewCorners[0].y)
+        quadPath.lineTo(viewCorners[1].x, viewCorners[1].y)
+        quadPath.lineTo(viewCorners[2].x, viewCorners[2].y)
+        quadPath.lineTo(viewCorners[3].x, viewCorners[3].y)
         quadPath.close()
 
         // 1. Draw quad interior tint
@@ -123,7 +127,7 @@ class DocumentQuadOverlayView @JvmOverloads constructor(
         // 3. Draw corner handles
         val dotRadius = dpToPx(5f)
         val ringRadius = dpToPx(8f)
-        for (pt in pts) {
+        for (pt in viewCorners) {
             canvas.drawCircle(pt.x, pt.y, ringRadius, cornerRingPaint)
             canvas.drawCircle(pt.x, pt.y, dotRadius, cornerDotPaint)
         }

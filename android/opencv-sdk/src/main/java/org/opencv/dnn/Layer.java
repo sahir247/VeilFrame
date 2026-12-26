@@ -5,18 +5,23 @@ package org.opencv.dnn;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.opencv.core.Algorithm;
 import org.opencv.core.Mat;
+import org.opencv.dnn.LayerInfo;
 import org.opencv.utils.Converters;
 
 // C++: class Layer
 /**
  * This interface class allows to build new Layers - are building blocks of networks.
  *
+ * A %Layer is the *executable*, backend-specific counterpart of a LayerInfo node: it
+ * implements forward() (and finalize()) for a particular backend/target. In the new graph
+ * engine a %Layer is created from a LayerInfo by the executor factory; shape/type inference
+ * stays on the LayerInfo node.
+ *
  * Each class, derived from Layer, must implement forward() method to compute outputs.
  * Also before using the new layer into networks you must register your layer by using one of REF: dnnLayerFactory "LayerFactory" macros.
  */
-public class Layer extends Algorithm {
+public class Layer extends LayerInfo {
 
     protected Layer(long addr) { super(addr); }
 
@@ -69,61 +74,6 @@ public class Layer extends Algorithm {
 
 
     //
-    // C++:  int cv::dnn::Layer::outputNameToIndex(String outputName)
-    //
-
-    /**
-     * Returns index of output blob in output array.
-     * SEE: inputNameToIndex()
-     * @param outputName automatically generated
-     * @return automatically generated
-     */
-    public int outputNameToIndex(String outputName) {
-        return outputNameToIndex_0(nativeObj, outputName);
-    }
-
-
-    //
-    // C++: vector_Mat Layer::blobs
-    //
-
-    public List<Mat> get_blobs() {
-        List<Mat> retVal = new ArrayList<Mat>();
-        Mat retValMat = new Mat(get_blobs_0(nativeObj));
-        Converters.Mat_to_vector_Mat(retValMat, retVal);
-        return retVal;
-    }
-
-
-    //
-    // C++: void Layer::blobs
-    //
-
-    public void set_blobs(List<Mat> blobs) {
-        Mat blobs_mat = Converters.vector_Mat_to_Mat(blobs);
-        set_blobs_0(nativeObj, blobs_mat.nativeObj);
-    }
-
-
-    //
-    // C++: String Layer::name
-    //
-
-    public String get_name() {
-        return get_name_0(nativeObj);
-    }
-
-
-    //
-    // C++: String Layer::type
-    //
-
-    public String get_type() {
-        return get_type_0(nativeObj);
-    }
-
-
-    //
     // C++: int Layer::preferableTarget
     //
 
@@ -144,21 +94,6 @@ public class Layer extends Algorithm {
 
     // C++:  void cv::dnn::Layer::run(vector_Mat inputs, vector_Mat& outputs, vector_Mat& internals)
     private static native void run_0(long nativeObj, long inputs_mat_nativeObj, long outputs_mat_nativeObj, long internals_mat_nativeObj);
-
-    // C++:  int cv::dnn::Layer::outputNameToIndex(String outputName)
-    private static native int outputNameToIndex_0(long nativeObj, String outputName);
-
-    // C++: vector_Mat Layer::blobs
-    private static native long get_blobs_0(long nativeObj);
-
-    // C++: void Layer::blobs
-    private static native void set_blobs_0(long nativeObj, long blobs_mat_nativeObj);
-
-    // C++: String Layer::name
-    private static native String get_name_0(long nativeObj);
-
-    // C++: String Layer::type
-    private static native String get_type_0(long nativeObj);
 
     // C++: int Layer::preferableTarget
     private static native int get_preferableTarget_0(long nativeObj);

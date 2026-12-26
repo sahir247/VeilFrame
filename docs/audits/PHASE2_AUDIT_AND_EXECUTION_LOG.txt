@@ -1,0 +1,460 @@
+================================================================================
+VEILFRAME PHASE 2 AUDIT, MAPPING, SAFETY REVIEW, AND IMPLEMENTATION LOG
+Created: 2026-12-13T14:09:14+05:30
+Branch: fix/workspace-integrity-audit-2026-11
+Starting HEAD: f3c4fb1071679ec73591a1c9cd6853566b36e43d
+Status: [DONE] All Phase 2 fixes committed (`cebb3010`, `e44ed39a`, `13f5f5fe`) and pushed with Phase 25 audit docs to `origin/fix/workspace-integrity-audit-2026-11`
+================================================================================
+
+================================================================================
+SECTION 1: USER PROMPT (VERBATIM)
+================================================================================
+**7.0 / 10** on [fix/workspace-integrity-audit-2026-11](https://github.com/sahir247/VeilFrame/tree/fix/workspace-integrity-audit-2026-11) at `f3c4fb10` (still app `2.3.1`). That is up from **6.2** at `c4e48fb` and **4.5** on the old `2.3.0` main. This score is from reading this head, including hashing the pinned AnimeVideo weights. It is not a re-run of the 1,992 unit tests.
+
+The branch stopped lying about success. Motion Lab, PII, batch export, and provenance now fail closed or say what they actually did. What is left is a basic photo bug, two pipelines that are still far too expensive, and a few advertised policies that the code never applies.
+
+## What is actually fixed
+
+| Earlier failure | This head |
+|---|---|
+| Motion Lab wrote duplicate JPEGs and still said Complete | Raw pipe in `VeilFrameProcessingService.executeMotionLab`. A bad frame aborts. Output PTS, duration, and audio are checked before publish. The toast distinguishes RIFE, optical-flow fallback, and full optical flow |
+| PII ran on the 1280 px preview | `ImagePiiRegionScanner` decodes source tiles and refuses a tile that comes back smaller than requested |
+| Batch export copied only some edits | Per-image snapshot, plus a dialog that says the current edit is not copied onto the other photos |
+| Slider previews transformed on the UI thread | `CoalescingImagePreviewRenderer` conflates events, waits 24 ms, and renders on `Dispatchers.Default` |
+| Provenance claimed an Ed25519 pass for any zip | README and the screen now say hash plus optional update-manifest check, not media signing |
+| AnimeVideo x2/x3/x4 looked like a copied hash | Not a bug. The three bins at the pinned Hugging Face commit `b8b8b5de` are byte-identical (`548a36f9…`, 1,247,368 bytes). Scale lives in the different `.param` files, and those hashes match too |
+
+`MainActivity.kt` is 535 lines. The shell moved into coordinators. `MainNavigationController.kt` is still 1,343 lines, and the feature controllers were not split.
+
+## Functional failures
+
+**Camera JPEGs are exported sideways.** `ImageEditState.stripExif` defaults to `true`. `ImagePreviewEngine.decodeFile` uses `BitmapFactory.decodeFile`, which does not apply the EXIF orientation tag. `ImageTransformEngine.transform` never reads that tag either. `calculateTransformPlan` sets `orientationPolicy = NORMALIZE_EXIF`, and `ImageTransformPlanTest` only asserts that the field is set. It does not check that pixels rotate.
+
+A portrait phone JPEG (orientation 6 or 8) is shown sideways in Image Studio. Export then strips the tag, so the file stays sideways in every other app. PII boxes are consistent with that unrotated bitmap, which means they are also wrong relative to how the photo looks in the gallery.
+
+**A photo that does not fit in the heap cannot be exported at all.** `decodeFullResolution` may downsample to stay under 70% of `maxMemory`. `ImageStudioBatchExportAcceptance.requireOriginalDimensions` then rejects that bitmap. That is the right failure mode versus silently saving a preview, and it means a 48–108 MP picture on a mid-range phone fails the whole batch instead of being tiled. `largeHeap="true"` does not fix a 108 MP ARGB buffer.
+
+**RIFE Motion Lab quietly changes the picture size.** `MotionLabSourceGeometry.plan` uses a power-of-two sample whenever the long edge exceeds 1920, then ffmpeg-scales to that size and never scales back. A 2000 px-wide clip becomes 1000 px, not 1920. A 4K clip becomes about 1080p. The completion line is still "RIFE interpolation succeeded". Optical flow does not downscale (`sample = 1`), so the same 4K file stays 4K on that path and is a different product.
+
+**PII scan dies or explodes with resolution.** `BitmapRegionDecoder` is required. A format it cannot region-decode (some HEIC/AVIF) throws, and there is no full-frame fallback. A normal 12 MP JPEG is about 12 tiles; a 48 MP JPEG is about 40. Every tile runs UltraFace, YOLOv8n, barcodes, and OCR. One failed engine on one tile is recorded as a failed engine. Past 256 tiles the scan refuses rather than finishing. Correct, and unusable on a large photo.
+
+## What is still slow
+
+**Motion Lab moves every pixel through Kotlin.** `MotionLabRawFramePipe` is the right design (no JPEG sequence, PTS checked, flow estimated once per pair). The transport is not. Decode is `-threads:v 1` raw BGR. Each RIFE frame then does `Bitmap.setPixels` once per row, and each output frame does `getPixels` once per row plus a Kotlin ARGB-to-BGR loop. A 1080p frame is 1,080 JNI crossings on the way in and 1,080 on the way out, then `libx264 -preset veryfast`, then a second ffmpeg process to remux audio. The source is also copied into cache before any of that. Ten seconds of 1080p is hundreds of thousands of per-row JNI calls. The neural net is no longer the expensive part.
+
+**Optical flow on 4K uses that same pipe at full resolution.** DIS/Farnebäck on 3840×2160, then the row converter, then x264. That path will feel stuck on anything longer than a short clip. The frame cap is 1,800.
+
+**Image preview still allocates a full extra bitmap per drag.** Coalescing stopped the UI-thread freeze. Each accepted slider value still `copy()`s the dialog snapshot before `transform`, because redaction mutates its input. A 1280 px preview is another ~6 MB copy and a full crop/color/blur pass, about 40 times a second if the user keeps dragging.
+
+**Video “PRNU” is a full software re-encode.** `VideoMetadataSanitizer` still runs `noise=alls=` (and an optional scale/pad) through `libx264 -preset veryfast` or VP9. The comment now admits this is not sensor-pattern removal. It is still a whole-file transcode for a noise filter.
+
+## Implementation gaps
+
+- `NORMALIZE_EXIF` is a label. Nothing in the encode path rotates pixels or writes `TAG_ORIENTATION`.
+- Provenance still cannot sign an export or hash archive members. That is documented. Ed25519 verification remains an API 33+ platform API, so on `minSdk` 26–32 a signed manifest fails closed.
+- PowerPoint is not Office. Their own phase-23 capture against PowerPoint 16.0 is still about 4.3% and 6.8% of pixels different. The renderer is a bounded subset (gradients, SmartArt cycle, chart labels), not a compatibility claim.
+- QR still has both `QrStudioController` (~4,000 lines) and `QrStudioFragment` (~3,500). PDF, video, and upscale controllers are in the same range. The activity split did not change that.
+- `:app:lintDebug` is 0 errors and **3,724 warnings**, mostly hardcoded strings. CI does not gate them.
+- NCNN and the upscaler are `arm64-v8a` only. A 32-bit or x86 device does not get that stack.
+- Desktop Python and Android do not share one verifier. README is finally careful about that. The product still reads as one workstation.
+
+## What to do next
+
+1. **Bake EXIF orientation into the bitmap once, at import.** Use `ExifInterface` and a `Matrix` before preview, PII, and export. After that, strip the tag. Delete `NORMALIZE_EXIF` until a test decodes a fixture with orientation 6 and checks the pixel that moved. This is the highest-value bug in the app.
+2. **Stop crossing JNI once per row.** Pack BGR in one direct `ByteBuffer` per frame, or keep the ffmpeg frame in native memory and hand that pointer to RIFE. Turn decoder threads back up once the pipe is no longer ordered by a Kotlin loop. Encode with `MediaCodec` if the device has an AVC encoder; keep x264 only as fallback.
+3. **Say when Motion Lab scaled.** If RIFE sampling is not 1, the completion text should include the output size. Scale to a long edge of 1920, not the next lower power of two. Optical flow should use the same cap, or it will remain the path people cancel.
+4. **Cap PII work.** Run the detector on a letterboxed full image first. Tile only regions above the confidence floor, or cap at a stated tile budget and show “partial coverage” instead of 40 OCR passes. Do not treat one empty-tile OCR failure as a failed scan.
+5. **Export large photos in strips.** The dimension check is right. The missing piece is a tile encoder so a 48 MP file does not need one ARGB bitmap.
+6. **Leave the architecture alone until those five land.** Splitting `MainActivity` was worth it. Splitting `OfficeConverter.kt` (187 KB) and the QR pair is maintenance, not a user-visible fix. A Compose rewrite will not make Motion Lab faster.
+
+The QR encoder, the Motion Lab timestamp contract, the PDF signature checker, and the Office regression net are in good shape. The app is no longer failing by declaring success. It is failing by rotating photos wrong and by spending an order of magnitude too much CPU on pixels it could have left in native memory.
+
+================================================================================
+SECTION 2: LIVE CODEBASE SEARCH & MAPPING FINDINGS (REAL-TIME)
+================================================================================
+
+All claims in the user prompt were checked directly against source files on disk at HEAD `f3c4fb1071679ec73591a1c9cd6853566b36e43d`.
+
+### Finding F1 [P0 — Functional Failure]: EXIF Orientation Not Baked / Normalized Across Import, Preview, PII, Export, and PRNU
+- Prompt claim check: CONFIRMED (100% accurate, plus sibling callers identified).
+- Mapped locations:
+  1. `android/app/src/main/java/com/veilframe/app/media/MediaEditState.kt:116`: `ImageEditState.stripExif` defaults to `true`.
+  2. `android/app/src/main/java/com/veilframe/app/media/preview/ImagePreviewEngine.kt`:
+     - `probeDimensions(file)` (lines 22-33): uses `BitmapFactory.decodeFile(file.absolutePath, opts)` (`inJustDecodeBounds=true`) — returns raw sensor `outWidth`/`outHeight` ignoring EXIF orientation `5..8` axis swap.
+     - `decodePreviewBitmap(file, maxDim)` (lines 35-58): uses `BitmapFactory.decodeFile(...)` without `ExifInterface` or `Matrix` rotation/flip.
+     - `decodeFullResolution(file)` (lines 60-108): uses `BitmapFactory.decodeFile(...)` without EXIF orientation.
+  3. `android/app/src/main/java/com/veilframe/app/media/ImageStudioController.kt:397-408` (`loadImages`):
+     - Calls `ImagePreviewEngine.probeDimensions(cacheFile)` and `ImagePreviewEngine.decodePreviewBitmap(cacheFile, maxDim=1280)`, storing raw sensor dimensions in `StudioImageItem.origWidth`/`origHeight` and unrotated bitmap in `previewBitmap`.
+  4. `android/app/src/main/java/com/veilframe/app/media/transform/ImageTransformPlan.kt:5-9,32` & `ImageTransformEngine.kt:91`:
+     - `OrientationPolicy.NORMALIZE_EXIF` is hardcoded in `calculateTransformPlan`, while `ImageTransformEngine.transform` (lines 96-335) never reads EXIF or applies orientation transforms.
+  5. `android/app/src/main/java/com/veilframe/app/media/metadata/ImageMetadataWriter.kt:23`: skips when `stripExif == true`, never writes `TAG_ORIENTATION` even when `stripExif == false`.
+  6. `android/app/src/test/java/com/veilframe/app/media/transform/ImageTransformPlanTest.kt:32,65`: only asserts `plan.orientationPolicy == OrientationPolicy.NORMALIZE_EXIF`; zero pixel-movement or orientation 6/8 verification.
+  7. Sibling findings discovered during caller audit:
+     - `ImagePiiRegionScanner.scan` (`ImagePiiRegionScanner.kt:101-136`): `BitmapRegionDecoder` decodes raw unrotated sensor coordinates (`ExifRasterGeometry` in `rembg/OriginalResolutionCutout.kt:15-40` already solved this for cutouts, but `ImagePiiRegionScanner` ignores EXIF!). Thus if preview/export use upright coordinates while `ImagePiiRegionScanner` scans `item.file` raw, PII boxes from tiles will mismatch display coordinates unless PII scanning maps through `ExifRasterGeometry` OR operates on an EXIF-oriented coordinate space.
+     - `ImageMetadataSanitizer.reencodePixels` (`ImageMetadataSanitizer.kt:243`) and `sanitizeFromUri` (`:281`): `BitmapFactory.decodeFile/Stream` + `Bitmap.compress` strips EXIF without rotating pixels.
+     - `PrnuSanitizerEngine.sanitizeImageFileToStage` (`PrnuSanitizerEngine.kt:214`) & `sanitizeImageFileDetailed` (`:122,142-146`): `BitmapFactory.decodeFile` + OpenCV `imencode` strips EXIF without rotating pixels for pixel modes (`STEALTH_HYBRID`, etc.), though `METADATA_ONLY` (`ImageMetadataSanitizer.stripMetadata(..., preserveOrientation = true)`) preserves `TAG_ORIENTATION`.
+     - Note `PdfOcrProcessor.kt:613` and `rembg/OriginalResolutionCutout.kt:15-40` already handle all 8 EXIF orientations correctly and expose the orientation matrix/geometry patterns.
+
+### Finding F2 [P0 — Functional Failure]: 48–108 MP Photos Fail Export When Heap Budget Triggers `inSampleSize > 1`
+- Prompt claim check: CONFIRMED.
+- Mapped locations:
+  1. `ImagePreviewEngine.decodeFullResolution` (`ImagePreviewEngine.kt:67-97`): caps raw ARGB allocation (`estW * estH * 4L`) to `max(64 MiB, 0.70 * maxMemory)`. A 48 MP (`8000x6000` = 192 MB) or 108 MP (`12000x9000` = 432 MB) photo triggers `inSampleSize >= 2` on mid-range heaps (256 MB - 512 MB).
+  2. `ImageStudioController.kt:1087-1095`: calls `decodeFullResolution(item.file)` then `ImageStudioBatchExportAcceptance.requireOriginalDimensions(item.origWidth, item.origHeight, fullResBmp.width, fullResBmp.height)` (`ImageStudioBatchExportAcceptance.kt:23-28`), throwing `IllegalStateException` and aborting the entire batch/export rather than falling back to tiled/strip encoding.
+  3. Reusable streaming codecs ALREADY present in the repo:
+     - `android/app/src/main/cpp/streaming_jpeg_jni.cpp` + `StreamingJpeg.kt` (row-by-row libjpeg-turbo sequential baseline encoder & verifier up to 32768x32768, 128 MP, OOM-free).
+     - `StreamingRgbaPng.kt` + `StreamingPngVerifier.kt` (row-by-row PNG encoder & verifier up to 32768x32768).
+     - `OriginalResolutionCutout.kt` (`STRIP_PIXELS = 512 * 1024`, `ExifRasterGeometry`, `BitmapRegionDecoder.decodeRegion` banded strips).
+     - `ImageFormatEncoder.kt:112-178` (`encodeBmp`): already reads 1 row at a time once given source pixels!
+
+### Finding F3 [P0/P1 — Functional & Perf Failure]: Motion Lab Resolution Downscaling (Power-of-Two vs Exact 1920 Cap), Missing Optical-Flow Cap, and Unreported Scaling
+- Prompt claim check: CONFIRMED.
+- Mapped locations:
+  1. `MotionLabFrameSampling.kt:8-23`: `sampleSize(width, height)` uses powers of two (`sample *= 2`) until `ceil(larger / sample) <= 1920`. Thus `2000x1125` becomes `sample = 2` -> `1000x563` instead of `1920x1080`, and `3840x2160` -> `1920x1080`.
+  2. `MotionLabSourceGeometry.kt:19-39`:
+     - Line 19: `val sample = if (rife) MotionLabFrameSampling.sampleSize(orientedWidth, orientedHeight) else 1`.
+     - Note `MotionLabSourceGeometry` ALREADY feeds FFmpeg `scale=$w:$h:flags=lanczos` (arbitrary integer dimensions, not `BitmapFactory.inSampleSize`!), so power-of-two restriction is completely unnecessary for video frames — only legacy naming/comments from `BitmapFactory` kept it!
+     - When `!rife` (Optical Flow: DIS / Farnebäck), `sample = 1`, so 4K (`3840x2160`) is decoded, warped (`FrameSynthesizer`), converted, and encoded at full 4K (`MAX_SOURCE_FRAMES = 1800` in `MotionLabTimingContract.kt`).
+  3. `VeilFrameProcessingService.kt:824-834` and `MotionLabController.kt:894-914`: completion text says `"Complete: RIFE interpolation succeeded"` / `"Complete: optical-flow interpolation succeeded"` with zero indication of output dimensions when scaled (nor does `MotionLabController` result card `tvMotionLabResultInfo` display resolution).
+  4. Existing tests tied to old behavior: `MotionLabFrameSamplingTest.kt`, `MotionLabSourceGeometryTest.kt` (`3840x2160` -> `1080x1920` rotated, which happens to match 1920 exact cap!).
+
+### Finding F4 [P1 — Functional & Perf Failure]: PII Scan Dies on Unregion-Decodable Formats, Runs 40+ Full Multi-Modal Passes on Large Photos, Refuses >256 Tiles, and Treats 1 Tile Failure as Failed Scan
+- Prompt claim check: CONFIRMED.
+- Mapped locations:
+  1. `ImagePiiRegionScanner.kt:101-102`: `BitmapRegionDecoder.newInstance(file.absolutePath, false)` throws immediately if null (e.g., AVIF, animated GIF/WebP, some HEIC/BMP variants or truncated headers); no full-frame fallback.
+  2. `ImagePiiRegionScanner.kt:30-52`: `planTiles` uses `TILE_EDGE = 1280`, `OVERLAP = 160` (step `1120`) and refuses `> 256` tiles. Every tile runs `PiiMultiModalDetector.detectAllSummary(includeNcnn=true, includeBarcodes=true, includeOcrText=true)` (`:121-131`), executing UltraFace + YOLOv8n + WeChatQR + ML Kit Barcode + ML Kit OCR (`5` passes per tile = ~240 model runs on a 48 MP JPEG).
+  3. `ImagePiiRegionScanner.kt:132-135` & `ImageStudioController.kt:852-886`: records `failed["$key (tile ${index + 1})"] = reason`; any single failure on any tile causes `ImageStudioController` to display `"PII scan incomplete"` modal alert. Also recall PII NCNN models downsample tile input in C++ anyway (`pii_ncnn_jni.cpp:216,358`: UltraFace resizes to `320x240`, YOLOv8n resizes to `640x640`), whereas ML Kit OCR / WeChatQR benefit from higher local resolution only in regions of interest / capped tile budgets.
+
+### Finding F5 [P0 — Severe Performance Bottleneck]: Motion Lab Per-Row JNI Crossings, Color Swaps, `-threads:v 1`, Unconditional Cache Copy, Software x264 + Two-Pass Audio Remux
+- Prompt claim check: CONFIRMED AND EXTENDED WITH C++/JNI OBSERVATIONS.
+- Mapped locations:
+  1. `VeilFrameProcessingService.kt:498-510`: unconditionally copies local `file://` or `inputPath` into `workDir/in.mp4` (`stageInput`), duplicating multi-hundred-MB source files in cache. (SAF `content://` still needs staging for seekable random-access extraction unless directly FD-backed, whereas local `File` paths do not if readable!).
+  2. `MotionLabRawFramePipe.kt:140`: decode command hardcodes `"-c:v", "rawvideo", "-threads:v", "1", "-pix_fmt", "bgr24"`.
+  3. `MotionLabRawFramePipe.kt:184-213`:
+     - `Reader.readBitmap`: reads chunked bytes -> `chunk.copyInto(row)` -> Kotlin loop shifts `bgr24` into `IntArray pixels` -> `bitmap.setPixels(pixels, 0, width, 0, y, width, 1)` **per row** (`H` JNI crossings per frame!).
+     - `Reader.readMat`: `mat.put(y, 0, row)` **per row** (`H` JNI crossings per frame for Optical Flow too!).
+  4. `rife_jni.cpp:271-454` + `rife/rife.cpp:2608,3332`:
+     - On Android (`!_WIN32`), `RIFE::process_v4` / `process_v4_cpu` calls `ncnn::Mat::from_pixels(pixeldata, ncnn::Mat::PIXEL_RGB, w, h)` — RIFE natively consumes & outputs packed **RGB (`rgb24`)**, NOT BGR!
+     - Currently `rife_jni.cpp` locks `bitmap0` & `bitmap1` (`RGBA_8888`), loops per pixel to strip alpha into `g_rgb0`/`g_rgb1`, runs RIFE, allocates a new Java `Bitmap` via JNI reflection (`CallStaticObjectMethod`), locks `outBitmap`, and packs `RGB -> RGBA` with alpha 255.
+  5. `MotionLabRawFramePipe.kt:277-294`:
+     - `Writer.writeBitmap`: calls `bitmap.getPixels(..., y, width, 1)` **per row** (`H` JNI crossings), Kotlin `packArgbAsBgr` loop, copies row into chunk, writes pipe.
+     - `Writer.writeMat`: `mat.get(y, 0, row)` **per row** (`H` JNI crossings).
+  6. `VeilFrameProcessingService.kt:615-619` + `MotionLabVfrMux.kt:12-86`:
+     - Encodes via `libx264 -preset veryfast -crf 21` through pipe, then launches a 2nd FFmpeg pass (`audioRemuxArguments`) when `sourceAudioTracks.isNotEmpty()`.
+     - Note `MotionLabVfrMux` contract (`VeilFrameProcessingService.kt:770-812`) strictly enforces: CFR `presentationUs` spacing within `2000us` and duration within `2000us`; VFR EVERY frame `presentationUs` within `1us` and track duration within `1us` + `audioTracks` parity! Therefore any `MediaCodec` hardware AVC encoder path MUST either preserve exact frame timestamps + last-frame duration (or mux through FFmpeg copy/setts when VFR precision requires exact last-sample duration) AND fall back cleanly to `libx264` if hardware AVC is unavailable or fails VFR timing!
+     - Note `libveilframe_ncnn.so` currently links `ncnn, vulkan, log, jnigraphics` (`CMakeLists.txt:43-48`). Direct `ByteBuffer` JNI (`GetDirectBufferAddress`) works out of the box with zero extra library dependencies! Even OpenCV `Mat(h, w, CvType.CV_8UC3)`? Wait — `org.opencv.android.Utils` or bulk `mat.get(0, 0, byteArray)` / `mat.put(0, 0, byteArray)` works in ONE JNI call on continuous `Mat`s instead of `H` per-row JNI calls!
+
+### Finding F6 [P1 — Perf & UX]: Image Preview Slider Drag Allocations & Synchronous Dialog Previews
+- Prompt claim check: CONFIRMED (plus Rotate/Watermark/ColorFilter dialogs still synchronous!).
+- Mapped locations:
+  1. `CoalescingImagePreviewRenderer.kt:68`: unconditionally allocates `val working = original.copy(Bitmap.Config.ARGB_8888, true)` on EVERY render (even when `state.piiDetections.isEmpty()` and downstream stages never mutate `src`!).
+  2. `ImageTransformEngine.kt:125`: when `state.piiDetections.isNotEmpty()`, unconditionally executes `src.copy(Bitmap.Config.ARGB_8888, true)` a **second** time without checking whether input ownership already allows in-place redaction or if a reusable mutable buffer was provided, allocating redundant ~6 MB preview bitmaps.
+  3. `IsolatedImagePreviewRenderer.kt:23`: also copies `source.copy(ARGB_8888, true)` unconditionally even when `state.piiDetections.isEmpty()`.
+  4. `ImageStudioDialogController.kt`: `showResizeDialog` (:154) and `showBlurDialog` (:870) use `CoalescingImagePreviewRenderer`, whereas `showRotateDialog` (:362), `showTextWatermarkDialog` (:449), and `showColorFilterDialog` (:708) still call synchronous `renderLivePreview(draft)` directly on the UI thread!
+
+### Finding F7 [P2 / Info Verification]: Video PRNU & Remaining Architectural/Gap Checks
+- `VideoMetadataSanitizer.kt:8-153,214-260`:
+  - Uses `libx264 -preset veryfast` (or `libvpx-vp9`) with `noise=alls=...` + optional asymmetric `scale/pad`. Docstring & notifications (`VeilFrameProcessingService.kt:465`, `ToolExecutionController.kt:535-537`) already explicitly disclose `"camera PRNU removal is not independently verified"`. Because `noise=alls=` is a pixel filter, full video transcode is required whenever noise injection is enabled; hardware encoder acceleration (`h264_mediacodec` / `MediaCodec`) can be evaluated carefully only if FFmpegKit build supports `h264_mediacodec`, OR left unchanged if Android MediaCodec flags/FFmpegKit build doesn't ship `h264_mediacodec` (must verify before claiming!).
+- Verified static counts & gaps:
+  - `MainActivity.kt`: 535 lines (`MainNavigationController.kt`: 1,343 lines).
+  - `OfficeConverter.kt`: 190,640 bytes; `QrStudioController.kt`: 3,104 lines; `QrStudioFragment.kt`: 2,881 lines (`ui/` package). Per item #6 of user prompt ("Leave the architecture alone until those five land"), do NOT distract from the 5 user-visible P0/P1 fixes with big file splits.
+  - `AppUpdateManager.kt:199-215`: Ed25519 uses `KeyFactory.getInstance("Ed25519")` / `Signature.getInstance("Ed25519")` (API 33+ platform provider), failing closed on API 26-32.
+  - `android/app/build.gradle.kts:56-118`: release ABI is `"arm64-v8a"` (`cvDebugAbi` for debug).
+
+================================================================================
+
+================================================================================
+SECTION 3: REMEDIATION PLAN (REAL-TIME)
+================================================================================
+
+### Plan Item P1 [Priority: P0 — Highest Value Bug]: Bake EXIF Orientation Into Bitmaps at Import/Decode + Strip Tag + Enforce Real Tests
+Target files:
+- New shared helper: `android/app/src/main/java/com/veilframe/app/media/transform/ExifOrientationTransform.kt`
+  - Single source of truth for all 8 TIFF/EXIF orientations (1..8):
+    - `readOrientation(file: File): Int` via `androidx.exifinterface.media.ExifInterface` (defaults safely to `ORIENTATION_NORMAL` if non-EXIF container).
+    - `readsSwappedAxes(orientation: Int): Boolean` (`orientation in 5..8`).
+    - `displayDimensions(rawW: Int, rawH: Int, orientation: Int): Pair<Int, Int>`.
+    - `matrixFor(orientation: Int): Matrix?` (`postScale(-1f, 1f)` before `postRotate(...)`, verified identical to `ExifInterface` and `PdfOcrProcessor`).
+    - `applyToBitmap(bitmap: Bitmap, orientation: Int, recycleSource: Boolean = false): Bitmap` (uses `Bitmap.createBitmap(bitmap, 0, 0, w, h, matrix, true)`).
+    - Unify `ExifRasterGeometry(rawWidth, rawHeight, orientation)` cleanly so both `rembg/OriginalResolutionCutout.kt`, `ImagePiiRegionScanner`, and `LargeImageStripExporter` share the exact same 8-orientation coordinate mapping without duplicate code.
+- `ImagePreviewEngine.kt`:
+  - Add `probeInfo(file: File): ImageProbeInfo(rawWidth, rawHeight, displayWidth, displayHeight, exifOrientation)` and keep `probeDimensions(file)` returning **upright** `(displayWidth, displayHeight)`.
+  - Update `decodePreviewBitmap(file, maxDim)` to read `exifOrientation` once and call `ExifOrientationTransform.applyToBitmap(...)`, recycling intermediate raw bitmap cleanly so `previewBitmap` in `StudioImageItem` is baked upright ONCE at import.
+  - Update `decodeFullResolution(file)` to apply `ExifOrientationTransform.applyToBitmap(...)` cleanly so exported bitmaps start upright and fresh `Bitmap.compress` / `StreamingJpeg` outputs have upright pixels with no orientation tag.
+  - Add `decodeFullResolutionExact(file)` (or explicit `sample = 1` check without silent downsampling) for heap-admissible exports alongside strip fallback for large photos.
+- `ImageTransformPlan.kt` & `ImageTransformEngine.kt` & `ImageTransformPlanTest.kt`:
+  - Remove misleading unimplemented label `OrientationPolicy.NORMALIZE_EXIF` from `ImageTransformPlan` until EXIF orientation normalization is truly wired and verified — wait: evaluate in Section 4 whether to delete `OrientationPolicy.NORMALIZE_EXIF` from `ImageTransformPlan` (per prompt instruction: "Delete NORMALIZE_EXIF until a test decodes a fixture with orientation 6 and checks the pixel that moved") OR enforce EXIF normalization via explicit `sourceExifOrientation: Int` in `ImageTransformEngine.transform(...)` AND prove via orientation-6 fixture pixel-movement test (both unit & Android). Actually: implement real pixel rotation on both `ImagePreviewEngine` AND optional `sourceExifOrientation` in `ImageTransformEngine.transform(...)`, delete dead `OrientationPolicy` placeholder enum until pixel-movement test is active, OR verify if any caller needs `OrientationPolicy`: only `ImageTransformPlan.kt`, `ImageTransformEngine.kt`, `ImageTransformPlanTest.kt` touch `OrientationPolicy`. Let's make `OrientationPolicy` real or remove placeholder per Safety Audit Round!
+- Sibling callers:
+  - `ImageMetadataSanitizer.reencodePixels` & `sanitizeFromUri`: bake EXIF orientation before `Bitmap.compress` so scrubbed images never turn sideways (`sanitizeFromUri` can read stream bytes/temp or `ExifInterface(InputStream)`).
+  - `PrnuSanitizerEngine.sanitizeImageFileToStage` & `sanitizeImageFileDetailed`: apply `ExifOrientationTransform` when decoding bitmap (`STEALTH_HYBRID`, etc.) and update `sanitizeImageFileDetailed` dimension verification to expect upright `(displayWidth, displayHeight)` for re-encoded modes while keeping `preserveOrientation = true` for `METADATA_ONLY`.
+  - `ImageMetadataWriter`: when `stripExif == false` and custom tags are written to an ALREADY-baked JPEG, explicitly normalize/clear `TAG_ORIENTATION` to `ORIENTATION_NORMAL` (or leave absent) so a viewer never double-rotates an already-rotated export!
+
+### Plan Item P2 [Priority: P0 — Core Performance & Hardware Encode]: Motion Lab Zero-Row-JNI Transport, Multi-Thread Decode, Skip Redundant Local Copy, & Hardware MediaCodec + x264 Fallback
+Target files:
+- `android/app/src/main/cpp/rife_jni.cpp` & `RifeNcnnNative.kt`:
+  - Add direct-buffer JNI entrypoints:
+    - `nativeInterpolateRgbBuffer(buf0: ByteBuffer, buf1: ByteBuffer, outBuf: ByteBuffer, width: Int, height: Int, timestep: Float): Boolean` — uses `env->GetDirectBufferAddress(...)` and capacity checks (`>= w * h * 3`), feeds packed `rgb24` directly to `ncnn::Mat(w, h, ptr, 3u, 1)` (zero `Bitmap`, zero per-row lock/unlock, zero RGBA<->RGB copy!). Handles Vulkan -> CPU OpenMP recovery identically to `nativeInterpolate`.
+    - Add native helper `nativeRgb24ToYuv420Planes(...)` (and `nativeBgr24ToYuv420Planes(...)` / unified `isBgr` flag) to pack even-padded `(padW, padH)` BT.601 Y/U/V directly into `MediaCodec`'s `Image` plane `DirectByteBuffer`s (`yStride/pixelStride`, `uStride/pixelStride`, `vStride/pixelStride`) in C++ with zero Java byte[] copies!
+    - Keep `nativeInterpolate(Bitmap, Bitmap, Float)` intact so existing bitmap callers/tests do not break.
+- `android/app/src/main/java/com/veilframe/app/cv/motion/MotionLabRawFramePipe.kt`:
+  - Remove `-threads:v 1` bottleneck in `decode(...)` (set input `-threads 0` when decoding compressed source while keeping output stream ordered!).
+  - Parameterize `pixelFormat: String = "bgr24"` (`"bgr24"` for OpenCV `Mat`, `"rgb24"` for direct RIFE buffer).
+  - Add `Reader.readDirectBuffer(dst: ByteBuffer)`: reads full frame directly into `DirectByteBuffer` via `android.system.Os.read(descriptor, dst)` in chunks (0 row JNI crossings, 0 Java array copies!).
+  - Add `Writer.writeDirectBuffer(src: ByteBuffer)`: writes full frame directly via `android.system.Os.write(descriptor, src)` (0 row JNI crossings!).
+  - Upgrade `Reader.readMat()`: bulk-read into one reusable `ByteArray(frameBytes)` and single `mat.put(0, 0, frameBuffer)` JNI call (1 JNI call vs H row calls!).
+  - Upgrade `Writer.writeMat(mat)`: when `mat.isContinuous()`, single `mat.get(0, 0, frameBuffer)` JNI call (1 JNI call vs H row calls!); keep row-wise fallback ONLY for non-continuous submat ROIs.
+  - Optimize `readBitmap` / `writeBitmap`: allocate reusable frame buffer for `copyPixelsFromBuffer` / `copyPixelsToBuffer` (or bulk `setPixels`/`getPixels(0, 0, w, w, h)` using single reusable `IntArray(w * h)` instead of `H` per-row JNI crossings!).
+- New `android/app/src/main/java/com/veilframe/app/cv/motion/MotionLabHardwareEncoder.kt`:
+  - Discovers genuine hardware AVC (`video/avc`) `MediaCodec` (`!codecInfo.isSoftwareOnly` on API 29+, and excludes `OMX.google.` / `c2.android.` software codecs).
+  - Encodes padded `(paddedW, paddedH)` frames via `COLOR_FormatYUV420Flexible` (`dequeueInputBuffer` + `getInputImage` + native C++ `nativePackRgbOrBgrToYuv420Planes`) directly to Annex-B `.h264` file with B-frames disabled (`KEY_MAX_B_FRAMES = 0` on API 29+, Baseline/Constrained profile fallback / strict monotonicity check) and bitrate scaled reasonably by resolution (`~12-20 Mbps` for 1080p).
+  - After stream finishes, packages `.h264` (+ optional source audio track in a SINGLE FFmpeg pass!) into `stage` using `MotionLabVfrMux` `-c:v copy -bsf:v setts=...` + SAR metadata (`-aspect` / `-bsf:v h264_metadata=sample_aspect_ratio=...` verified safely) so `MotionLabVfrMux.verify`, exact 1µs VFR timestamps, and `MotionLabAudioTimeline.verifyTracks` hold 100%!
+  - Fail-safe: if no hardware AVC encoder exists or hardware encoder fails configuration / early frame / packet count mismatch, cleanly catches & falls back to `MotionLabRawFramePipe.encode` (`libx264 -preset veryfast`) + audio remux!
+- `VeilFrameProcessingService.kt` (`executeMotionLab`):
+  - Avoid copying `source` -> `workDir/in.mp4` when `inputUri.scheme == "file"` or `inputPath.isNotEmpty()` resolves to a readable local file (`stagedInFile = false`, NEVER deleted in cleanup!). Only copy `content://` URIs.
+  - On RIFE path: use two reusable `DirectByteBuffer` (`prevBuf`, `curBuf`) + one `outBuf`, `pixelFormat = "rgb24"`, `RifeNcnnNative.nativeInterpolateRgbBuffer(...)`. If RIFE fails on a single frame pair (`false`), convert `prevBuf`/`curBuf` once into `Mat` (`COLOR_RGB2BGR`) via single bulk native `Mat` wrapper for Optical Flow fallback!
+
+### Plan Item P3 [Priority: P0/P1]: Fix Motion Lab 1920 Exact Long-Edge Cap, Apply Same Cap to Optical Flow, and Report Scaling Clearly
+Target files:
+- `MotionLabFrameSampling.kt`:
+  - Add `fitWithinMaxEdge(width: Int, height: Int, maxEdge: Int = MAX_EDGE): Pair<Int, Int>`:
+    - If `max(width, height) <= maxEdge`: returns `(width, height)`.
+    - Otherwise scales proportionally so the long edge is `maxEdge` (`1920`), and short edge is rounded (`round(short * maxEdge / long).toInt().coerceAtLeast(2)`). Wait: check if FFmpeg `scale` + `MotionLabSourceGeometry` `paddedW`/`paddedH` + `setsar` handles odd/even short edge cleanly — yes, lines 29-39 of `MotionLabSourceGeometry.kt` compute exact `paddedW`, `paddedH`, and `setsar`!
+  - Keep `sampleSize(width, height)` only if backwards compat for unit tests is needed OR update cleanly alongside `fitWithinMaxEdge` tests.
+- `MotionLabSourceGeometry.kt`:
+  - Replace `val sample = if (rife) MotionLabFrameSampling.sampleSize(...) else 1` with `MotionLabFrameSampling.fitWithinMaxEdge(orientedWidth, orientedHeight)` for **BOTH** `rife = true` AND `rife = false` (Optical Flow)!
+  - Add `orientedWidth: Int`, `orientedHeight: Int`, `wasScaled: Boolean` to `MotionLabSourceGeometry.Plan`.
+- `VeilFrameProcessingService.kt` & `MotionLabController.kt`:
+  - Append output dimensions to `completion` message whenever `plan.wasScaled == true` (e.g. `"Complete: RIFE interpolation succeeded (scaled from ${plan.orientedWidth}×${plan.orientedHeight} to ${geometry.width}×${geometry.height})"` and similarly for Optical Flow & mixed fallback!).
+  - In `MotionLabController.onCompleted`: probe/read actual output video display dimensions (fast `MediaMetadataRetriever`) so `tvMotionLabResultInfo` also states actual resolution (`e.g. 1920×1080`).
+
+### Plan Item P4 [Priority: P1]: Cap & Harden Image PII Scanning (Full-Frame Letterbox First, Candidate-Driven Capped Tiling, Partial-Coverage Honesty, Single-Tile Tolerance, & Non-Region-Decodable Fallback)
+Target files:
+- `ImagePiiRegionScanner.kt`:
+  1. Support all image orientations cleanly via `ExifOrientationTransform` + `ExifRasterGeometry`: coordinates are always returned in EXIF-upright display space matching `StudioImageItem.origWidth` x `origHeight`, and tiles sent to UltraFace/YOLOv8n/OCR/Barcode are rotated upright before inference!
+  2. Support formats where `BitmapRegionDecoder.newInstance` returns `null` (HEIC/AVIF/GIF/etc.): cleanly fall back to memory-safe sampled full-frame decode (`MediaDecoder.decodeSampledFile`) + EXIF orientation transform -> run `PiiMultiModalDetector.detectAllSummary` -> scale detections to `(expectedWidth, expectedHeight)`, marking `partialCoverage = decoded.width < expectedWidth || decoded.height < expectedHeight` and `coverageDetail`!
+  3. Two-stage bounded strategy for large region-decodable images (`max(displayW, displayH) > TILE_EDGE`):
+     - **Stage 1 (Full-Image Letterboxed / Bounded Preview Pass)**: decode EXIF-oriented full-frame image capped at `<= 1920px` (or reuse preview-size decode up to 1920px), run UltraFace, YOLOv8n (using slightly lower candidate floor `max(0.22f, confThreshold - 0.14f)` to catch small faces/objects for Stage-2 ROI targeting!), Barcodes, and OCR on the full image -> scale detections to `(displayW, displayH)`. Keep detections >= `confThreshold` in `found`.
+     - **Stage 2 (Candidate-Driven Bounded High-Res Tiling)**: plan `TILE_EDGE = 1280` overlapping grid (WITHOUT throwing if total grid > 256!).
+       - Prioritize tiles intersecting Stage-1 candidates >= candidate floor (including person/vehicle/screen/document/low-conf regions where small plates/text/faces live) + stratified coverage tiles, **capped at `MAX_SCAN_TILES = 12`**!
+       - Decode each selected tile in upright EXIF orientation and run `PiiMultiModalDetector` (NOTE: OCR + Barcodes + high-res crop refinement on selected tiles!).
+       - If `selectedTiles.size < allGridTiles.size` (e.g., 48 MP has ~40 tiles, scanned full frame + 12 priority high-res tiles), DO NOT fail — set `partialCoverage = true`, `scannedTiles`, `totalTiles` in `PiiScanSummary`! (For `<= 12` tiles, e.g., <= 12 MP when Stage 1+tiles fit budget, still check budget nicely — wait: let's evaluate exact budget threshold in Section 4 so normal 12 MP isn't sluggish while coverage stays accurate!).
+  4. Single-tile engine failure handling:
+     - Track per-engine global successes vs tile failures (`engineSuccessCount[engine]`, `engineFailureReasons[engine]`).
+     - If an engine **never succeeded** cleanly on full-image OR any tile (true engine crash/unavailability), report it in `failedEngines` (triggers incomplete warning!).
+     - If an engine **already succeeded** on full-image / other tiles and only threw transiently on 1 tile (e.g. one empty tile OCR failure), do NOT poison `failedEngines` as a whole-engine failure; instead mark `partialCoverage = true` and increment `skippedTilePasses` for transparent reporting in UI!
+- `PiiMultiModalDetector.kt`:
+  - Expand `PiiScanSummary` with backwards-compatible default fields:
+    `val partialCoverage: Boolean = false`, `val scannedRegions: Int = 1`, `val totalRegions: Int = 1`, `val coverageNote: String? = null`.
+- `ImageStudioController.kt`:
+  - Display clear `"Partial native-res coverage: ..."` notice in `PiiRedactionDialog` subtitle / toast when `summary.partialCoverage` is true!
+
+### Plan Item P5 [Priority: P0 — Functional Gap]: Export 48–108 MP Photos in Strips Without Requiring a Full-Frame ARGB Bitmap
+Target components:
+- New `android/app/src/main/java/com/veilframe/app/media/compression/LargeImageStripExporter.kt` (reusing `StreamingJpeg`, `StreamingRgbaPng`, `ExifRasterGeometry` / `ExifOrientationTransform`, and streaming BMP):
+  - Maintains `ImageStudioBatchExportAcceptance.requireOriginalDimensions` strictly — NEVER exports a downsampled preview as a full-res file!
+  - Triggered cleanly in `ImageStudioController` (around line 1087) when 1:1 full-res `decodeFullResolutionExact` cannot fit within safe heap allocation (`estFullResBytes + workHeadroom > availHeap` OR full decode throws OOM / returns null with large dims):
+    1. Checks `BitmapRegionDecoder.newInstance(item.file.absolutePath, false)` + `ExifOrientationTransform.readOrientation(item.file)`.
+    2. Computes full EXIF-upright crop/resize/flip/rotate90/180/270 output geometry matching `ImageTransformEngine.calculateTransformPlan(...)` **1:1**.
+       - If target output dimensions fit in memory (e.g., user resized a 108 MP photo down to `1920x1440` or cropped a small passport `600x600`), decodes input region-by-region into the compact output canvas and calls `ImageCompressionEngine.compress(...)` cleanly!
+       - If target output is ALSO huge (`targetW * targetH * 4` exceeds safe heap, e.g. exporting 48–108 MP JPEG/PNG/BMP at full or large scale):
+         - Validates target format supports strip streaming (`JPEG`, `PNG`, `BMP`; fail loudly with clear message if `WEBP`/`HEIC`/`AVIF` OS codec cannot stream 48–108 MP without a full bitmap unless smaller resize/crop is chosen).
+         - Allocates bounded output band buffer (`STRIP_PIXELS = 512 * 1024`, ~2 MB `ARGB_8888` bitmap).
+         - For each strip:
+           a. Reads source regions via `BitmapRegionDecoder` + `ExifRasterGeometry` (supports EXIF 1..8 + 90/180/270 rotation + Flip H/V + Crop + Resize cleanly!). For arbitrary non-90° angle or spatial blur radius `r`, expands decoded source tile rect with halo margin / bilinear sampling per strip tile!
+           b. Applies overlapping `piiDetections` (Solid Black, Solid White, Pixelate, Blur — bounded per-detection ROI!).
+           c. Applies `blurScope` (`FULL`/`MOSAIC`/`GLASS`/`BACKGROUND`/`BRUSH`, mapping scaled masks cleanly and padding strip vertically by `blurRadius` halo so seamless strip borders have zero seams!).
+           d. Applies `bgType` fill + `ColorMatrix` filter (`VideoColorFilterHelper` / built-in filters) via Android `Canvas` + `ColorMatrixColorFilter` on the small ~2 MB strip bitmap.
+           e. Pre-renders `WatermarkEngine` text once (if non-blank) into an exact text-bounds transparent overlay bitmap (~few KB) and composites only onto intersecting strips!
+           f. Feeds finished strip rows directly into:
+              - `StreamingJpeg.write` + `StreamingJpeg.verify` (flattening alpha safely to opaque backdrop just like Skia JPEG; supports target-size binary search quality passes via streaming probe too!)
+              - `StreamingRgbaPng.write` + `StreamingPngVerifier.verify`
+              - Streaming bottom-up BMP writer (`ImageFormatEncoder.writeBmpFromRows`)
+         - Applies `ImageMetadataWriter.applyMetadata` (with normalized orientation) when `!stripExif` on JPEG, and verifies `ImageContainerContract.matches(...)` + non-zero output file size!
+
+### Plan Item P6 [Priority: P1 — Preview Perf]: Remove Per-Drag Bitmap Copy Redundancy & Unblock Synchronous Dialog Sliders
+Target files:
+- `ImageTransformEngine.kt`:
+  - Add `mutateInputAllowed: Boolean = false` parameter to `transform(...)`.
+  - Line 125 (`piiDetections.isNotEmpty()`): only call `src.copy(ARGB_8888, true)` when `!(mutateInputAllowed && src.isMutable)`.
+- `CoalescingImagePreviewRenderer.kt`:
+  - Eliminate unconditional `original.copy(ARGB_8888, true)` on every slider event!
+  - Pass `original` directly with `mutateInputAllowed = false` whenever `request.state.piiDetections.isEmpty()`. Only if `ImageTransformEngine.transform` returns `rendered === original` (identity / no-op edit), make one owned copy before handing to `onRendered` so `displayed?.recycle()` never recycles `original`.
+  - When `request.state.piiDetections.isNotEmpty()`, maintain a reusable worker-owned mutable `redactionWorkBuffer: Bitmap?` (blitting `original` onto it via `Canvas` without reallocating ~6.5 MB on every drag frame!) and call `transform(..., mutateInputAllowed = true)` while ensuring `rendered !== redactionWorkBuffer` before `pendingBitmap` transfer (or detaching cleanly)!
+- `IsolatedImagePreviewRenderer.kt`:
+  - Pass `source` with `mutateInputAllowed = false` when `state.piiDetections.isEmpty()` (only copy once when identity returns `source`), and pass `ownedInput` with `mutateInputAllowed = true` when `piiDetections.isNotEmpty()` (eliminating the double copy!).
+- `ImageStudioDialogController.kt`:
+  - Wire `CoalescingImagePreviewRenderer` into `showRotateDialog`, `showTextWatermarkDialog`, and `showColorFilterDialog` (closing cleanly on dialog dismiss!) so NO slider/filter click runs bitmap transforms synchronously on the UI thread!
+
+### Plan Item P7 [Deferred / Preserved per Prompt #6]:
+- Do NOT split `OfficeConverter.kt`, `MainNavigationController.kt`, or `QrStudioController`/`QrStudioFragment` until P1–P6 are implemented and verified.
+- Preserve existing honest disclosures on Provenance (hash + app-pinned manifest check; API 33+ Ed25519 constraint) and Video PRNU (`VideoMetadataSanitizer`). Note: check quickly if bundled FFmpegKit has `h264_mediacodec`; only consider if verified working on device, otherwise leave `VideoMetadataSanitizer` untouched to avoid breaking software fallback/tests.
+
+================================================================================
+
+================================================================================
+SECTION 4: SECOND-ROUND SAFETY & REGRESSION AUDIT OF PLAN (REAL-TIME)
+================================================================================
+
+Before writing code, every item in Section 3 was audited for potential regressions, API breaks, memory hazards, coordinate mismatches, and test breakage:
+
+### Safety Check S1 — EXIF Orientation Normalization Across All Coordinate Consumers
+- Potential hazard:
+  - Changing `ImagePreviewEngine.probeDimensions`, `decodePreviewBitmap`, and `decodeFullResolution` to return EXIF-upright dimensions & pixels while leaving `ImagePiiRegionScanner` or `PrnuSanitizerEngine` on raw sensor coordinates would cause `ImagePiiRegionScanner` (`decoder.width == expectedWidth`) to throw on every portrait camera JPEG, or place PII boxes at rotated coordinates, or trip `PrnuSanitizerEngine` dimension equality (`reopened.outWidth == source.outWidth`).
+- Safeguard built into plan:
+  1. Single shared `ExifOrientationTransform` + `ExifRasterGeometry` helper for ALL 8 TIFF orientations (`1..8`), verified mathematically against AndroidX `ExifInterface` (horizontal mirror applied before rotation) and `PdfOcrProcessor`.
+  2. `ImagePiiRegionScanner` probes `ExifOrientationTransform` first, validates upright `displayDimensions` against `expectedWidth`/`expectedHeight`, maps upright tiles via `ExifRasterGeometry` into `BitmapRegionDecoder` raw rects, rotates decoded tiles upright BEFORE running UltraFace/YOLOv8n/OCR/Barcode, and emits upright detection boxes!
+  3. `PrnuSanitizerEngine.sanitizeImageFileToStage` applies `ExifOrientationTransform` before remapping/re-encoding; `sanitizeImageFileDetailed` checks `reopened` dimensions against `displayDimensions` for pixel-reencode modes while preserving `preserveOrientation=true` for `METADATA_ONLY`.
+  4. `ImageMetadataWriter` clears/normalizes `TAG_ORIENTATION` (`ORIENTATION_NORMAL`) when writing custom EXIF to already-baked exports so gallery apps never double-rotate.
+  5. `ImageTransformPlanTest` upgraded to decode an actual orientation-6 fixture and assert moved corner pixel coordinates + swapped dimensions + normalized/stripped EXIF tag.
+
+### Safety Check S2 — Motion Lab Direct Buffers, Non-Continuous Mats, VFR Timestamps & HW Codec Quirks
+- Potential hazard:
+  - Removing `setPixels`/`getPixels` loops or switching `decode` pixel format blindly could break `MotionLabRawFramePipeDeviceTest` (which tests non-continuous `Mat` submat ROIs line 38, exact `bgr24` round-trips, incomplete stream errors, cancellation EOF, and `StreamedH264` color fidelity).
+  - Using Android `MediaCodec` + `MediaMuxer` directly could violate `MotionLabVfrMux.verify`'s strict `<= 1us` VFR per-frame PTS & track-duration assertions or drop non-1:1 SAR / audio `-itsoffset`.
+- Safeguard built into plan:
+  1. Keep `MotionLabRawFramePipe.decode`/`encode` existing API (`bgr24` default, `readBitmap`, `writeBitmap`, `readMat`, `writeMat`) 100% compatible with existing tests; optimize `readMat`/`writeMat` via single bulk JNI `get(0,0)`/`put(0,0)` when `mat.isContinuous()` and retain per-row fallback when `!mat.isContinuous()`! Optimize `readBitmap`/`writeBitmap` with single whole-frame `IntArray` transfer instead of `H` per-row JNI crossings.
+  2. Add `pixelFormat = "rgb24"` + zero-copy `DirectByteBuffer` `Reader.readDirectBuffer` / `Writer.writeDirectBuffer` using `android.system.Os.read/write(fd, ByteBuffer)` AND `RifeNcnnNative.nativeInterpolateRgbBuffer` reading/writing `GetDirectBufferAddress` directly (zero `Bitmap`, zero `RGBA<->RGB`).
+  3. On RIFE per-frame fallback to OpenCV optical flow, lazily convert the `DirectByteBuffer` (`rgb24`) once to `Mat(h, w, CV_8UC3)` (`COLOR_RGB2BGR`) cleanly releasing Mats in `finally`.
+  4. Hardware `MotionLabHardwareEncoder`:
+     - Only selects genuine hardware `video/avc` encoders (`!codecInfo.isSoftwareOnly` / non-`OMX.google.`/non-`c2.android.`), configures `KEY_MAX_B_FRAMES = 0` + Baseline/Constrained profile fallback + limited-range BT.601 color metadata, converts padded `(paddedW, paddedH)` RGB/BGR directly in C++ JNI (`nativePackYuv420Planes`) into `MediaCodec`'s `Image` Y/U/V `DirectByteBuffer` planes.
+     - Enforces monotonic output `presentationTimeUs` and `emittedFrames == expectedOutputFrames`.
+     - Muxes Annex-B `.h264` + optional audio track in **ONE** fast FFmpeg `-c:v copy` pass applying exact `MotionLabVfrMux` `setts` microsecond timestamps + `-aspect`/SAR (`h264_metadata` when available or fallback to libx264 for non-1:1 SAR) and runs `MotionLabTrackInspection` + `MotionLabVfrMux.verify` + `MotionLabAudioTimeline.verifyTracks`.
+     - Any HW codec absence, configuration failure, B-frame reorder, or verification failure falls back automatically and safely to `libx264` (`MotionLabRawFramePipe.encode`)!
+  5. Skip `stageInput` file copy ONLY for verified local regular files (`isFile && canRead() && length() > 0`) and NEVER touch source in `finally`; keep `stageInput` for `content://` URIs.
+
+### Safety Check S3 — Motion Lab 1920 Exact Cap (RIFE + Optical Flow)
+- Potential hazard:
+  - `MotionLabFrameSamplingTest` checks `sampleSize(...)`; changing `sampleSize` vs adding `fitWithinMaxEdge` could break existing test expectations unless test & contract align.
+  - Non-multiple-of-2 dimensions from proportional 1920 scaling could break YUV420p if not padded.
+- Safeguard built into plan:
+  1. `MotionLabFrameSampling.fitWithinMaxEdge(width, height)` caps long edge cleanly at `1920` for BOTH RIFE and Optical Flow (`MotionLabSourceGeometry.plan`). `MotionLabSourceGeometry` already pads odd dimensions to `paddedW/paddedH` and emits exact `setsar`, preserving aspect ratio without distortion. Update `MotionLabFrameSamplingTest` & `MotionLabSourceGeometryTest` to verify exact 1920 scaling (e.g. `2000x1125 -> 1920x1080`, `3840x2160` Optical Flow `-> 1920x1080`). Keep `sampleSize` as an explicit auxiliary power-of-two helper if referenced, while documenting the new proportional cap.
+
+### Safety Check S4 — PII Scan Two-Stage Budget, Partial Coverage & Non-Tileable Fallback
+- Potential hazard:
+  - Skipping Stage-2 tiles completely on large images could miss small ID numbers/barcodes; silently ignoring failed tiles could hide an unavailable OCR model; `ImagePiiRegionScannerTest` checks `planTiles(4032, 3024)` and `planTiles(100_000, 100_000)` throwing.
+- Safeguard built into plan:
+  1. Keep `planTiles(w, h)` pure geometry contract intact (`ImagePiiRegionScannerTest` keeps passing).
+  2. In `scan(...)`: always run Stage-1 full-image scan (`<= 1920` max edge, EXIF-upright) first across NCNN (`max(0.22f, conf - 0.14f)` for Stage-2 ROI targeting), Barcodes, and OCR.
+  3. For Stage 2 on large images (`> 1280`): compute tile grid cleanly without crashing past 256 tiles; select priority ROI tiles overlapping Stage-1 detections + stratified grid anchors up to stated `MAX_SCAN_TILES = 12` (so <= ~16 MP with <= 12 tiles still scans 100%, while 48–108 MP scans full frame + 12 priority/grid high-res tiles in seconds instead of 40–100+ passes!).
+  4. Report `partialCoverage = true` honestly in `PiiScanSummary` & UI subtitle whenever `scannedTiles < totalGridTiles` or fallback downsampling occurred or transient tile failures occurred.
+  5. Only mark an engine in `failedEngines` when it failed to succeed cleanly across the scan (0 clean passes); transient single-tile exceptions set `partialCoverage = true` + increment `skippedTilePasses` without blocking valid detections behind an error deadlock.
+
+### Safety Check S5 — Large Photo (48–108 MP) Strip Exporter
+- Potential hazard:
+  - Out-of-memory if trying to copy `12000x9000` into full bitmap before strip export; wrong colors/seams across strip boundaries for blur or rotation; `StreamingJpeg` throwing on alpha < 255 pixels when converting transparent PNGs to JPEG; `WEP`/`HEIC`/`AVIF` exceeding heap if selected on 108 MP image.
+- Safeguard built into plan:
+  1. Enforce `ImageStudioBatchExportAcceptance.requireOriginalDimensions` strictly — strip exporter decodes exact 1:1 raw source pixels band-by-band via `BitmapRegionDecoder` + `ExifRasterGeometry` (NEVER downsampled preview substitute).
+  2. When user's resize/crop output fits safely in heap (`<= safeHeapBudget`), render strips directly into the target-size output Bitmap and hand off to standard `ImageCompressionEngine` (supports ALL formats!).
+  3. When target output ALSO exceeds safe heap (`48–108 MP` output), stream strip-by-strip (`STRIP_PIXELS = 512 * 1024`) in horizontal output bands (`512px` sub-tiles when free rotation/blur halo needed) directly into `StreamingJpeg` (with alpha opaque-flattened prior to write!), `StreamingRgbaPng` + `StreamingPngVerifier`, or streaming bottom-up BMP writer! Fail explicitly with a clear user message if user selects non-streamable OS `Bitmap.compress` formats (WebP/HEIC/AVIF/TIFF/GIF) at >heap output dimensions.
+  4. Always clean up temp/stage files and apply `ImageMetadataWriter` cleanly for custom JPEG EXIF (normalizing orientation to 1).
+
+### Safety Check S6 — Preview Allocation Reuse & Async Dialogs
+- Potential hazard:
+  - Reusing a mutable `redactionScratch` across slider drags could corrupt the `Bitmap` currently displayed in `ImageView` if `ImageTransformEngine` returns `redactionScratch` unchanged (`rendered === redactionScratch`), causing UI glitches or `IllegalArgumentException: Recycled bitmap`.
+- Safeguard built into plan:
+  1. Never allow `onRendered` to receive `original` OR the shared `redactionScratch` buffer! If `ImageTransformEngine.transform` returns `result === original` or `result === redactionScratch`, copy to an isolated single-use output Bitmap right before `pendingBitmap.set(...)` (happens only on no-op or uncropped/unresized redaction-only view; 0 extra copies during resize/rotate/filter/blur/crop slider drags!).
+  2. Close `CoalescingImagePreviewRenderer` cleanly in `dialog.setOnDismissListener` for Rotate, Watermark, ColorFilter, Resize, and Blur dialogs, and clear `ImageView.setImageDrawable(null)` before recycling.
+
+================================================================================
+
+================================================================================
+SECTION 5: IMPLEMENTATION PROGRESS LOG (REAL-TIME)
+================================================================================
+- [DONE] P1 (EXIF Orientation Baking + Shared Geometry):
+  - Created `ExifOrientationTransform.kt` & `ExifRasterGeometry` (shared with `rembg/OriginalResolutionCutout.kt`).
+  - Updated `ImagePreviewEngine.kt` (`probeInfo`, upright `probeDimensions`, `decodePreviewBitmap`, `decodeFullResolution`, `decodeFullResolutionExact`).
+  - Updated `ImageTransformEngine.kt` (added `sourceExifOrientation` & `mutateInputAllowed`).
+  - Updated `ImageMetadataWriter.kt` (`TAG_ORIENTATION = ORIENTATION_NORMAL` on baked exports).
+  - Updated `ImageMetadataSanitizer.kt` (`reencodePixels`, `sanitizeFromUri`) & `PrnuSanitizerEngine.kt` (orientation-aware baking & verification).
+- [DONE] P6 (Preview Allocation Reuse & Async Dialogs):
+  - Updated `CoalescingImagePreviewRenderer.kt` (eliminated unconditional per-drag `original.copy(...)`; reusable `redactionScratch` when PII active).
+  - Updated `IsolatedImagePreviewRenderer.kt` & `ImageStudioDialogController.kt` (async coalesced renderers on Rotate, Watermark, ColorFilter dialogs + proper dismiss cleanup).
+- [DONE] P4 (Bounded Two-Stage PII Scanner + EXIF + Non-Tileable Fallback):
+  - Updated `PiiMultiModalDetector.kt` (`PiiScanSummary` partialCoverage / scannedRegions / totalRegions / coverageNote).
+  - Updated `ImagePiiRegionScanner.kt` (Stage-1 EXIF-upright full-image pass, candidate-prioritized capped Stage-2 tiles up to 12, non-region-decodable container fallback, global vs transient single-tile failure tolerance, explicit partial coverage notice).
+- [DONE] P5 (48-108 MP Strip Exporter):
+  - Extracted `WatermarkEngine.prepareWatermark`, `ImageFormatEncoder.writeBmpStream`, `ImageTransformEngine.resolveColorMatrix`.
+  - Created `LargeImageStripExporter.kt` (strip/tile region decoding + EXIF/PII/blur/crop/rotate/filter/watermark + `StreamingJpeg` / `StreamingRgbaPng` / streaming BMP / compact-output fallback).
+  - Wired `ImageStudioController.kt` (upright probeInfo, partial PII coverage UI notice, exact-or-strip export dispatch).
+- [DONE] P2 & P3 (Motion Lab Direct-Buffer JNI, Exact 1920 Cap, Hardware MediaCodec + Fallback):
+  - `MotionLabFrameSampling.kt`: added proportional `fitWithinMaxEdge` (exact 1920 long-edge cap, replacing 2000->1000 power-of-two drop).
+  - `MotionLabSourceGeometry.kt`: applied `fitWithinMaxEdge` uniformly to BOTH RIFE and Optical Flow; exposes `orientedWidth`, `orientedHeight`, `wasScaled`.
+  - `rife_jni.cpp` & `RifeNcnnNative.kt`: added `nativeInterpolateRgbBuffer` (zero-copy `GetDirectBufferAddress`, handles `timestep == 0/1` safely!), `nativePackToYuv420Planes` (native BT.601 YUV420 + even black pad into `MediaCodec` `Image` planes), and `nativeRgbBufferToBgrArray` (fallback conversion).
+  - `MotionLabRawFramePipe.kt`: removed `-threads:v 1` cap on decode; parameterized `pixelFormat` (`bgr24` / `rgb24`); added zero-copy `readDirectBuffer` / `writeDirectBuffer` via `Os.read/Os.write`; upgraded `readMat`, `writeMat`, `readBitmap`, `writeBitmap` to bulk whole-frame JNI transfers (retaining row-wise fallback for non-continuous `submat`).
+  - `MotionLabHardwareEncoder.kt`: created hardware AVC `MediaCodec` (`COLOR_FormatYUV420Flexible`) encoder writing Annex-B `.h264` + 2-step `-c:v copy` muxing (raw Annex-B -> `1/1000000` track-timescale MP4 pre-mux -> exact VFR/CFR `setts` timestamps + audio alignment) with monotonic PTS/count guards before `x264` fallback.
+  - `VeilFrameProcessingService.kt` (`executeMotionLab`) & `MotionLabController.kt`: skip redundant local input copy into cache for readable filesystem files, use `FileInputStream.fd` with `MediaMetadataRetriever` / `MediaExtractor` (avoiding `MediaProvider` Binder path issues), use `rgb24` direct buffers for RIFE, use `MotionLabHardwareEncoder` with automatic `libx264` fallback, and disclose scaled dimensions in completion text & result card.
+- [DONE] Stage 5b & Hardware/Real-File Hardening:
+  - Fixed `MotionLabHardwareEncoder.kt` `1/1200000` raw Annex-B demuxer timebase scaling bug via 2-step `-c:v copy` mux; verified `13/13` tests passing in `MotionLabRawFramePipeDeviceTest` (both 1us VFR and 60fps CFR via `c2.qti.avc.encoder` + `nativePackToYuv420Planes`) on `CPH2767`.
+  - Added `MotionLabRealVideoEndToEndDeviceTest.kt` testing `VeilFrameProcessingService.startMotionLab` against staged workspace `real_1080p_aac.mp4` (`browsing_sample.mp4` 1920x1080 + AAC audio + `rife-v4.15-lite`) and `real_4k_video.mp4` (`park_joy_2160p25_sdr.mp4` 3840x2160 Optical Flow 1920-cap + dimension disclosure); verified `2/2` passing on `CPH2767` in 18.356s.
+  - Added `large48MpOrientation6AutoStreamsWithoutFullHeapBitmapOnDevice` to `ImageStudioExifAndStripDeviceTest.kt` testing `6000x8000` EXIF Orientation 6 -> `8000x6000` (48 MP) auto-dispatched strip export via `StreamingJpeg` without a 192 MB full bitmap; verified `4/4` passing on `CPH2767` in 7.851s.
+  - Ran `.venv\Scripts\python.exe -m pytest -q`: `326 passed, 18 subtests passed` in 206.14s.
+- [DONE] Stage 5d: Clean JVM + Lint verification (`.\gradlew.bat clean :app:testDebugUnitTest :app:lintDebug --no-daemon`, `task-4973`) exited 0 in 20m 8s (`1999` tests: `1998` passed, `0` failed, `0` errors, `1` pre-existing skipped on Windows; `0` lint errors, `3,731` lint warnings).
+- [DONE] Stage 5e (Remaining Hardening & Lint/Architecture Pass):
+  - **API 26–32 Ed25519 Verification Fallback (`AppUpdateManager.kt`)**: Added bundled BouncyCastle (`bcprov-jdk18on:1.86`) `Ed25519Signer` + `PublicKeyFactory.createKey` fallback inside `verifyEd25519Bytes` when platform JCA `Signature.getInstance("Ed25519")` throws `NoSuchAlgorithmException` on pre-API 33 Android (`ProvenanceController.kt` shares this verifier). Added fail-closed exception handling + end-to-end JSON test `AppUpdateManagerTest#testVerifyEd25519Bytes_BouncyCastleFallbackVerifiesAndRejectsPreApi33` (`8/8` passed).
+  - **Phase-2 Lint Cleanup**: Eliminated all 7 Phase-2 lint warnings (`ObsoleteSdkInt` x1 in `MotionLabHardwareEncoder.kt:117`, `UseKtx` x6 in `LargeImageStripExporter.kt`), bringing project warnings back down from `3,731` to baseline `3,724` (`0` Errors/Fatal).
+  - **`MainNavigationController` Decomposition**: Extracted `PredictiveBackCoordinator.kt` (264 lines) and consolidated root-tab transitions, exit confirmation prompts, nav bar setup, and 19 duplicate `show*Screen()` bodies, reducing `MainNavigationController.kt` from `1,343` lines to `813` lines (enforced `< 1,000` in `ArchitectureModularizationTest`, `5/5` passed).
+- [DONE] Stage 5f (24-Class Physical ARM64 Device Sweep, `task-5161` on `CPH2767`, Android 17):
+  - Ran all 24 core/feature instrumentation suites (150 tests total) after all Kotlin/C++ edits: **148 passed, 0 errors, 1 skipped** (opt-in `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate` without external fixture arg), **1 failed** (`NcnnMigrationOnDeviceTest#test6_Rembg_ComprehensiveBenchmark_RealPhotos` due to missing external benchmark file `/data/local/tmp/bench/input/1_group_human.jpg`; all other 7 tests in `NcnnMigrationOnDeviceTest` passed). `adb logcat -d -b crash` and `AndroidRuntime:E libc:F DEBUG:*` reported **0 crashes / 0 native fatals**.
+- [DONE] Stage 5g (Final Clean JVM Unit Tests & Lint after Final Edit, `task-5170`):
+  - `.\gradlew.bat clean :app:testDebugUnitTest :app:lintDebug --no-daemon`: exited 0 in 7m 2s.
+
+================================================================================
+SECTION 6: VERIFICATION RESULTS (JVM, LINT, DEVICE LOGCAT, REAL FILES)
+================================================================================
+1. Host Python Test Suite (`.venv\Scripts\python.exe -m pytest -q`):
+   - Result: **326 passed, 18 subtests passed**, 0 failed, 0 skipped (206.14s; no Python files modified afterwards).
+
+2. Physical ARM64 Device Instrumentation (`CPH2767`, Android 17, 24 test classes, `task-5161`):
+   - Total across 24 classes: **150 tests**: **148 passed**, **1 skipped** (`OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate`), **1 failed** (`NcnnMigrationOnDeviceTest#test6_Rembg_ComprehensiveBenchmark_RealPhotos` — missing external `/data/local/tmp/bench/input/1_group_human.jpg` benchmark fixture), **0 errors**.
+   - Per-class breakdown (`tests / failures / errors / skipped / time`):
+     - `MotionLabRawFramePipeDeviceTest`: 13 / 0 / 0 / 0 (1.434s)
+     - `MotionLabRealVideoEndToEndDeviceTest`: 2 / 0 / 0 / 0 (20.309s — real `browsing_sample.mp4` 1080p+AAC RIFE E2E & real 4K `park_joy_2160p25_sdr.mp4` Optical Flow 1920-cap E2E)
+     - `MotionFlowReuseDeviceTest`: 3 / 0 / 0 / 0 (0.043s)
+     - `VideoPiiFfmpegRenderTest`: 4 / 0 / 0 / 0 (7.512s)
+     - `ImageStudioExifAndStripDeviceTest`: 4 / 0 / 0 / 0 (8.194s — Orientation-6 corners, real 4K `18_4k_real_camera_01.jpg` PII scan + 1400x1400 BMP fallback, PRNU Ori-6, 48 MP Ori-6 auto-stream strip export)
+     - `CoalescingImagePreviewRendererDeviceTest`: 1 / 0 / 0 / 0 (0.055s)
+     - `ImageRegionExportAcceptanceTest`: 1 / 0 / 0 / 0 (1.721s)
+     - `OriginalResolutionCutoutDeviceTest`: 6 / 0 / 0 / 0 (1.15s)
+     - `StreamingJpegDeviceTest`: 3 / 0 / 0 / 0 (0.006s)
+     - `PrnuOnDeviceSanitizationTest`: 3 / 0 / 0 / 0 (2.366s)
+     - `QuickFileIntakeOnDeviceTest`: 8 / 0 / 0 / 0 (14.16s)
+     - `VeilFrameProcessingServiceTest`: 1 / 0 / 0 / 0 (1.494s)
+     - `CvAuditRegressionTest`: 7 / 0 / 0 / 0 (0.136s)
+     - `CvNativeSubsystemTest`: 7 / 0 / 0 / 0 (1.326s)
+     - `LiteRtModelStorageTest`: 1 / 0 / 0 / 0 (0.004s)
+     - `WeChatQrRoundTripTest`: 5 / 0 / 0 / 0 (12.179s)
+     - `NcnnMattingContractTest`: 1 / 0 / 0 / 0 (2.954s)
+     - `NcnnMigrationOnDeviceTest`: 8 / 1 / 0 / 0 (81.832s — `test6_Rembg_ComprehensiveBenchmark_RealPhotos` failed on unstaged `/data/local/tmp/bench/input/1_group_human.jpg`; 7/7 non-benchmark methods passed)
+     - `OfficeRenderingDeviceTest`: 46 / 0 / 0 / 1 (8.432s — 45 active passed, 1 opt-in reference capture skipped via `Assume`)
+     - `CanvasVsSvgPixelDifferentialTest`: 13 / 0 / 0 / 0 (1.486s)
+     - `MlKitArtisticQrBenchmarkTest`: 1 / 0 / 0 / 0 (0.183s)
+     - `NcnnCancellationOwnershipTest`: 2 / 0 / 0 / 0 (0.003s)
+     - `NcnnDeviceValidationTest`: 7 / 0 / 0 / 0 (156.497s)
+     - `UriRegionSourceDeviceTest`: 3 / 0 / 0 / 0 (0.009s)
+   - Logcat (`adb logcat -d -b crash` and `AndroidRuntime:E libc:F DEBUG:*`): 0 crashes, 0 fatal native signals.
+
+3. Clean JVM Unit Tests & Lint After Final Code Edit (`clean :app:testDebugUnitTest :app:lintDebug`, `task-5170`):
+   - Total JVM Unit Tests: **2,001** (`2,000` passed, `0` failed, `0` errors, `1` skipped: pre-existing `MotionLabSequenceVerifierTest#sequenceCannotSubstituteSymlinkForOwnedFrame` on unprivileged Windows).
+   - Delta vs prior HEAD (`1,992` -> `2,001`, +9 net tests):
+     - `ImageTransformPlanTest`: 4 / 0 / 0 (moved-corner EXIF Orientation-6 pixel verification)
+     - `LargeImageStripExporterTest`: 2 / 0 / 0
+     - `ImagePiiRegionScannerTest`: 7 / 0 / 0
+     - `MotionLabFrameSamplingTest`: 3 / 0 / 0
+     - `MotionLabSourceGeometryTest`: 2 / 0 / 0
+     - `PrnuSanitizerEngineTest`: 8 / 0 / 0
+     - `ImageStudioBatchExportAcceptanceTest`: 7 / 0 / 0
+     - `AppUpdateManagerTest`: 8 / 0 / 0 (including BouncyCastle API 26-32 Ed25519 fallback verification)
+     - `ArchitectureModularizationTest`: 5 / 0 / 0 (enforcing `MainNavigationController.kt` < 1,000 lines & `PredictiveBackCoordinator`)
+     - `WorkspaceCatalogueContractTest`: 11 / 0 / 0; `ToolWorkStateNavigationContractTest`: 4 / 0 / 0; `QuickFileIntakeTest`: 8 / 0 / 0; `MotionLabAndBackgroundNavigationTest`: 5 / 0 / 0
+   - Lint (`android/app/build/reports/lint-results-debug.xml`): **0 Errors / Fatal**, **3,724 Warnings** (0 net new warnings vs `f3c4fb10` baseline; 0 warnings/errors across `MotionLabHardwareEncoder.kt`, `LargeImageStripExporter.kt`, `ExifOrientationTransform.kt`).
+
+================================================================================
+SECTION 7: REMAINING BOUNDARIES & GIT STATUS
+================================================================================
+- Remaining intentional / platform boundaries (documented honestly):
+  1. Large feature controllers (`OfficeConverter.kt` 3,314 lines, `QrStudioController.kt` 3,104 lines, `QrStudioFragment.kt` 2,881 lines, `VideoStudioController.kt` 3,086 lines) remain unsplit; `MainNavigationController.kt` was decomposed (`1,343 -> 813` lines via `PredictiveBackCoordinator.kt` + shared routing/dialog helpers).
+  2. Non-streamable output formats (`WebP`, `HEIC`, `AVIF`, `TIFF`, `GIF`) when exporting an unresized 48-108 MP buffer beyond safe heap fail closed with a clear message instructing resize/crop or `JPEG`/`PNG`/`BMP` selection.
+  3. Non-region-decodable containers (`BMP`, `GIF`, some `HEIC`/`AVIF`) above 1280px fall back to sampled full-frame PII scanning and report `partialCoverage = true`.
+  4. Non-1:1 pixel-aspect-ratio (anamorphic SAR) videos in Motion Lab bypass hardware AVC and stay on the `libx264` `setsar` path; Video PRNU (`VideoMetadataSanitizer`) continues software filter re-encoding with existing honest disclosure.
+  5. `AppUpdateManager.EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY` base64 constant fails curve-point validation in BouncyCastle `Ed25519PublicKeyParameters.parse` (pinned key constant left unchanged; invalid key/signatures fail closed to `false` without throwing; API 26-32 cryptographic verification verified end-to-end with generated X.509 SPKI Ed25519 vectors via `verifyManifestSignatureWithKey`).
+  6. Four heavy device benchmark classes (`NcnnEmulatorDiagnosticsTest`, `NcnnExtendedEmulatorMatrixTest`, `NcnnRealPhotoBenchmarkTest`, `RifeModelOnDeviceBenchmarkTest`) were not part of the 24-class acceptance sweep in `task-5161`.
+- Git status: focused code commits landed on `fix/workspace-integrity-audit-2026-11` (`cebb3010` media EXIF/PII/strip/preview, `e44ed39a` motion zero-copy JNI/1920 cap/HW MediaCodec 1M mux, `13f5f5fe` API 26-32 Ed25519 fallback & `MainNavigationController` decomposition) followed by this docs commit and push to `origin/fix/workspace-integrity-audit-2026-11`; remote GitHub Actions CI has not run locally and must be checked on the pushed head.

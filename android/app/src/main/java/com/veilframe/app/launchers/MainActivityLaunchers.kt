@@ -9,11 +9,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.MainActivity
 import com.veilframe.app.storage.CreateDocumentWithMime
 import com.veilframe.app.tools.ToolMode
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -26,21 +28,41 @@ import java.util.Locale
 class MainActivityLaunchers(private val activity: MainActivity) {
 
     // Pending export buffers and files for SAF CreateDocument callbacks
-    private var pendingMarkdownSaveContent: String? = null
-    private var pendingImgStudioExportFile: File? = null
-    private var pendingVidStudioExportFile: File? = null
-    private var pendingDocScannerExportFile: File? = null
-    private var pendingBgRemoverExportFile: File? = null
-    private var pendingPdfSignatureSaveBytes: ByteArray? = null
-    private var pendingPdfUnlockSaveBytes: ByteArray? = null
-    private var pendingPdfUnlockSaveFile: File? = null
+    private data class PendingMarkdown(val content: String,val generation: Long)
+    private var pendingMarkdownSaveContent: PendingMarkdown? = null
+    private var markdownTransferActive=false
+    private val artifactExport=FileExportPicker(activity,"Artifact") { success ->
+        activity.consoleLogController.log(if(success) "[EXPORT] Artifact written and verified" else "[ERR] Artifact export failed")
+    }
+    private val imageExport=FileExportPicker(activity,"Image")
+    private val videoExport=FileExportPicker(activity,"Video")
+    private val scannerExport=FileExportPicker(activity,"Document")
+    private val cutoutExport=FileExportPicker(activity,"Cutout")
+    private val signatureExport=FileExportPicker(activity,"Validated PDF",reportCancellation=true) { success ->
+        if(activity.isPdfSignatureControllerInitialized) activity.pdfSignatureController.onSaveResult(success)
+    }
+    private val unlockExport=FileExportPicker(activity,"Unlocked PDF",reportCancellation=true) { success ->
+        if(activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(success)
+    }
+
+    /** A recreated activity cannot use an old pending payload. */
+    fun releasePendingExports() {
+        pendingMarkdownSaveContent=null
+        artifactExport.dispose()
+        imageExport.dispose()
+        videoExport.dispose()
+        scannerExport.dispose()
+        cutoutExport.dispose()
+        signatureExport.dispose()
+        unlockExport.dispose()
+    }
 
     // Markdown file picker & Save As
     private val markdownPickerLauncher = activity.registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val name = activity.safStorageManager.getDisplayName(uri)?.lowercase(Locale.ROOT) ?: ""
+            val name = activity.safStorageManager.getDisplayName(uri).lowercase(Locale.ROOT)
             if (name.isNotEmpty() && !name.endsWith(".md") && !name.endsWith(".markdown")) {
                 Toast.makeText(activity, "Please select a valid Markdown (.md) file", Toast.LENGTH_SHORT).show()
             } else {
@@ -53,92 +75,45 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private val markdownSaveAsLauncher = activity.registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { destUri ->
-        val content = pendingMarkdownSaveContent
-        pendingMarkdownSaveContent = null
-        if (destUri != null && content != null) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val success = try {
-                    val stream = activity.contentResolver.openOutputStream(destUri, "wt")
-                    if (stream != null) {
-                        stream.use { out ->
-                            out.write(content.toByteArray(Charsets.UTF_8))
-                            out.flush()
-                        }
-                        true
-                    } else {
-                        false
+        val pending=pendingMarkdownSaveContent
+        pendingMarkdownSaveContent=null
+        if(destUri!=null && pending!=null) {
+            markdownTransferActive=true
+            activity.lifecycleScope.launch {
+                try {
+                    val name=withContext(Dispatchers.IO) {
+                        if(activity.safStorageManager.copyBytesToUriVerified(
+                            pending.content.toByteArray(Charsets.UTF_8),destUri,allowEmpty=true)) {
+                            activity.safStorageManager.persistReadWritePermission(destUri)
+                            activity.safStorageManager.getDisplayName(destUri)
+                        } else null
                     }
-                } catch (e: Exception) {
-                    Log.e("VeilFrame", "Save As write failed: ${e.message}", e)
-                    false
-                }
-                withContext(Dispatchers.Main) {
-                    if (success) {
-                        val name = DocumentFile.fromSingleUri(activity, destUri)?.name ?: "Document.md"
-                        activity.markdownViewerController.onDocumentSavedAs(destUri, name)
-                    } else {
-                        Toast.makeText(activity, "Save As write failed", Toast.LENGTH_SHORT).show()
-                    }
+                    if(name!=null) {
+                        activity.markdownViewerController.onDocumentSavedAs(destUri,name,pending.generation,pending.content)
+                    } else Toast.makeText(activity,"Save As could not be verified",Toast.LENGTH_LONG).show()
+                } finally {
+                    markdownTransferActive=false
+                    activity.markdownViewerController.finishSaveAs(pending.generation)
                 }
             }
+        } else {
+            if(pending!=null) activity.markdownViewerController.finishSaveAs(pending.generation)
+            if(destUri!=null) Toast.makeText(activity,"Original document unavailable; save again",Toast.LENGTH_LONG).show()
         }
     }
 
-    // Generic Artifact Export launcher
+    // Each registered picker owns a verified private snapshot.
     private val exportDocumentLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destinationUri ->
-        if (destinationUri != null) {
-            val sourceFile = activity.toolSessionManager.currentState.lastGeneratedFile
-            if (sourceFile != null && sourceFile.exists()) {
-                activity.lifecycleScope.launch(Dispatchers.IO) {
-                    val success = activity.safStorageManager.copyFileToUri(sourceFile, destinationUri)
-                    withContext(Dispatchers.Main) {
-                        if (success) {
-                            activity.consoleLogController.log("[EXPORT] Artifact written to storage: ${destinationUri.lastPathSegment ?: destinationUri.path}")
-                            Toast.makeText(activity, "Saved to device storage", Toast.LENGTH_LONG).show()
-                        } else {
-                            activity.consoleLogController.log("[ERR] Failed to write exported file to destination.")
-                            Toast.makeText(activity, "Export write failed", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-        }
-    }
+    ) { uri -> artifactExport.result(uri) }
 
-    // Media Studio SAF Export Launchers
     private val imgStudioExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingImgStudioExportFile
-        pendingImgStudioExportFile = null
-        if (destUri != null && file != null && file.exists()) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) Toast.makeText(activity, "Image saved to device storage", Toast.LENGTH_LONG).show()
-                    else Toast.makeText(activity, "Export failed", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    ) { uri -> imageExport.result(uri) }
 
     private val vidStudioExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingVidStudioExportFile
-        pendingVidStudioExportFile = null
-        if (destUri != null && file != null && file.exists()) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) Toast.makeText(activity, "Video saved to device storage", Toast.LENGTH_LONG).show()
-                    else Toast.makeText(activity, "Export failed", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    ) { uri -> videoExport.result(uri) }
 
     // Studio SAF Pickers
     private val imgStudioPickerLauncher = activity.registerForActivityResult(
@@ -237,7 +212,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.PHOTO)
         }
     }
 
@@ -245,7 +220,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.VIDEO)
         }
     }
 
@@ -254,7 +229,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     ) { uri ->
         if (uri != null) {
             activity.safStorageManager.persistReadPermission(uri)
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.DOC)
         }
     }
 
@@ -263,7 +238,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     ) { uri ->
         if (uri != null) {
             activity.safStorageManager.persistReadPermission(uri)
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.ANY)
         }
     }
 
@@ -335,22 +310,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     private val docScannerExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingDocScannerExportFile
-        pendingDocScannerExportFile = null
-        if (destUri != null && file != null) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) {
-                        Toast.makeText(activity, "PDF saved to storage", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(activity, "Failed to save PDF to storage", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-    }
+    ) { uri -> scannerExport.result(uri) }
 
     // Background Remover Launchers
     private val bgRemoverPickerLauncher = activity.registerForActivityResult(
@@ -364,22 +324,29 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     private val bgRemoverExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingBgRemoverExportFile
-        pendingBgRemoverExportFile = null
-        if (destUri != null && file != null) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) {
-                        Toast.makeText(activity, "PNG cutout saved to storage", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(activity, "Failed to save PNG cutout to storage", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+    ) { uri -> cutoutExport.result(uri) }
+
+    private val redactPickerLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) activity.imageStudioController.openForRedaction(uri)
+    }
+
+    fun launchRedactionPicker() {
+        redactPickerLauncher.launch(PickVisualMediaRequest.Builder()
+            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
+    }
+
+    private val qualityFileLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            activity.safStorageManager.persistReadPermission(uri)
+            activity.imageQualityController.handleImageSelected(uri)
         }
     }
+
+    fun launchQualityFilePicker() = qualityFileLauncher.launch(arrayOf("image/*"))
 
     // Image Quality Launcher
     private val qualityPickerLauncher = activity.registerForActivityResult(
@@ -414,24 +381,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     private val pdfSignatureSaveLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val bytes = pendingPdfSignatureSaveBytes
-        pendingPdfSignatureSaveBytes = null
-        if (destUri != null && bytes != null) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(activity, "Validated PDF saved to storage", Toast.LENGTH_LONG).show()
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(activity, "Failed to save PDF: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        }
-    }
+    ) { destUri -> signatureExport.result(destUri) }
 
     private val pdfCaCertPickerLauncher = activity.registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -457,46 +407,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     private val pdfUnlockSaveLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val bytes = pendingPdfUnlockSaveBytes
-        val sourceFile = pendingPdfUnlockSaveFile
-        pendingPdfUnlockSaveBytes = null
-        pendingPdfUnlockSaveFile = null
-        if (destUri != null && (bytes != null || sourceFile != null)) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    if (sourceFile != null) {
-                        if (!sourceFile.isFile || sourceFile.length() <= 0L ||
-                            !activity.safStorageManager.copyFileToUri(sourceFile, destUri)
-                        ) {
-                            throw java.io.IOException("Failed to copy the unlocked PDF to storage")
-                        }
-                    } else {
-                        activity.contentResolver.openOutputStream(destUri)?.use { out ->
-                            out.write(requireNotNull(bytes))
-                        } ?: throw java.io.IOException("Unable to open selected destination")
-                    }
-                    withContext(Dispatchers.Main) {
-                        if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(true)
-                        Toast.makeText(activity, "Unlocked PDF saved to storage", Toast.LENGTH_LONG).show()
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
-                        Toast.makeText(activity, "Failed to save PDF: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
-                } finally {
-                    // The picker owns only this hardlink/staged file, not the
-                    // unlocked source retained by the workspace for printing.
-                    sourceFile?.delete()
-                }
-            }
-        } else {
-            // User dismissed the system picker without selecting a destination.
-            sourceFile?.delete()
-            if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
-        }
-    }
+    ) { destUri -> unlockExport.result(destUri) }
 
     // Notification Permission Launcher
     private val notificationPermissionLauncher = activity.registerForActivityResult(
@@ -519,10 +430,9 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private val qrGalleryDecodeLauncher = activity.registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            if (activity.isQrStudioControllerInitialized) {
-                activity.qrStudioController.handleGalleryDecode(it)
-            }
+        if (activity.isQrStudioControllerInitialized) {
+            // A cancelled picker must release the live scanner too.
+            activity.qrStudioController.handleGalleryDecode(uri)
         }
     }
 
@@ -588,22 +498,39 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchMarkdownSaveAs(suggestedName: String, content: String) {
-        pendingMarkdownSaveContent = content
-        markdownSaveAsLauncher.launch(suggestedName)
+        if(pendingMarkdownSaveContent!=null || markdownTransferActive) {
+            Toast.makeText(activity,"Another Markdown save is pending",Toast.LENGTH_SHORT).show()
+            return
+        }
+        val generation=activity.markdownViewerController.saveGeneration
+        if(!activity.markdownViewerController.beginSaveAs(generation,content)) {
+            Toast.makeText(activity,"Document changed or a save is already active",Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingMarkdownSaveContent=PendingMarkdown(content,generation)
+        try { markdownSaveAsLauncher.launch(suggestedName) }
+        catch (_: Exception) {
+            pendingMarkdownSaveContent=null
+            activity.markdownViewerController.finishSaveAs(generation)
+            Toast.makeText(activity,"Cannot open Markdown save picker",Toast.LENGTH_LONG).show()
+        }
     }
 
-    fun launchExportDocument(fileName: String, mimeType: String) {
-        exportDocumentLauncher.launch(fileName to mimeType)
+    fun launchExportDocument(
+        fileName: String, mimeType: String,
+        sourceFile: File? = activity.toolSessionManager.currentState.lastGeneratedFile,
+        ownedReview: Boolean = false
+    ): Boolean = artifactExport.request(sourceFile,fileName,mimeType,
+        releaseSource={ if(ownedReview) sourceFile?.parentFile?.deleteRecursively() }) {
+        exportDocumentLauncher.launch(it)
     }
 
     fun launchImgStudioExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
-        pendingImgStudioExportFile = file
-        imgStudioExportLauncher.launch(file.name to mime)
+        imageExport.request(file,file.name,mime) { imgStudioExportLauncher.launch(it) }
     }
 
     fun launchVidStudioExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
-        pendingVidStudioExportFile = file
-        vidStudioExportLauncher.launch(file.name to mime)
+        videoExport.request(file,file.name,mime) { vidStudioExportLauncher.launch(it) }
     }
 
     fun launchImgStudioPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
@@ -636,25 +563,31 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     fun openImageUpscalerPicker() {
         if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(activity)) {
-            val options = arrayOf("Photo Gallery", "Browse Files & Storage (SAF)")
-            MaterialAlertDialogBuilder(activity)
-                .setTitle("Select Image Source")
-                .setItems(options) { _, which ->
-                    if (which == 0) {
-                        try {
-                            imgUpscalerVisualMediaLauncher.launch(
-                                PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()
-                            )
-                        } catch (e: Exception) {
-                            activity.consoleLogController.log("[UPSCALER] PhotoPicker launch failed: ${e.message}")
-                            imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
-                        }
-                    } else {
-                        imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
-                    }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            showVfChoiceDialog(
+                activity = activity,
+                title = "Select Image Source",
+                options = listOf(
+                    VfDialogOption(
+                        title = "Photo Gallery",
+                        subtitle = "Pick from recent photos",
+                        onClick = {
+                            try {
+                                imgUpscalerVisualMediaLauncher.launch(
+                                    PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()
+                                )
+                            } catch (e: Exception) {
+                                activity.consoleLogController.log("[UPSCALER] PhotoPicker launch failed: ${e.message}")
+                                imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
+                            }
+                        },
+                    ),
+                    VfDialogOption(
+                        title = "Browse Files & Storage (SAF)",
+                        subtitle = "Preserve original file format and metadata",
+                        onClick = { imgUpscalerDocumentLauncher.launch(arrayOf("image/*")) },
+                    ),
+                ),
+            )
         } else {
             imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
         }
@@ -726,18 +659,19 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         docScannerFilesLauncher.launch(mimes)
     }
 
-    fun launchDocScannerExport(file: File, mime: String) {
-        pendingDocScannerExportFile = file
-        docScannerExportLauncher.launch(file.name to mime)
-    }
+    fun launchDocScannerExport(file: File, mime: String): Boolean =
+        scannerExport.request(file,file.name,mime,releaseSource={ file.delete() }) {
+            docScannerExportLauncher.launch(it)
+        }
 
     fun launchBgRemoverPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
         bgRemoverPickerLauncher.launch(request)
     }
 
-    fun launchBgRemoverExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
-        pendingBgRemoverExportFile = file
-        bgRemoverExportLauncher.launch(file.name to mime)
+    fun launchBgRemoverExport(
+        file: File, mime: String = activity.safStorageManager.getExportMimeType(file), owned: Boolean = false
+    ): Boolean = cutoutExport.request(file,file.name,mime,releaseSource={ if(owned) file.delete() }) {
+        bgRemoverExportLauncher.launch(it)
     }
 
     fun launchQualityPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
@@ -753,8 +687,9 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchPdfSignatureSave(fileName: String, bytes: ByteArray) {
-        pendingPdfSignatureSaveBytes = bytes
-        pdfSignatureSaveLauncher.launch(fileName to "application/pdf")
+        if(!signatureExport.requestBytes(bytes,fileName,"application/pdf") { pdfSignatureSaveLauncher.launch(it) }) {
+            if(activity.isPdfSignatureControllerInitialized) activity.pdfSignatureController.onSaveResult(false)
+        }
     }
 
     fun launchPdfCaCertPicker(mimes: Array<String> = arrayOf("application/x-x509-ca-cert", "application/pkix-cert", "*/*")) {
@@ -766,57 +701,19 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchPdfUnlockSave(fileName: String, bytes: ByteArray) {
-        pendingPdfUnlockSaveFile = null
-        pendingPdfUnlockSaveBytes = bytes
-        pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
+        if(!unlockExport.requestBytes(bytes,fileName,"application/pdf") { pdfUnlockSaveLauncher.launch(it) }) {
+            if(activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
+        }
     }
 
     fun launchPdfUnlockSave(fileName: String, sourceFile: File) {
-        require(sourceFile.isFile && sourceFile.length() > 0L) { "Missing decrypted PDF" }
-        val staged = File(
-            activity.cacheDir, "veilframe_unlock_save_${java.util.UUID.randomUUID()}.pdf"
-        )
-        // Internal cache is on one filesystem; hardlinking is normally O(1)
-        // and keeps the SAF handoff valid even if the workspace is discarded.
-        val linked = try {
-            java.nio.file.Files.createLink(staged.toPath(), sourceFile.toPath())
-            true
-        } catch (_: Exception) {
-            false
-        }
-        if (linked) {
-            pendingPdfUnlockSaveBytes = null
-            pendingPdfUnlockSaveFile = staged
-            pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
-        } else {
-            // FAT/emulated providers can reject hardlinks. Copy on IO, never Main.
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    sourceFile.inputStream().buffered().use { input ->
-                        staged.outputStream().buffered().use { output ->
-                            input.copyTo(output, 64 * 1024)
-                        }
-                    }
-                    withContext(Dispatchers.Main) {
-                        pendingPdfUnlockSaveBytes = null
-                        pendingPdfUnlockSaveFile = staged
-                        pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
-                    }
-                } catch (e: Exception) {
-                    staged.delete()
-                    withContext(Dispatchers.Main) {
-                        if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
-                        Toast.makeText(activity, "Could not prepare unlocked PDF: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+        if(!unlockExport.request(sourceFile,fileName,"application/pdf") { pdfUnlockSaveLauncher.launch(it) }) {
+            if(activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
         }
     }
 
     fun launchNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
+        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     fun launchQrCameraPermission() {

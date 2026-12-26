@@ -424,4 +424,214 @@ class WhatsappStatusPipelineTest {
         assertTrue(ceiling14_5 > 8000)
         assertTrue(ceiling30_0 in 4000..4500)
     }
+
+    @Test
+    fun testStrictPassthroughRateControlAndDecimalCeiling() {
+        assertEquals(15_500_000L, WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough = true))
+        assertTrue(WhatsappStatusRateControl.sizeCeilingBytes(true) < WhatsappStatusConstants.DECIMAL_MB_16_LIMIT_BYTES)
+        assertEquals(1650, WhatsappStatusRateControl.baseMaxRate(WhatsappStatusResolution.HD_720P, strictPassthrough = true))
+        assertEquals(2400, WhatsappStatusRateControl.baseMaxRate(WhatsappStatusResolution.FHD_1080P, strictPassthrough = true))
+
+        // Pass-Through mode uses 1.5x bufsize to feed MB-tree + B-frames without short-clip VBV cliff overshoot
+        assertEquals(3600, WhatsappStatusRateControl.calculateBufSize(2400, 20.0, strictPassthrough = true))
+        assertEquals(2475, WhatsappStatusRateControl.calculateBufSize(1650, 5.0, strictPassthrough = true))
+
+        // 15.6 MB exceeds decimal 15.5 MB Pass-Through ceiling, even though it fits inside 16 MiB Classic
+        assertTrue(WhatsappStatusRateControl.exceedsSizeCeiling(15_600_000L, strictPassthrough = true))
+        assertFalse(WhatsappStatusRateControl.exceedsSizeCeiling(15_600_000L, strictPassthrough = false))
+        assertFalse(WhatsappStatusRateControl.exceedsSizeCeiling(15_400_000L, strictPassthrough = true))
+
+        // 60s FHD Pass-Through must clamp well under 2400k to stay within 15.5 MB decimal
+        val eff60s = WhatsappStatusRateControl.effectiveMaxRate(
+            WhatsappStatusResolution.FHD_1080P,
+            durationSec = 60.0,
+            audioKbps = 128,
+            strictPassthrough = true,
+        )
+        assertTrue("Expected clamped 60s rate < 2000k, got $eff60s", eff60s in 1700..1950)
+
+        val retried = WhatsappStatusRateControl.retryRate(2400, 16_500_000L, safetyFactor = 0.92, strictPassthrough = true)
+        assertTrue("Expected retry rate < 2100k, got $retried", retried in 1700..2100)
+    }
+
+    @Test
+    fun testAutoRotatedDisplayGeometryPreventsPortraitSquish() {
+        val rot270 = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1920, 1080, 270, 1.0)
+        assertEquals(Triple(1080, 1920, 1.0), rot270)
+        val rot90 = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1920, 1080, -90, 1.0)
+        assertEquals(Triple(1080, 1920, 1.0), rot90)
+        val rotAnamorphic = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1440, 1080, 90, 4.0 / 3.0)
+        assertEquals(1080, rotAnamorphic.first)
+        assertEquals(1440, rotAnamorphic.second)
+        assertEquals(0.75, rotAnamorphic.third, 0.0001)
+        val rot0 = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1920, 1080, 0, 1.0)
+        assertEquals(Triple(1920, 1080, 1.0), rot0)
+        val portraitFilter = WhatsappStatusFilterGraphBuilder.buildVideoFilterGraph(
+            resolution = WhatsappStatusResolution.FHD_1080P,
+            srcWidth = rot270.first,
+            srcHeight = rot270.second,
+            aspect = "Original",
+        )
+        assertTrue("Expected upright scale=1080:1920, got $portraitFilter", portraitFilter.contains("scale=1080:1920"))
+    }
+
+    @Test
+    fun testStrictPassthroughStage2AndPhotoArguments() {
+        val temp = File("temp_inter.mp4")
+        val out = File("final_passthrough.mp4")
+        val filterGraph = "[0:v]format=yuv420p[vout]"
+
+        val stage2Args = WhatsappStatusCommandBuilder.buildStage2Arguments(
+            tempIntermediateFile = temp,
+            outFile = out,
+            filterGraph = filterGraph,
+            baseMaxRateKbps = 2400,
+            bufSizeKbps = 3600,
+            strictPassthrough = true,
+        ).joinToString(" ")
+
+        assertTrue(stage2Args.contains("-preset medium"))
+        assertTrue(stage2Args.contains("-crf 18"))
+        assertFalse("B-frames must stay enabled (no -bf 0)", stage2Args.contains("-bf 0"))
+        assertTrue(stage2Args.contains("-use_editlist 0"))
+        assertTrue(stage2Args.contains("-x264-params ${WhatsappStatusConstants.PASSTHROUGH_X264_PARAMS}"))
+        assertFalse("MB-tree must stay enabled (no no-mbtree=1)", stage2Args.contains("no-mbtree=1"))
+        assertTrue(stage2Args.contains("colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=2"))
+        assertTrue(stage2Args.contains("-maxrate 2400k"))
+        assertTrue(stage2Args.contains("-bufsize 3600k"))
+        assertTrue(stage2Args.contains("-movflags +faststart"))
+        assertTrue(stage2Args.contains("-pix_fmt yuv420p"))
+
+        val photoArgs = WhatsappStatusCommandBuilder.buildPhotoStatusArguments(
+            inputImageFile = File("photo.jpg"),
+            outFile = File("photo_passthrough.mp4"),
+            filterGraph = "scale=720:1280,format=yuv420p",
+            strictPassthrough = true,
+        ).joinToString(" ")
+
+        assertTrue(photoArgs.contains("-preset medium"))
+        assertTrue(photoArgs.contains("-crf 18"))
+        assertFalse("B-frames must stay enabled for Photo-to-Status Pass-Through", photoArgs.contains("-bf 0"))
+        assertTrue(photoArgs.contains("-use_editlist 0"))
+        assertTrue(photoArgs.contains("-pix_fmt yuv420p"))
+        assertTrue(photoArgs.contains("-maxrate 1500k"))
+        assertTrue(photoArgs.contains("-bufsize 2250k"))
+        assertTrue(photoArgs.contains("-x264-params ${WhatsappStatusConstants.PASSTHROUGH_X264_PARAMS}"))
+    }
+
+    @Test
+    fun testOutputValidatorHonorsCustomMaxSizeBytesDecimalCeiling() {
+        val spec = WhatsappStatusValidationSpec(
+            expectedWidth = 1080,
+            expectedHeight = 1920,
+            targetAspect = "Original",
+            sourceWidth = 1080,
+            sourceHeight = 1920,
+            maxSizeBytes = WhatsappStatusRateControl.WHATSAPP_STATUS_PASSTHROUGH_CEILING_BYTES,
+            requireZeroEditList = true,
+        )
+
+        val ok = WhatsappStatusOutputValidator.validate(1080, 1920, 15_400_000L, spec)
+        assertTrue(ok.isValid)
+
+        val over = WhatsappStatusOutputValidator.validate(1080, 1920, 15_600_000L, spec)
+        assertFalse(over.isValid)
+        assertTrue("Expected 15.5 MB warning, got: ${over.error}", over.error?.contains("15.5 MB") == true)
+    }
+
+    @Test
+    fun testMp4BoxInspectorDetectsElstCttsMoofAndFaststart() {
+        fun box(type: String, payload: ByteArray): ByteArray {
+            val size = 8 + payload.size
+            val out = ByteArray(size)
+            out[0] = ((size ushr 24) and 0xFF).toByte()
+            out[1] = ((size ushr 16) and 0xFF).toByte()
+            out[2] = ((size ushr 8) and 0xFF).toByte()
+            out[3] = (size and 0xFF).toByte()
+            val tb = type.toByteArray(Charsets.ISO_8859_1)
+            System.arraycopy(tb, 0, out, 4, 4)
+            System.arraycopy(payload, 0, out, 8, payload.size)
+            return out
+        }
+
+        fun concat(vararg parts: ByteArray): ByteArray {
+            val total = parts.sumOf { it.size }
+            val out = ByteArray(total)
+            var off = 0
+            for (p in parts) {
+                System.arraycopy(p, 0, out, off, p.size)
+                off += p.size
+            }
+            return out
+        }
+
+        val tmpDir = kotlin.io.path.createTempDirectory("vf_mp4_inspector_").toFile()
+        try {
+            val clean = File(tmpDir, "clean.mp4")
+            clean.writeBytes(
+                concat(
+                    box("ftyp", ByteArray(8)),
+                    box("moov", box("trak", box("mdia", box("minf", box("stbl", box("stsd", ByteArray(4))))))),
+                    box("mdat", ByteArray(16)),
+                ),
+            )
+            val cleanReport = Mp4BoxInspector.inspect(clean)
+            assertTrue(cleanReport.validStructure)
+            assertFalse(cleanReport.hasElst)
+            assertFalse(cleanReport.hasCtts)
+            assertFalse(cleanReport.hasMoof)
+            assertTrue(cleanReport.hasFastStart)
+
+            val withElst = File(tmpDir, "elst.mp4")
+            withElst.writeBytes(
+                concat(
+                    box("ftyp", ByteArray(8)),
+                    box(
+                        "moov",
+                        box(
+                            "trak",
+                            concat(
+                                box("edts", box("elst", ByteArray(12))),
+                                box("mdia", box("minf", box("stbl", box("ctts", ByteArray(12))))),
+                            ),
+                        ),
+                    ),
+                    box("mdat", ByteArray(16)),
+                ),
+            )
+            val elstReport = Mp4BoxInspector.inspect(withElst)
+            assertTrue(elstReport.validStructure)
+            assertTrue(elstReport.hasElst)
+            assertTrue(elstReport.hasCtts)
+            assertEquals(1, elstReport.elstCount)
+            assertEquals(1, elstReport.cttsCount)
+
+            val nonFaststart = File(tmpDir, "late_moov.mp4")
+            nonFaststart.writeBytes(
+                concat(
+                    box("ftyp", ByteArray(8)),
+                    box("mdat", ByteArray(16)),
+                    box("moov", box("trak", ByteArray(8))),
+                ),
+            )
+            val lateReport = Mp4BoxInspector.inspect(nonFaststart)
+            assertTrue(lateReport.validStructure)
+            assertFalse(lateReport.hasFastStart)
+
+            val frag = File(tmpDir, "frag.mp4")
+            frag.writeBytes(
+                concat(
+                    box("ftyp", ByteArray(8)),
+                    box("moov", box("mvex", ByteArray(8))),
+                    box("moof", ByteArray(8)),
+                    box("mdat", ByteArray(8)),
+                ),
+            )
+            val fragReport = Mp4BoxInspector.inspect(frag)
+            assertTrue(fragReport.validStructure)
+            assertTrue(fragReport.hasMoof)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

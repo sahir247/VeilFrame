@@ -116,6 +116,9 @@ object ResampleGeometryBuilder {
         // 3. Subpixel stochastic non-center dots from ResampleSubpixelEngine (EF: writeResImage before writeQRCode)
         val isAnimated = design.imageSource.isAnimated && !design.imageSource.animatedFrames.isNullOrEmpty()
         val hasSourceImage = isAnimated || pixelSource != null || (resampleBmp != null && !resampleBmp.isRecycled)
+        val useColoredDither = design.resampleStyle.coloredDither && hasSourceImage
+        val policy = ArtisticResamplePolicy.from(design)
+        var coloredStaticCentersHandled = false
         if (isAnimated) {
             val frames = design.imageSource.animatedFrames!!
             val delays = design.imageSource.frameDelaysMs ?: List(frames.size) { 100 }
@@ -123,26 +126,43 @@ object ResampleGeometryBuilder {
             for (frameBmp in frames) {
                 val frameDots = mutableListOf<QrGeometryNode>()
                 if (!frameBmp.isRecycled) {
-                    ResampleSubpixelEngine.traverseSubpixels(
-                        matrix = matrix,
-                        source = frameBmp,
-                        style = design.imageSource,
-                        seed = design.resampleStyle.seed,
-                        policy = ArtisticResamplePolicy.from(design),
-                        includeCenterAnchors = false,
-                        ditherMode = design.resampleStyle.ditherMode
-                    ) { col, row, sx, sy, isCenterAnchor ->
-                        if (!isCenterAnchor) {
-                            val rect = SubpixelGeometry.computeEfCanvasRect(
-                                col = col,
-                                row = row,
-                                offsetX = ox,
-                                offsetY = oy,
-                                moduleSize = mSize,
-                                subX = sx,
-                                subY = sy
-                            )
-                            frameDots.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = dataColor))
+                    if (useColoredDither) {
+                        appendColoredDitherNodes(
+                            matrix = matrix,
+                            sourceBitmap = frameBmp,
+                            pixelSource = null,
+                            design = design,
+                            policy = policy,
+                            ox = ox,
+                            oy = oy,
+                            mSize = mSize,
+                            resolvedBg = resolvedBg,
+                            dataColor = dataColor,
+                            includeCenterAnchors = true,
+                            target = frameDots
+                        )
+                    } else {
+                        ResampleSubpixelEngine.traverseSubpixels(
+                            matrix = matrix,
+                            source = frameBmp,
+                            style = design.imageSource,
+                            seed = design.resampleStyle.seed,
+                            policy = policy,
+                            includeCenterAnchors = false,
+                            ditherMode = design.resampleStyle.ditherMode
+                        ) { col, row, sx, sy, isCenterAnchor ->
+                            if (!isCenterAnchor) {
+                                val rect = SubpixelGeometry.computeEfCanvasRect(
+                                    col = col,
+                                    row = row,
+                                    offsetX = ox,
+                                    offsetY = oy,
+                                    moduleSize = mSize,
+                                    subX = sx,
+                                    subY = sy
+                                )
+                                frameDots.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = dataColor))
+                            }
                         }
                     }
                 }
@@ -150,49 +170,85 @@ object ResampleGeometryBuilder {
             }
             nodes.add(AnimatedGroupNode(framePrefix = "resfm", frameNodes = frameNodesList, frameDelaysMs = delays))
         } else if (pixelSource != null) {
-            ResampleSubpixelEngine.traverseSubpixels(
-                matrix = matrix,
-                pixelSource = pixelSource,
-                style = design.imageSource,
-                seed = design.resampleStyle.seed,
-                policy = ArtisticResamplePolicy.from(design),
-                includeCenterAnchors = false,
-                ditherMode = design.resampleStyle.ditherMode
-            ) { col, row, sx, sy, isCenterAnchor ->
-                if (!isCenterAnchor) {
-                    val rect = SubpixelGeometry.computeEfCanvasRect(
-                        col = col,
-                        row = row,
-                        offsetX = ox,
-                        offsetY = oy,
-                        moduleSize = mSize,
-                        subX = sx,
-                        subY = sy
-                    )
-                    nodes.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = dataColor))
+            if (useColoredDither) {
+                appendColoredDitherNodes(
+                    matrix = matrix,
+                    sourceBitmap = null,
+                    pixelSource = pixelSource,
+                    design = design,
+                    policy = policy,
+                    ox = ox,
+                    oy = oy,
+                    mSize = mSize,
+                    resolvedBg = resolvedBg,
+                    dataColor = dataColor,
+                    includeCenterAnchors = true,
+                    target = nodes
+                )
+                coloredStaticCentersHandled = true
+            } else {
+                ResampleSubpixelEngine.traverseSubpixels(
+                    matrix = matrix,
+                    pixelSource = pixelSource,
+                    style = design.imageSource,
+                    seed = design.resampleStyle.seed,
+                    policy = policy,
+                    includeCenterAnchors = false,
+                    ditherMode = design.resampleStyle.ditherMode
+                ) { col, row, sx, sy, isCenterAnchor ->
+                    if (!isCenterAnchor) {
+                        val rect = SubpixelGeometry.computeEfCanvasRect(
+                            col = col,
+                            row = row,
+                            offsetX = ox,
+                            offsetY = oy,
+                            moduleSize = mSize,
+                            subX = sx,
+                            subY = sy
+                        )
+                        nodes.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = dataColor))
+                    }
                 }
             }
         } else if (resampleBmp != null && !resampleBmp.isRecycled) {
-            ResampleSubpixelEngine.traverseSubpixels(
-                matrix = matrix,
-                source = resampleBmp,
-                style = design.imageSource,
-                seed = design.resampleStyle.seed,
-                policy = ArtisticResamplePolicy.from(design),
-                includeCenterAnchors = false,
-                ditherMode = design.resampleStyle.ditherMode
-            ) { col, row, sx, sy, isCenterAnchor ->
-                if (!isCenterAnchor) {
-                    val rect = SubpixelGeometry.computeEfCanvasRect(
-                        col = col,
-                        row = row,
-                        offsetX = ox,
-                        offsetY = oy,
-                        moduleSize = mSize,
-                        subX = sx,
-                        subY = sy
-                    )
-                    nodes.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = dataColor))
+            if (useColoredDither) {
+                appendColoredDitherNodes(
+                    matrix = matrix,
+                    sourceBitmap = resampleBmp,
+                    pixelSource = null,
+                    design = design,
+                    policy = policy,
+                    ox = ox,
+                    oy = oy,
+                    mSize = mSize,
+                    resolvedBg = resolvedBg,
+                    dataColor = dataColor,
+                    includeCenterAnchors = true,
+                    target = nodes
+                )
+                coloredStaticCentersHandled = true
+            } else {
+                ResampleSubpixelEngine.traverseSubpixels(
+                    matrix = matrix,
+                    source = resampleBmp,
+                    style = design.imageSource,
+                    seed = design.resampleStyle.seed,
+                    policy = policy,
+                    includeCenterAnchors = false,
+                    ditherMode = design.resampleStyle.ditherMode
+                ) { col, row, sx, sy, isCenterAnchor ->
+                    if (!isCenterAnchor) {
+                        val rect = SubpixelGeometry.computeEfCanvasRect(
+                            col = col,
+                            row = row,
+                            offsetX = ox,
+                            offsetY = oy,
+                            moduleSize = mSize,
+                            subX = sx,
+                            subY = sy
+                        )
+                        nodes.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = dataColor))
+                    }
                 }
             }
         } else {
@@ -375,7 +431,7 @@ object ResampleGeometryBuilder {
         }
 
         // 7. Ordinary dark-module Sb center anchors (EF writeQRCode data/format/version emission outside animated group)
-        if (hasSourceImage) {
+        if (hasSourceImage && !coloredStaticCentersHandled && !(isAnimated && useColoredDither)) {
             val sbDim = (1.02f / 3f) * mSize
             for (col in 0 until n) {
                 for (row in 0 until n) {
@@ -408,5 +464,113 @@ object ResampleGeometryBuilder {
             masks = masks,
             rootNodes = nodes
         )
+    }
+
+    /**
+     * Emits luminance-bounded coloured dither subpixels into [target] so both Canvas and SVG
+     * backends render identical source-tinted QR art from the shared IR:
+     * - Dark subpixels keep source hue with BT.601 luma capped at 80/255.
+     * - Light subpixels blend 15% source color into the opaque background (85% background).
+     * - Protected functional zones (finders, timing, alignment) remain untouched solid geometry.
+     */
+    private fun appendColoredDitherNodes(
+        matrix: QrMatrix,
+        sourceBitmap: android.graphics.Bitmap?,
+        pixelSource: PixelSource?,
+        design: QrDesign,
+        policy: ResamplePolicy,
+        ox: Float,
+        oy: Float,
+        mSize: Float,
+        resolvedBg: Int,
+        dataColor: Int,
+        includeCenterAnchors: Boolean,
+        target: MutableList<QrGeometryNode>
+    ) {
+        val n = matrix.size
+        val dim = 3 * n
+        var ownedPreScaled: PreScaledPixelSource? = null
+        val effectiveSource: PixelSource = when {
+            pixelSource is PreScaledPixelSource -> pixelSource
+            pixelSource != null && pixelSource.width == dim && pixelSource.height == dim -> pixelSource
+            pixelSource != null -> {
+                ownedPreScaled = ImageScaleResolver.createPreScaledArraySource(pixelSource, dim, dim, design.imageSource.scaleMode)
+                ownedPreScaled
+            }
+            sourceBitmap != null && !sourceBitmap.isRecycled -> {
+                ownedPreScaled = ImageScaleResolver.createPreScaledSource(sourceBitmap, dim, dim, design.imageSource.scaleMode)
+                ownedPreScaled
+            }
+            else -> return
+        }
+        val preScaled = effectiveSource as? PreScaledPixelSource
+        try {
+            val darkFlags = BooleanArray(dim * dim)
+            ResampleSubpixelEngine.traverseSubpixels(
+                matrix = matrix,
+                pixelSource = effectiveSource,
+                style = design.imageSource,
+                seed = design.resampleStyle.seed,
+                policy = policy,
+                includeCenterAnchors = false,
+                ditherMode = design.resampleStyle.ditherMode
+            ) { _, _, sx, sy, isCenterAnchor ->
+                if (!isCenterAnchor) {
+                    darkFlags[sy * dim + sx] = true
+                }
+            }
+
+            val sbDim = (1.02f / 3f) * mSize
+            for (col in 0 until n) {
+                for (row in 0 until n) {
+                    val role = matrix.roleAt(col, row)
+                    val isDataLike = role == QrModuleRole.DATA || role == QrModuleRole.FORMAT || role == QrModuleRole.VERSION
+                    for (dx in 0..2) {
+                        for (dy in 0..2) {
+                            val sx = 3 * col + dx
+                            val sy = 3 * row + dy
+                            if (dx == 1 && dy == 1) {
+                                if (!includeCenterAnchors || !isDataLike) continue
+                                val inPadding = preScaled?.isPadding(sx, sy) == true
+                                val x = ox + (col + 1f / 3f) * mSize
+                                val y = oy + (row + 1f / 3f) * mSize
+                                if (matrix.isDark(col, row)) {
+                                    val fill = if (inPadding) dataColor else {
+                                        ResampleSubpixelEngine.colorizeDarkSubpixel(effectiveSource.getPixel(sx, sy), resolvedBg)
+                                    }
+                                    target.add(RectNode(x = x, y = y, width = sbDim, height = sbDim, fill = fill))
+                                } else if (!inPadding) {
+                                    val lightFill = ResampleSubpixelEngine.colorizeLightSubpixel(effectiveSource.getPixel(sx, sy), resolvedBg)
+                                    target.add(RectNode(x = x, y = y, width = sbDim, height = sbDim, fill = lightFill))
+                                }
+                                continue
+                            }
+                            if (!policy.shouldSample(matrix, sx, sy)) continue
+                            if (preScaled?.isPadding(sx, sy) == true) continue
+                            val srcPixel = effectiveSource.getPixel(sx, sy)
+                            val fill = if (darkFlags[sy * dim + sx]) {
+                                ResampleSubpixelEngine.colorizeDarkSubpixel(srcPixel, resolvedBg)
+                            } else {
+                                ResampleSubpixelEngine.colorizeLightSubpixel(srcPixel, resolvedBg)
+                            }
+                            val rect = SubpixelGeometry.computeEfCanvasRect(
+                                col = col,
+                                row = row,
+                                offsetX = ox,
+                                offsetY = oy,
+                                moduleSize = mSize,
+                                subX = sx,
+                                subY = sy
+                            )
+                            target.add(RectNode(x = rect.left, y = rect.top, width = rect.width, height = rect.height, fill = fill))
+                        }
+                    }
+                }
+            }
+        } finally {
+            ownedPreScaled?.bitmap?.let { bmp ->
+                if (bmp !== sourceBitmap && !bmp.isRecycled) bmp.recycle()
+            }
+        }
     }
 }

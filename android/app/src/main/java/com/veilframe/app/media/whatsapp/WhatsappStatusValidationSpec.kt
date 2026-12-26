@@ -10,7 +10,8 @@ data class WhatsappStatusValidationSpec(
     val resolution: WhatsappStatusResolution = WhatsappStatusResolution.HD_720P,
     val aspectSpec: AspectSpec = AspectSpec.Original,
     val sourceGeometry: ResolvedGeometry? = null,
-    val maxSizeBytes: Long = WhatsappStatusRateControl.WHATSAPP_STATUS_SIZE_CEILING_BYTES
+    val maxSizeBytes: Long = WhatsappStatusRateControl.WHATSAPP_STATUS_SIZE_CEILING_BYTES,
+    val requireZeroEditList: Boolean = false
 ) {
     constructor(
         expectedWidth: Int,
@@ -18,12 +19,14 @@ data class WhatsappStatusValidationSpec(
         targetAspect: String = "Original",
         sourceWidth: Int = expectedWidth,
         sourceHeight: Int = expectedHeight,
-        maxSizeBytes: Long = WhatsappStatusRateControl.WHATSAPP_STATUS_SIZE_CEILING_BYTES
+        maxSizeBytes: Long = WhatsappStatusRateControl.WHATSAPP_STATUS_SIZE_CEILING_BYTES,
+        requireZeroEditList: Boolean = false
     ) : this(
         resolution = if (maxOf(expectedWidth, expectedHeight) > 1280) WhatsappStatusResolution.FHD_1080P else WhatsappStatusResolution.HD_720P,
         aspectSpec = AspectSpec.fromString(targetAspect),
         sourceGeometry = ResolvedGeometry(sourceWidth, sourceHeight),
-        maxSizeBytes = maxSizeBytes
+        maxSizeBytes = maxSizeBytes,
+        requireZeroEditList = requireZeroEditList
     )
 
     /**

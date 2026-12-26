@@ -1,0 +1,88 @@
+package com.veilframe.app.media
+
+import android.app.Activity
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import androidx.activity.ComponentDialog
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
+import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
+import com.veilframe.app.ui.compose.motion.MotionLongVideoWarningContent
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
+
+/**
+ * Dialog builders for Motion Lab's long-video (>30s) notice and cancel confirmation.
+ */
+internal object MotionLabDialogs {
+
+    const val PREFS_NAME = "veilframe_motion_lab"
+    const val KEY_SKIP_LONG_VIDEO_WARNING = "skip_long_video_warning"
+
+    fun shouldSkipLongVideoWarning(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SKIP_LONG_VIDEO_WARNING, false)
+
+    internal fun setSkipLongVideoWarning(context: Context, skip: Boolean) {
+        if (skip) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit { putBoolean(KEY_SKIP_LONG_VIDEO_WARNING, true) }
+        }
+    }
+
+    fun showLongVideoWarningDialog(activity: Activity, durationS: Long): Dialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
+        val message = activity.getString(R.string.ui_motion_long_video_message, durationS)
+        val dialog = ComponentDialog(activity).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setCancelable(false)
+        }
+        val composeView = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = activity) {
+                    MotionLongVideoWarningContent(
+                        message = message,
+                        onConfirm = { doNotShowAgain ->
+                            setSkipLongVideoWarning(activity, doNotShowAgain)
+                            dialog.dismiss()
+                        },
+                    )
+                }
+            }
+        }
+        attachVeilFrameDialogOwners(dialog, activity)
+        dialog.setContentView(composeView)
+        dialog.window?.apply {
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
+        }
+        dialog.show()
+        return dialog
+    }
+
+    fun showCancelConfirmationDialog(
+        activity: Activity,
+        onConfirmCancel: () -> Unit,
+    ): Dialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
+        return showVfConfirmDialog(
+            activity = activity,
+            title = activity.getString(R.string.ui_motion_cancel_confirm_title),
+            message = activity.getString(R.string.ui_motion_cancel_confirm_message),
+            confirmLabel = activity.getString(R.string.ui_motion_stop_processing),
+            cancelLabel = activity.getString(R.string.ui_motion_keep_running),
+            isDestructive = true,
+            onConfirm = onConfirmCancel,
+        )
+    }
+}

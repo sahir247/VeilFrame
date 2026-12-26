@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import com.veilframe.app.media.ImageEditState
+import androidx.core.graphics.toColorInt
 
 /**
  * Dedicated engine for text watermark rendering.
@@ -14,52 +15,60 @@ import com.veilframe.app.media.ImageEditState
  */
 object WatermarkEngine {
 
+    internal data class PreparedWatermark(
+        val text: String,
+        val paint: Paint,
+        val baselineX: Float,
+        val baselineY: Float
+    )
+
+    internal fun prepareWatermark(canvasWidth: Int, canvasHeight: Int, state: ImageEditState): PreparedWatermark? {
+        if (state.watermarkText.isBlank() || canvasWidth <= 0 || canvasHeight <= 0) return null
+        val scale = (canvasWidth.toFloat() / 1000f).coerceIn(0.5f, 4.0f)
+        val fontSizePx = state.watermarkSize.toFloat() * scale
+        val normOpacity = if (state.watermarkOpacity > 1.0f) {
+            (state.watermarkOpacity / 100f).coerceIn(0.05f, 1.0f)
+        } else {
+            state.watermarkOpacity.coerceIn(0.05f, 1.0f)
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = parseColor(state.watermarkColor)
+            alpha = (normOpacity * 255f).toInt().coerceIn(0, 255)
+            textSize = fontSizePx
+            style = Paint.Style.FILL
+            typeface = resolveTypeface(state.watermarkFont)
+            setShadowLayer(4f * scale, 2f * scale, 2f * scale, Color.argb((normOpacity * 160f).toInt(), 0, 0, 0))
+        }
+        val text = state.watermarkText
+        val textWidth = textPaint.measureText(text)
+        val textBounds = Rect()
+        textPaint.getTextBounds(text, 0, text.length, textBounds)
+        val textHeight = textBounds.height().toFloat()
+        val margin = 28f * scale
+        val (x, y) = computeCoordinates(
+            position = state.watermarkPosition,
+            canvasWidth = canvasWidth.toFloat(),
+            canvasHeight = canvasHeight.toFloat(),
+            textWidth = textWidth,
+            textHeight = textHeight,
+            margin = margin
+        )
+        return PreparedWatermark(text, textPaint, x, y)
+    }
+
     fun applyWatermark(src: Bitmap, state: ImageEditState): Bitmap {
         if (state.watermarkText.isBlank()) return src
-
-        return try {
-            val config = src.config ?: Bitmap.Config.ARGB_8888
-            val mutableBmp = src.copy(config, true) ?: return src
-            val canvas = Canvas(mutableBmp)
-
-            val scale = (mutableBmp.width.toFloat() / 1000f).coerceIn(0.5f, 4.0f)
-            val fontSizePx = state.watermarkSize.toFloat() * scale
-
-            val normOpacity = if (state.watermarkOpacity > 1.0f) {
-                (state.watermarkOpacity / 100f).coerceIn(0.05f, 1.0f)
-            } else {
-                state.watermarkOpacity.coerceIn(0.05f, 1.0f)
-            }
-
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = parseColor(state.watermarkColor)
-                alpha = (normOpacity * 255f).toInt().coerceIn(0, 255)
-                textSize = fontSizePx
-                style = Paint.Style.FILL
-                typeface = resolveTypeface(state.watermarkFont)
-                setShadowLayer(4f * scale, 2f * scale, 2f * scale, Color.argb((normOpacity * 160f).toInt(), 0, 0, 0))
-            }
-
-            val text = state.watermarkText
-            val textWidth = textPaint.measureText(text)
-            val textBounds = Rect()
-            textPaint.getTextBounds(text, 0, text.length, textBounds)
-            val textHeight = textBounds.height().toFloat()
-
-            val margin = 28f * scale
-            val (x, y) = computeCoordinates(
-                position = state.watermarkPosition,
-                canvasWidth = mutableBmp.width.toFloat(),
-                canvasHeight = mutableBmp.height.toFloat(),
-                textWidth = textWidth,
-                textHeight = textHeight,
-                margin = margin
-            )
-
-            canvas.drawText(text, x, y, textPaint)
-            mutableBmp
-        } catch (_: Exception) {
-            src
+        val prepared = checkNotNull(prepareWatermark(src.width, src.height, state)) {
+            "Cannot watermark an empty image"
+        }
+        val config = src.config?.takeUnless { it == Bitmap.Config.HARDWARE } ?: Bitmap.Config.ARGB_8888
+        val stamped = checkNotNull(src.copy(config, true)) { "Unable to allocate watermarked image" }
+        try {
+            Canvas(stamped).drawText(prepared.text, prepared.baselineX, prepared.baselineY, prepared.paint)
+            return stamped
+        } catch (failure: Throwable) {
+            stamped.recycle()
+            throw failure
         }
     }
 
@@ -92,23 +101,23 @@ object WatermarkEngine {
             when (clean) {
                 "white" -> Color.WHITE
                 "black" -> Color.BLACK
-                "red" -> Color.parseColor("#EF4444")
-                "yellow" -> Color.parseColor("#EAB308")
-                "blue" -> Color.parseColor("#3B82F6")
-                "green" -> Color.parseColor("#10B981")
-                "cyan" -> Color.parseColor("#06B6D4")
-                "magenta" -> Color.parseColor("#D946EF")
-                "orange" -> Color.parseColor("#F97316")
-                "gold" -> Color.parseColor("#F59E0B")
-                "emerald" -> Color.parseColor("#059669")
-                "teal" -> Color.parseColor("#14B8A6")
-                "violet" -> Color.parseColor("#8B5CF6")
-                "pink" -> Color.parseColor("#EC4899")
-                "coral" -> Color.parseColor("#F43F5E")
-                "slate" -> Color.parseColor("#64748B")
+                "red" -> "#EF4444".toColorInt()
+                "yellow" -> "#EAB308".toColorInt()
+                "blue" -> "#3B82F6".toColorInt()
+                "green" -> "#10B981".toColorInt()
+                "cyan" -> "#06B6D4".toColorInt()
+                "magenta" -> "#D946EF".toColorInt()
+                "orange" -> "#F97316".toColorInt()
+                "gold" -> "#F59E0B".toColorInt()
+                "emerald" -> "#059669".toColorInt()
+                "teal" -> "#14B8A6".toColorInt()
+                "violet" -> "#8B5CF6".toColorInt()
+                "pink" -> "#EC4899".toColorInt()
+                "coral" -> "#F43F5E".toColorInt()
+                "slate" -> "#64748B".toColorInt()
                 else -> {
                     val hex = if (colorStr.startsWith("#")) colorStr else "#$colorStr"
-                    Color.parseColor(hex)
+                    hex.toColorInt()
                 }
             }
         } catch (_: Exception) {

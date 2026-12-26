@@ -1,6 +1,6 @@
 # Third-Party Licenses and Attributions
 
-VeilFrame Mobile integrates the following third-party open-source libraries for its 100% offline Markdown Viewer and rendering pipeline.
+VeilFrame Mobile integrates third-party open-source libraries and documents separately licensed optional model packs below. See also [docs/guides/OCRIA_LICENSING_ARCHITECTURE.md](docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) for the OCRia-nano §1(o) market-differentiation note and GPL-3.0 §5 aggregation boundary.
 
 ---
 
@@ -200,3 +200,40 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## 7. OpenCV 5.1.0 (`:opencv-sdk`, incl. DNN)
+- **License**: Apache License, Version 2.0 (compatible with GPL-3.0)
+- **Repository**: https://github.com/opencv/opencv
+- **Usage**: General-purpose computer vision and DNN inference runtime.
+
+---
+
+## 8. LiteParse (Reference Algorithms & Ported Logic)
+- **Pinned Reference Commit**: `41e039488c56ebcb50fd33e192a41f2d1dac69eb`
+- **License**: Apache License, Version 2.0 (compatible with GPL-3.0)
+- **Repository**: https://github.com/run-llama/liteparse
+- **Note**: Explicitly excluded from OCRia-nano's `Licensed Code` definition (§1(p)). VeilFrame ports preprocessing, CTC slicing, and layout/table decoding algorithms from LiteParse rather than copying restricted OCRia source files.
+
+---
+
+## 9. FFmpegKit (`ffmpeg-kit-full-gpl:8.1.9`)
+- **License**: GNU General Public License v3.0 (third-party; includes `libx264` and `libx265`)
+- **Usage**: Separate media transcoding/sanitization pipeline. VeilFrame cannot unilaterally waive upstream third-party GPL license rights under a GPL-3.0 §7 exception.
+
+---
+
+## 10. OCRia-nano-1.5.2 Optional Model Pack (NOT Bundled)
+- **License**: OCRia-nano Model License (modified AI Pubs Open RAIL-M v0.1) — full verbatim text in [`licenses/OCRia-LICENSE.txt`](licenses/OCRia-LICENSE.txt)
+- **Licensor**: LlamaIndex, Inc. (https://huggingface.co/llamaindex/OCRia-nano)
+- **Status**: **Not committed to Git and not bundled in APKs.** Governed separately from VeilFrame's GPL-3.0 application code under the proposed GPL-3.0 §5 aggregation boundary documented in [`docs/guides/OCRIA_LICENSING_ARCHITECTURE.md`](docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) and [`optional-model-packs/ocria/`](optional-model-packs/ocria/README.md).
+- **Important**: The OCRia-nano model weights, quantized derivatives, dictionaries, and metadata (`*.charset.json`, `*.meta.json`, `config.json`) remain subject to OCRia-nano Attachment A use restrictions (including §2(c) Competing Service terms). `LEGAL_DISTRIBUTION_CLEARED` remains `false` pending written confirmation from LlamaIndex or legal counsel.
+
+---
+
+## 11. FairScan Document Segmentation Model & Image-Processing Algorithms
+- **Model Version**: `v1.2.0` (`fairscan-segmentation-model.tflite`, 4,921,040 bytes, SHA-256 `96E14D7E610DD0C27B768B228FBC553B4EC119EBE68F3A3594029A25400691D2`)
+- **License**: GNU General Public License v3.0 (compatible with VeilFrame GPL-3.0)
+- **Repository**: https://github.com/pynicolas/FairScan and https://github.com/pynicolas/fairscan-segmentation-model
+- **Usage**: Bundled offline LiteRT document segmentation model, contour/quad detection heuristics, perspective metrology, and Retinex/Sauvola document post-processing.

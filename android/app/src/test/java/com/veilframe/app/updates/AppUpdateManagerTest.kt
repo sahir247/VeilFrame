@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -165,9 +166,93 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun testShouldAcceptManifestSignatureStatus_RequiresValidSignature() {
+        assertTrue(AppUpdateManager.shouldAcceptManifestSignatureStatus(AppUpdateManager.ManifestSignatureStatus.Valid))
+        assertFalse(
+            "Unsigned production manifest metadata must not be trusted",
+            AppUpdateManager.shouldAcceptManifestSignatureStatus(AppUpdateManager.ManifestSignatureStatus.Absent)
+        )
+        assertFalse(AppUpdateManager.shouldAcceptManifestSignatureStatus(AppUpdateManager.ManifestSignatureStatus.Invalid))
+    }
+
+    @Test
     fun testAppUpdateDownloadService_BackgroundPromotionConstants() {
         assertEquals("com.veilframe.action.PROMOTE_UPDATE_TO_BACKGROUND", AppUpdateDownloadService.ACTION_PROMOTE_TO_BACKGROUND)
         assertEquals("extra_run_in_background", AppUpdateDownloadService.EXTRA_RUN_IN_BACKGROUND)
         assertFalse(AppUpdateDownloadService.isDownloading)
+    }
+
+    @Test
+    fun testVerifyEd25519Bytes_NativeApi33VerifiesProvisionedKeyAndRejectsOffCurveOrTamper() {
+        assertTrue(
+            "Embedded Ed25519 public key must be provisioned and on Curve25519",
+            AppUpdateManager.isEmbeddedSigningKeyProvisioned()
+        )
+        val embeddedPubBytes = java.util.Base64.getDecoder().decode(AppUpdateManager.EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
+        assertTrue(AppUpdateManager.isValidEd25519PublicKey(embeddedPubBytes))
+
+        // Verify the real signed android/update.json shipped in the repo
+        val updateJsonFile = listOf(
+            java.io.File("update.json"),
+            java.io.File("../update.json"),
+            java.io.File("android/update.json")
+        ).firstOrNull { it.isFile }
+        assertNotNull("android/update.json must exist", updateJsonFile)
+        val repoManifest = JSONObject(updateJsonFile!!.readText(Charsets.UTF_8))
+        assertEquals(
+            AppUpdateManager.ManifestSignatureStatus.Valid,
+            AppUpdateManager.checkManifestSignature(repoManifest)
+        )
+        val tamperedRepoManifest = JSONObject(repoManifest.toString()).apply {
+            put("sha256", "0".repeat(64))
+        }
+        assertEquals(
+            AppUpdateManager.ManifestSignatureStatus.Invalid,
+            AppUpdateManager.checkManifestSignature(tamperedRepoManifest)
+        )
+
+        // Fresh JCA Ed25519 keypair round-trip + tamper + off-curve placeholder rejection
+        val kpg = java.security.KeyPairGenerator.getInstance("Ed25519")
+        val kp = kpg.generateKeyPair()
+        val spkiBytes = kp.public.encoded
+        val manifest = JSONObject().apply {
+            put("versionCode", 231)
+            put("versionName", "2.3.1")
+            put("sha256", "a".repeat(64))
+        }
+        val canonical = AppUpdateManager.canonicalizeJsonForSigning(manifest)
+        val signer = java.security.Signature.getInstance("Ed25519").apply {
+            initSign(kp.private)
+            update(canonical)
+        }
+        val sig = signer.sign()
+
+        assertTrue(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, sig))
+        val tampered = canonical.copyOf().apply { this[2] = (this[2].toInt() xor 0x01).toByte() }
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(spkiBytes, tampered, sig))
+        val badSig = sig.copyOf().apply { this[0] = (this[0].toInt() xor 0xFF).toByte() }
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, badSig))
+
+        val signedManifest = JSONObject(manifest.toString()).apply {
+            put("signature", java.util.Base64.getEncoder().encodeToString(sig))
+        }
+        assertTrue(AppUpdateManager.verifyManifestSignatureWithKey(signedManifest, spkiBytes))
+
+        val legacyOffCurveBytes = java.util.Base64.getDecoder().decode(
+            "MCowBQYDK2VwAyEAm+y6kG/gWd7rU6B6z7VpW3rM5s+bL1/uP4V5mK3Q0G8="
+        )
+        assertFalse("Off-curve key must be rejected explicitly", AppUpdateManager.isValidEd25519PublicKey(legacyOffCurveBytes))
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(legacyOffCurveBytes, canonical, sig))
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(byteArrayOf(1, 2, 3), canonical, sig))
+
+        val secLogs = mutableListOf<String>()
+        assertFalse(
+            AppUpdateManager.verifyManifestSignatureWithKey(
+                manifestJson = signedManifest,
+                publicKeyX509 = legacyOffCurveBytes,
+                onLog = { secLogs.add(it) }
+            )
+        )
+        assertTrue("Must log explicit curve validation failure", secLogs.any { it.contains("failed curve validation") })
     }
 }

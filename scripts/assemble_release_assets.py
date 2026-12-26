@@ -22,7 +22,7 @@ def checksum(path):
             digest.update(chunk)
     return digest.hexdigest()
 
-def assemble(repo, downloaded, output):
+def assemble(repo, downloaded, output, include_desktop=True):
     # Read only the declared project version; do not require Python 3.11's
     # tomllib (or an optional TOML dependency) on the supported Python 3.10 CI.
     project_text = (repo / "pyproject.toml").read_text(encoding="utf-8")
@@ -40,20 +40,23 @@ def assemble(repo, downloaded, output):
             and updater.get("tag") == "v" + version
             and updater.get("versionCode") == int(code.group(1)),
             "Version mismatch in pyproject.toml, build.gradle.kts or update.json")
-    require(updater.get("apk") == "VeilFrame-android-arm64.apk",
+    require(updater.get("apk") == "VeilFrame-android-arm64-v8a.apk",
             "Unexpected updater APK filename")
     expected = {
-        "VeilFrame-windows-x86_64": {"VeilFrame-windows-x86_64.exe"},
-        "VeilFrame-linux-x86_64": {
-            "VeilFrame-linux-x86_64.deb", "VeilFrame-linux-x86_64.tar.gz",
-        },
-        "VeilFrame-macos-arm64-tar": {"VeilFrame-macos-arm64.tar.gz"},
-        "VeilFrame-macos-arm64-dmg": {"VeilFrame-macos-arm64.dmg"},
-        "VeilFrame-python-dist": {
-            f"veilframe-{version}-py3-none-any.whl", f"veilframe-{version}.tar.gz",
-        },
-        "VeilFrame-android-packages": {"VeilFrame-android-arm64.apk"},
+        "VeilFrame-android-packages": {"VeilFrame-android-arm64-v8a.apk"},
     }
+    if include_desktop:
+        expected.update({
+            "VeilFrame-windows-x86_64": {"VeilFrame-windows-x86_64.exe"},
+            "VeilFrame-linux-x86_64": {
+                "VeilFrame-linux-x86_64.deb", "VeilFrame-linux-x86_64.tar.gz",
+            },
+            "VeilFrame-macos-arm64-tar": {"VeilFrame-macos-arm64.tar.gz"},
+            "VeilFrame-macos-arm64-dmg": {"VeilFrame-macos-arm64.dmg"},
+            "VeilFrame-python-dist": {
+                f"veilframe-{version}-py3-none-any.whl", f"veilframe-{version}.tar.gz",
+            },
+        })
     require(downloaded.is_dir(), "Release artifact directory missing")
     require({p.name for p in downloaded.iterdir()} == set(expected),
             "Missing release group or unexpected debug/non-release artifact")
@@ -76,7 +79,7 @@ def assemble(repo, downloaded, output):
         for filename in sorted(names):
             shutil.copyfile(downloaded / group / filename, output / filename)
             files.append(filename)
-    apk = output / "VeilFrame-android-arm64.apk"
+    apk = output / "VeilFrame-android-arm64-v8a.apk"
     require(zipfile.is_zipfile(apk), "Release APK is not a valid ZIP")
     with zipfile.ZipFile(apk) as archive:
         require({"AndroidManifest.xml", "classes.dex"} <= set(archive.namelist()),
@@ -95,9 +98,14 @@ if __name__ == "__main__":
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--download-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--android-only",
+        action="store_true",
+        help="Validate and assemble Android release assets only (desktop/mac/python discontinued/paused).",
+    )
     args = parser.parse_args()
     try:
-        files = assemble(args.repo_root, args.download_root, args.output)
+        files = assemble(args.repo_root, args.download_root, args.output, include_desktop=not args.android_only)
         print("Verified production-only release assets:\n" + "\n".join(files))
     except (ReleaseAssetError, OSError, ValueError, KeyError) as error:
         parser.exit(1, f"::error::Release asset validation failed: {error}\n")

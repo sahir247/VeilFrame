@@ -41,4 +41,20 @@ class ColorDetectorTest {
         val mode = ColorDetector.autoColorMode(dummyMat, quad)
         assertNotNull(mode)
     }
+
+    @Test
+    fun testThreeTierContentClassificationBoundaries() {
+        assertEquals(DocumentContentClass.MONOCHROME_TEXT, ColorDetector.classifyColorProportion(0.0))
+        assertEquals(DocumentContentClass.MONOCHROME_TEXT, ColorDetector.classifyColorProportion(0.008))
+        assertEquals(DocumentContentClass.COLOR_TEXT, ColorDetector.classifyColorProportion(0.0081))
+        // Matches measured blue-ink lined notebook proportion (~1.44%) at 400px HSV(S>45, V>40).
+        assertEquals(DocumentContentClass.COLOR_TEXT, ColorDetector.classifyColorProportion(0.0144))
+        assertEquals(DocumentContentClass.COLOR_TEXT, ColorDetector.classifyColorProportion(0.0999))
+        assertEquals(DocumentContentClass.COLOR_FIGURE, ColorDetector.classifyColorProportion(0.10))
+        assertEquals(DocumentContentClass.COLOR_FIGURE, ColorDetector.classifyColorProportion(0.55))
+
+        assertEquals(DocumentScanner.DocumentMode.ENHANCED, DocumentScanner.autoModeFor(DocumentContentClass.COLOR_FIGURE))
+        assertEquals(DocumentScanner.DocumentMode.CLEAN_SCAN, DocumentScanner.autoModeFor(DocumentContentClass.COLOR_TEXT))
+        assertEquals(DocumentScanner.DocumentMode.GRAYSCALE, DocumentScanner.autoModeFor(DocumentContentClass.MONOCHROME_TEXT))
+    }
 }

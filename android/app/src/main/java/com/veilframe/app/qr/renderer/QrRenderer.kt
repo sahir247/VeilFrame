@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import androidx.core.graphics.withTranslation
 import com.veilframe.app.qr.model.LogoBackgroundMode
 import com.veilframe.app.qr.model.LogoShape
 import com.veilframe.app.qr.model.QrDesign
@@ -33,17 +34,16 @@ interface QrRenderer {
         context: RenderContext
     ) {
         // Bridge default implementation: apply canvas translation for 4-module quiet zone
-        canvas.save()
-        canvas.translate(geometry.offsetX, geometry.offsetY)
-        val legacyParams = QrStyleParams(
-            outputSize = (geometry.matrixSize * geometry.moduleSize).toInt(),
-            foreground = design.palette.foreground,
-            background = design.palette.background,
-            logo = design.logo?.bitmap,
-            logoFraction = design.logo?.scaleFraction ?: 0.20f
-        )
-        render(matrix, legacyParams, canvas, geometry.moduleSize)
-        canvas.restore()
+        canvas.withTranslation(geometry.offsetX, geometry.offsetY) {
+            val legacyParams = QrStyleParams(
+                outputSize = (geometry.matrixSize * geometry.moduleSize).toInt(),
+                foreground = design.palette.foreground,
+                background = design.palette.background,
+                logo = design.logo?.bitmap,
+                logoFraction = design.logo?.scaleFraction ?: 0.20f
+            )
+            render(matrix, legacyParams, this, geometry.moduleSize)
+        }
     }
 }
 

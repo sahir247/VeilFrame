@@ -35,17 +35,13 @@ object MediaDecoder {
         resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         if (opts.outWidth > 0 && opts.outHeight > 0) Bounds(opts.outWidth, opts.outHeight) else null
     } catch (e: Exception) {
-        Log.w(TAG, "bounds decode failed for $uri", e)
+        Log.w(TAG, "bounds decode failed", e)
         null
     }
 
     /** Power-of-two sample factor bringing [width]x[height] under [pixelCap]. */
     fun sampleSizeFor(width: Int, height: Int, pixelCap: Long): Int {
-        var sample = 1
-        while ((width.toLong() / sample) * (height.toLong() / sample) > pixelCap) {
-            sample *= 2
-        }
-        return sample
+        return MediaDecodeBudget.sample(width, height, pixelCap)
     }
 
     /** Sampled decode from a content Uri; returns null on any failure (caller stays honest). */
@@ -56,7 +52,7 @@ object MediaDecoder {
     ): Bitmap? {
         val b = bounds(resolver, uri) ?: return null
         val sample = sampleSizeFor(b.width, b.height, pixelCap)
-        return decodeWithSample(resolver, uri, sample)
+        return MediaDecodeBudget.admit(decodeWithSample(resolver, uri, sample), pixelCap)
     }
 
     /** Sampled decode from a file (e.g. streamed PNG outputs). */
@@ -70,7 +66,7 @@ object MediaDecoder {
                 inSampleSize = sample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+            MediaDecodeBudget.admit(BitmapFactory.decodeFile(file.absolutePath, decodeOpts), pixelCap)
         } catch (e: Exception) {
             Log.w(TAG, "file decode failed: ${file.name}", e)
             null
@@ -88,10 +84,10 @@ object MediaDecoder {
             }
             resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         } catch (e: Exception) {
-            Log.w(TAG, "sampled decode failed for $uri", e)
+            Log.w(TAG, "sampled decode failed", e)
             null
         } catch (oom: OutOfMemoryError) {
-            Log.e(TAG, "sampled decode OOM for $uri", oom)
+            Log.e(TAG, "sampled decode OOM", oom)
             null
         }
     }

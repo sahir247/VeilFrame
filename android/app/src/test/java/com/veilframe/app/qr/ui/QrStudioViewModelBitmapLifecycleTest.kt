@@ -10,11 +10,17 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Unit tests verifying that QrStudioViewModel manages superseded QR bitmap lifecycles safely,
  * preventing premature recycling while active render or export jobs are running.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class QrStudioViewModelBitmapLifecycleTest {
 
@@ -28,27 +34,49 @@ class QrStudioViewModelBitmapLifecycleTest {
         Dispatchers.resetMain()
     }
 
-    private fun createTestBitmap(): Bitmap {
-        val bmp: Bitmap? = try {
-            Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        } catch (_: Throwable) {
-            null
-        }
-        return bmp ?: allocateBitmapReflectively()
+    private fun createTestBitmap(): Bitmap =
+        Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
+
+    @Test
+    fun plainTextDraftIsSeparateFromStructuredPayloadAndClearedOnDiscard() {
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        vm.updateContent("plain draft")
+        vm.updateActivePreset(com.veilframe.app.R.id.chip_preset_wifi)
+        vm.updateWifiForm("test", "synthetic-password", 0, false)
+        vm.updateContent("WIFI:T:WPA;S:test;P:synthetic-password;;")
+        assertEquals("plain draft", vm.state.value.plainTextDraft)
+        assertEquals("synthetic-password", vm.state.value.wifiPassword)
+        vm.terminateSession()
+        assertEquals("", vm.state.value.plainTextDraft)
+        assertEquals("", vm.state.value.wifiPassword)
+        assertEquals("", vm.state.value.content)
     }
 
-    private fun allocateBitmapReflectively(): Bitmap {
-        val unsafeClass = Class.forName("sun.misc.Unsafe")
-        val field = unsafeClass.getDeclaredField("theUnsafe")
-        field.isAccessible = true
-        val unsafe = field.get(null)
-        val method = unsafeClass.getMethod("allocateInstance", Class::class.java)
-        return method.invoke(unsafe, Bitmap::class.java) as Bitmap
+    @Test
+    fun replacedAnimatedLogoAndBackdropAreRetiredWhileExportOwnsThem() {
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        val first = createTestBitmap()
+        val second = createTestBitmap()
+        val replacement = createTestBitmap()
+        val backdrop = createTestBitmap()
+        vm.updateLogoAnimatedFrames(listOf(first, second))
+        vm.updateBackdropImage(backdrop)
+        vm.incrementActiveExportCount()
+        try {
+            vm.updateLogoAnimatedFrames(listOf(replacement))
+            vm.updateBackdropImage(null)
+            assertTrue(vm.isBitmapQueuedForRetirement(first))
+            assertTrue(vm.isBitmapQueuedForRetirement(second))
+            assertTrue(vm.isBitmapQueuedForRetirement(backdrop))
+        } finally {
+            vm.decrementActiveExportCount()
+            vm.terminateSession()
+        }
     }
 
     @Test
     fun testReplacingSourceImageDuringActiveRenderDefersRecycling() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmp1 = createTestBitmap()
@@ -94,7 +122,7 @@ class QrStudioViewModelBitmapLifecycleTest {
 
     @Test
     fun testActiveExportPreventsSupersededBitmapRecyclingUntilComplete() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val oldBmp = createTestBitmap()
@@ -131,7 +159,7 @@ class QrStudioViewModelBitmapLifecycleTest {
 
     @Test
     fun testSuccessivePreviewBitmapReplacementRetiresOldPreviewOnceRenderFinishes() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val preview1 = createTestBitmap()
@@ -154,7 +182,7 @@ class QrStudioViewModelBitmapLifecycleTest {
 
     @Test
     fun testTerminateSessionWithActiveRenderQueuesBitmapsUntilActiveRenderExits() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmpSrc = createTestBitmap()
@@ -195,7 +223,7 @@ class QrStudioViewModelBitmapLifecycleTest {
 
     @Test
     fun testBitmapsCurrentlyHeldInStateOrUndoSnapshotAreNeverDrained() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmpSrc = createTestBitmap()
@@ -226,7 +254,7 @@ class QrStudioViewModelBitmapLifecycleTest {
 
     @Test
     fun testLaunchExportJobTracksActiveExportCountAndDrainsOnCompletion() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmp = createTestBitmap()
@@ -252,7 +280,7 @@ class QrStudioViewModelBitmapLifecycleTest {
 
     @Test
     fun testTerminateSessionResetsActiveExportCountAndDrainsSupersededBitmaps() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmp = createTestBitmap()
@@ -265,7 +293,11 @@ class QrStudioViewModelBitmapLifecycleTest {
 
         vm.terminateSession()
 
-        assertEquals("terminateSession must reset activeExportCount to 0", 0, vm.getActiveExportCount())
-        assertFalse("terminateSession must immediately drain superseded bitmaps", vm.isBitmapQueuedForRetirement(bmp))
+        assertEquals("An outstanding reader owns its count until completion", 1, vm.getActiveExportCount())
+        assertTrue(vm.isBitmapQueuedForRetirement(bmp))
+        assertFalse(bmp.isRecycled)
+        vm.decrementActiveExportCount()
+        assertEquals(0,vm.getActiveExportCount())
+        assertFalse(vm.isBitmapQueuedForRetirement(bmp))
     }
 }

@@ -6,13 +6,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1"><img src="https://img.shields.io/badge/version-2.3.1-blue.svg" alt="Version 2.3.1" /></a>
-  <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform Support" /></a>
+  <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2"><img src="https://img.shields.io/badge/version-2.3.2-blue.svg" alt="Version 2.3.2" /></a>
+  <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform Support" /></a>
   <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-Android%20SDK%2035-purple.svg" alt="Kotlin Android SDK 35" /></a>
-  <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-green.svg" alt="Python 3.10+" /></a>
+  <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.11%2B-green.svg" alt="Python 3.11+" /></a>
   <a href="https://github.com/Tencent/ncnn"><img src="https://img.shields.io/badge/inference-Tencent%20NCNN%20Native%20C%2B%2B-orange.svg" alt="Tencent NCNN C++" /></a>
   <a href="https://www.vulkan.org/"><img src="https://img.shields.io/badge/compute-Vulkan%20GPU%20Accelerated-red.svg" alt="Vulkan Compute" /></a>
-  <a href="https://ed25519.cr.yp.to/"><img src="https://img.shields.io/badge/provenance-Ed25519-purple.svg" alt="Ed25519 Signatures" /></a>
+  <a href="https://ed25519.cr.yp.to/"><img src="https://img.shields.io/badge/provenance-update--manifest%20verification-purple.svg" alt="Ed25519 Signatures" /></a>
   <a href="https://datatracker.ietf.org/doc/html/rfc8785"><img src="https://img.shields.io/badge/spec-RFC%208785%20JCS-blueviolet.svg" alt="RFC 8785" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 License" /></a>
 </p>
@@ -21,12 +21,12 @@
 
 ## <img src="docs/images/icons/overview.svg" width="22" height="22" alt="" /> Executive Overview
 
-**VeilFrame** is an offline-native multimedia engineering, signal transformation, and privacy compilation workstation. Built from the ground up for zero-trust environments, VeilFrame eliminates cloud dependence while preserving precise media fidelity and auditability.
+**VeilFrame** is an offline-native multimedia engineering, signal transformation, and privacy compilation workstation. Media processing is designed to run locally; optional model downloads and app-update checks require network access. Fidelity and privacy guarantees vary by individual operation and its verification coverage.
 
 Originally architected as a specialized bitstream privacy sanitizer, VeilFrame has grown into a comprehensive workstation organizing **14 dedicated creative, computer vision, document, and forensic workspaces** under a single independent verification pipeline.
 
-> <img src="docs/images/icons/security.svg" width="16" height="16" alt="" /> **Zero Cloud Guarantee**<br>
-> VeilFrame operates entirely offline. It does not transmit telemetry, analytics, user media, or diagnostic crash reports to any external server. Every neural model, optical flow pass, document transform, and forensic audit is executed and verified locally on-device.
+> <img src="docs/images/icons/security.svg" width="16" height="16" alt="" /> **Offline-first processing**<br>
+> Android media transformations and local analysis are designed to run on-device. Optional downloads of neural models and app-update metadata use the network; these are not uploads of the user's media. Not every processed artifact is independently verified, and an on-device diagnostic is not proof of anonymity or perfect content fidelity.
 
 ---
 
@@ -47,7 +47,7 @@ To make VeilFrame's extensive toolset easy to navigate, its 14 workspaces are or
 ```
 
 ### 1. <img src="docs/images/icons/upscale.svg" width="18" height="18" alt="" /> AI & Neural Computer Vision
-High-throughput on-device neural processing powered exclusively by **native Tencent NCNN C++**, **Vulkan GPU compute**, and **LiteRT**, completely free of ONNX dependencies:
+High-throughput on-device neural processing powered by **native Tencent NCNN C++**, **Vulkan GPU compute**, and **LiteRT 2.5.0** (no ONNX Runtime dependency in the Android APK; optional downloaded OCRia-nano `v1.5.2` packs are loaded separately via OpenCV 5.1.0 DNN):
 * **AI Image Upscaler:** Native Real-ESRGAN super-resolution (2×, 3×, 4×) with dual Vulkan compute queues, smoothstep Hermite tiled streaming, and dynamic memory governance.
 * **Motion Lab:** AI neural frame synthesis powered by **RIFE v4** with a dedicated default **60 FPS target mode**, dynamic timestep scheduling, and OpenCV DIS/Farnebäck optical flow fallbacks.
 * **Background Remover & Lift & Shift Matting:** High-speed U^2-Net-P / MODNet NCNN segmentation and **ColorOS Lift & Shift** (`RembgModel.COLOROS_LIFT_SHIFT`, `image_matting_mobile.tflite` LiteRT GPU/XNNPACK) strictly inside Background Remover, with morphological trimap generation, guided alpha filtering, and interactive touch brush/eraser refinement.
@@ -55,19 +55,19 @@ High-throughput on-device neural processing powered exclusively by **native Tenc
 
 ### 2. <img src="docs/images/icons/video_studio.svg" width="18" height="18" alt="" /> Creative Media Processing & AI PII Redaction
 Local-first video and image post-processing with zero loss of control:
-* **Video Studio & Visual Compressor:** Powered by FFmpeg 8.1.7 (`--enable-libvidstab`) and Media3 ExoPlayer. Features sub-100ms instant preview via direct URIs, guaranteed universal YUV420p output encoding, timeline range trimming, **two-pass Pro `libvidstab` EIS** stabilization with full analysis/transform presets, **source-aware multi-aspect AI Auto-Reframe** (`9:16`, `4:5`, `1:1`, `3:4`, `4:3`, `16:9`), adaptive bitrate presets, and **tracked multi-modal temporal AI PII Auto-Redaction** (`avgblur` / `pixelate` / `drawbox`).
+* **Video Studio & Visual Compressor:** Powered by FFmpegKit 8.1.9 (`--enable-libvidstab`) and Media3 ExoPlayer. Features sub-100ms instant preview via direct URIs, guaranteed universal YUV420p output encoding, timeline range trimming, **two-pass Pro `libvidstab` EIS** stabilization with full analysis/transform presets, **source-aware multi-aspect AI Auto-Reframe** (`9:16`, `4:5`, `1:1`, `3:4`, `4:3`, `16:9`), adaptive bitrate presets, and **tracked multi-modal temporal AI PII Auto-Redaction** (`avgblur` / `pixelate` / `drawbox`).
 * **Image Studio & Creative Compressor:** Continuous quality scaling (1–100%), multi-lobe Lanczos-3 resampling, aspect-ratio cropping, official Passport 600×600 preset, color grading filters, EXIF scrubbing, and **multi-modal AI PII Auto-Redaction** across faces, plates/vehicles, screens/laptops, phones/documents, barcodes/QR, and sensitive OCR text.
 
 ### 3. <img src="docs/images/icons/document.svg" width="18" height="18" alt="" /> Document & Vector Studios
 Precision document manipulation and cryptographic signing:
-* **PDF Studio Hub:** Symmetrical 10-tool grid providing Merge, Split, Reorder, Rotate, Delete, Extract, Compress, Lock/Unlock, Watermark, and AcroForm processing.
+* **PDF Studio Hub:** 24-tool offline PDF workspace (`Organize`, `Convert & OCR`, `Security & Verify`, `Print & Forms`) covering Merge, Split, Reorder, Rotate, Delete, Extract Pages, Compress, PDF to Image (ZIP or individual, DPI/scale/max-edge/custom px), Image to PDF, Extract Text & OCR (36–360 DPI), PDF/Image to Excel/Word, Image to Searchable PDF, HTML to PDF (multi-page + SSRF guards), Office to PDF (DOCX/XLSX/PPTX/TXT), Lock (real AES-128/AES-256 with split user/owner passwords), Unlock, Watermark Studio, Visual Signature, Flatten, Metadata Edit/Strip (with XMP clearing), Print Studio (vector `LayerUtility` + raster bleed imposition), Fill Forms, and Verify PDF.
 * **Smooth Bézier Signature Pad:** Interactive on-screen signature pad with Catmull-Rom cubic Bézier curve smoothing, velocity-sensitive stroke width tapering, and 3.5× supersampled PDFBox vector export.
 * **Document Scanner:** Real-time EMA corner stabilization ($\alpha=0.4$, 4-hit hysteresis) eliminating quad jitter, interactive per-page exposure/contrast/saturation adjustment, and progressive multi-page PDF export.
 * **Offline Markdown Studio:** Offline GitHub Flavored Markdown (GFM) editor with live split-view preview, embedded KaTeX formulas, Mermaid diagrams, and one-click export to Markdown, PDF (with LibreOffice), and Word.
 
 ### 4. <img src="docs/images/icons/security.svg" width="18" height="18" alt="" /> Forensic Privacy & Sanitization
 Mathematical privacy compilation and bounded signal disruption:
-* **Video Privacy Sanitizer:** Bitstream SEI NAL scrubbing, physical Bayer CFA PRNU sensor dither, 2D DCT perceptual hash perturbation, and acoustic electrical network frequency (ENF) mains notch filtering.
+* **Video Privacy Sanitizer:** Metadata/bitstream sanitization and selectable FFmpeg temporal noise with optional scale/pad and audio handling. Noise injection is **not proven PRNU removal or camera unlinkability**; verify the selected mode's actual output.
 * **Image Privacy Compiler:** Deterministic 3-layer compilation with ConstantFill solid redaction, 8-bit sRGB quantization normalization, 7 Level-3 adversarial red-team probes, and a 5-contract QualityGate.
 * **Image Quality Forensics:** Independent computer vision evaluation analyzing Laplacian sharpness, Gaussian noise variance, dynamic range entropy, and exposure clipping without fabricated score fallbacks.
 
@@ -75,7 +75,7 @@ Mathematical privacy compilation and bounded signal disruption:
 Structured codebase compilation and zero-trust evidence validation:
 * **AI Context Bundler (`.aibundle` v1):** Zero-truncation codebase packaging compiler for LLMs and autonomous agents with priority knapsack token budgeting (32k–1M), explicit depth bounding, and structured repository summarization.
 * **Folder Forensics & Staged Duplicate Finder:** Selective `os.scandir()` traversal, SQLite3 indexing, and staged 3-tier duplicate detection (size $\to$ 16 KiB head/tail $\to$ full streaming SHA-256 verification).
-* **Cryptographic Provenance:** RFC 8785 Canonical JSON evidence manifests bound with Ed25519-SHA512 digital signatures and neutral initial verification dashboards.
+* **Cryptographic Provenance:** Android computes file SHA-256 and can verify an archive's signed update-style `manifest.json` against the embedded VeilFrame update public key. This does **not** sign media exports or authenticate archive members. Desktop/CLI evidence tools have separate contracts; do not infer their guarantees for Android.
 
 ---
 
@@ -96,8 +96,8 @@ flowchart TD
 
     subgraph Engines[" Local-Native Transformation Engines "]
         NCNN["Tencent NCNN C++ & Vulkan\n(Super-resolution, RIFE v4, U^2-Net-P)"]
-        CV["OpenCV 4.14 Native\n(DIS/Farnebäck, QuadStabilizer, Laplacian)"]
-        FFMPEG["FFmpeg 8.1.7 & Media3\n(YUV420p, Trimming, Compression)"]
+        CV["OpenCV 5.1.0 Native\n(DIS/Farnebäck, QuadStabilizer, Laplacian)"]
+        FFMPEG["FFmpegKit 8.1.9 & Media3\n(YUV420p, Trimming, Compression)"]
         DOC["PDFBox & Vector Engines\n(Bézier Signatures, GFM, KaTeX)"]
         SANITIZER["Forensic Signal Sanitizer\n(PRNU Dither, DCT Shift, ENF Notch)"]
     end
@@ -154,20 +154,23 @@ Artistic QR code generation and decoding:
 * **Pure Vector SVG & Scannability Gate (`ScanabilityValidator`):** XML `<path>` / `<rect>` SVG output (`SvgExporter`) and verification powered primarily by **WeChatQRCode CNN** with **Google ML Kit BarcodeScanning** fallback (and ZXing legacy host coverage).
 * **Live CameraX Scanner:** Real-time WeChatQRCode CNN detector with animated corner-bracket reticle (`QrScanOverlayView`) and safe payload parsing across 11 formats (Wi-Fi, UPI payments, URLs with query strings, contact cards, and plain text).
 
-### 5. <img src="docs/images/icons/document.svg" width="20" height="20" alt="" /> PDF Studio Hub & Smooth Vector Signature Pad
-All-in-one document suite with clean symmetry:
-* **Symmetrical 10-Card Hub:** Standardized `112dp` uniform cards covering Merge, Split, Reorder, Rotate, Delete, Extract Pages, Compress, Lock/Unlock, Watermark, and Form Filling.
+### 5. <img src="docs/images/icons/document.svg" width="20" height="20" alt="" /> PDF Studio Hub, Print Studio & Smooth Vector Signature Pad
+All-in-one offline document suite organized into 4 sections (24 tools in `ToolOperationRegistry.pdfOperations`):
+* **Organize (6 tools):** Merge, Split, Reorder, Rotate, Delete, and Extract Pages (PDF or WebP/PNG/JPEG images with custom DPI in a single unified scroll layout and pinned export action).
+* **Convert & OCR (9 tools):** Compress (lossless/raster), PDF to Image (ZIP archive or individual images, manual range/grid selection, custom DPI, scale %, max edge, custom px), Image to PDF (page sizes + custom DPI), Extract Text & OCR (36–360 DPI + page preview), PDF/Image to Excel/Word, Image to Searchable PDF, HTML to PDF (multi-page offscreen layout + SSRF guard), and Office to PDF (DOCX with bundled metric-compatible `Carlito` fonts and hanging bullet indents, XLSX, PPTX, TXT).
+* **Security & Verify (7 tools):** Verify PDF (PKIX/digital signature validation), Lock PDF (real AES-128 `V4/R4` and AES-256 `V5/R6` via `StandardProtectionPolicy.isPreferAES = true`, split user/owner passwords, and granular form-fill permissions), Unlock PDF, Watermark Studio, Visual Signature, Flatten PDF, and PDF Metadata (DocInfo edit & XMP stripping).
+* **Print & Forms (2 tools):** Print Studio (Booklet, 2-Up, 4-Up, Custom Grid, Cut & Stack, Cards, Mini-Zine, Crop & Resize, Bleed & Marks with vector `LayerUtility`/`PDFormXObject` export and raster DPI/JPEG/bleed fallback) and Fill Forms (AcroForm).
 * **Smooth Bézier Signature Pad (`SignaturePadView`):** Replaces jagged touch lines with Catmull-Rom cubic Bézier curve smoothing, velocity-sensitive stroke width tapering, and single-tap dot generation.
 * **3.5× Supersampled Vector Export:** Crisp anti-aliased PDFBox vector signature embedding, eliminating pixelation upon PDF placement.
 
 ### 6. <img src="docs/images/icons/document.svg" width="20" height="20" alt="" /> Document Scanner & Progressive PDF Exporter
-Offline camera document capture powered by OpenCV 4.14.0:
+Offline camera document capture powered by OpenCV 5.1.0:
 * **Real-Time QuadStabilizer:** Exponential Moving Average (EMA, $\alpha=0.4$) corner filtering with 48px tolerance and 4-hit hysteresis, eliminating viewfinder quad jitter and strobing.
 * **Per-Page Image Adjust Dialog:** Interactive adjustment for Exposure (−2..+2 stops), Contrast (0.5..2×), and Saturation (0..2×) backed by `cv/color/ColorEngine`.
 * **Progressive Multi-Page PDF:** Configurable page dimensions (A4, Letter, Legal), margins, and orientation.
 
 ### 7. <img src="docs/images/icons/video_studio.svg" width="20" height="20" alt="" /> Video Studio & Visual Compressor
-Dedicated video compression, editing, and privacy protection powered by FFmpeg 8.1.7 and Media3 ExoPlayer:
+Dedicated video compression, editing, and privacy protection powered by FFmpegKit 8.1.9 (`ffmpeg-kit-full-gpl`) and Media3 ExoPlayer:
 * **Sub-100ms Instant Preview:** Direct URI handoff to Media3 ExoPlayer eliminating intermediate disk copies and cache stalls.
 * **Universal YUV420p Compatibility:** Guaranteed `-pix_fmt yuv420p` encoding across all export paths for seamless playback on legacy hardware decoders and messaging apps.
 * **Two-Pass Pro EIS (`VideoStabilizerEngine` / `VideoEisDialog`):** Full two-pass FFmpeg `libvidstab` pipeline (`vidstabdetect` motion scan → `.trf` trajectory file → `vidstabtransform` + `unsharp` sharpening) with presets (`Handheld Walk`, `Action / Run`, `Cinema Pan`, `Tripod Lock`, `Fast 540p Mode`), tunable shakiness/accuracy/step size, smoothing (`0–30`), adaptive edge zoom (`optzoom`), `gauss`/`opt` camera path solvers, border keep/black fill, `bilinear`/`bicubic` warping, and virtual tripod lock.
@@ -191,7 +194,7 @@ Modernized Android shell aligning tactile physics with visual hierarchy:
 
 ### 9. <img src="docs/images/icons/security.svg" width="20" height="20" alt="" /> Video Privacy & Bounded Forensic Disruption
 Bounded orthogonal signal perturbations disrupting machine re-identification while preserving perceptual quality:
-* **Physical Bayer CFA PRNU Sensor Dither:** Neutralizes sensor-level silicon fingerprinting.
+* **Video sensor-pattern disruption (unverified):** Current Android video path uses FFmpeg temporal noise and optional scale/pad. It has **no independent camera-attribution resistance result**, and does not implement physical Bayer CFA PRNU subtraction.
 * **2D DCT Transform Perturbation:** Modifies frequency-domain perceptual hashes.
 * **Acoustic ENF Mains Filter:** High-Q multi-order IIR notch filters targeting 50 Hz, 60 Hz, 100 Hz, and 120 Hz power-grid hums.
 * **Three-Tier QualityGate:** Enforces Mean SSIM $\ge 0.95$, Tail P5 SSIM $\ge 0.90$, Worst-Case SSIM $\ge 0.85$, Mean PSNR $\ge 30.0\text{ dB}$, and strictly monotonic presentation timestamps.
@@ -230,20 +233,22 @@ Integrated offline GitHub Flavored Markdown workspace:
 
 ## <img src="docs/images/icons/downloads.svg" width="22" height="22" alt="" /> Downloads & Installation
 
-Pre-built release packages are available on the [GitHub Releases Page](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1):
+Pre-built release packages are available on the [GitHub Releases Page](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2):
+
+> **Desktop & macOS Status:** Windows, Linux, macOS desktop builds, and universal Python wheel releases are **discontinued for now** (their CI build jobs are automatically skipped until code changes happen in desktop/macOS/Python source files). Release `v2.3.2` publishes **Android ARM64 only**; the last published desktop/macOS/Python builds are on `v2.3.1`.
 
 | Platform | Package / Asset | Target Architecture | Notes |
 |---|---|---|---|
-| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (API 26+) | Full native NCNN C++, Vulkan compute, MediaStore sync |
-| **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11) | Standalone desktop GUI & CLI executable |
-| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) | System desktop package with launcher integration |
-| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 | Portable standalone binary bundle |
-| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Apple Silicon (M1/M2/M3/M4) | Signed desktop application bundle |
-| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Apple Silicon (M1/M2/M3/M4) | Portable standalone executable bundle |
-| **Python Package** | `veilframe-2.3.1-py3-none-any.whl` | Universal (`pip install`) | CLI and headless transformation engine |
+| **Android** | `VeilFrame-android-arm64-v8a.apk` | ARM64-v8a (Android 13+ / API 33+) | Active release; full native NCNN C++, Vulkan compute, MediaStore sync (breaking raise from API 26; Android 8–12 unsupported) |
+| **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11) | Discontinued for now (last build: `v2.3.1`) |
+| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) | Discontinued for now (last build: `v2.3.1`) |
+| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 | Discontinued for now (last build: `v2.3.1`) |
+| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Apple Silicon (M1/M2/M3/M4) | Discontinued for now (last build: `v2.3.1`) |
+| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Apple Silicon (M1/M2/M3/M4) | Discontinued for now (last build: `v2.3.1`) |
+| **Python Package** | `veilframe-2.3.1-py3-none-any.whl` | Universal (`pip install`) | Discontinued for now (last build: `v2.3.1`) |
 
 ```bash
-# Install Python package from wheel
+# Install last published Python package from wheel (desktop/CLI builds are paused)
 pip install veilframe-2.3.1-py3-none-any.whl
 
 # Or install from source
@@ -318,7 +323,7 @@ VeilFrame provides three mathematically calibrated presets for forensic sanitiza
 
 ## <img src="docs/images/icons/manifest.svg" width="22" height="22" alt="" /> Cryptographic Evidence Manifest
 
-Every sanitized output generates an RFC 8785 canonical JSON manifest cryptographically signed with Ed25519:
+The following is an **illustrative evidence-manifest schema**, not a statement that every Android export produces it. The Android app currently hashes files and verifies signed update-style manifests against its app-pinned public key using platform-native Ed25519 JCA support (`minSdk = 33`, Android 13+); **it does not generate Ed25519 signatures for exported photos/videos, sign arbitrary manifests, or verify the SHA-256 of every ZIP member against a manifest**. Desktop/CLI signing and canonicalization must be validated independently from this mobile workflow:
 
 ```json
 {
@@ -368,7 +373,7 @@ mypy veilframe
 
 ## <img src="docs/images/icons/limitations.svg" width="22" height="22" alt="" /> Limitations & Non-Guarantees
 
-1. **Semantic Content:** VeilFrame neutralizes physical sensor fingerprints, acoustic power-grid hums, container metadata, and identified regions of interest. It cannot redact spoken dialogue or contextual visual cues that are not explicitly masked.
+1. **Privacy limits:** Metadata scrubbing, optional temporal noise, and selected PII masks do not prove camera anonymity or removal of every identifier. In particular, video FFmpeg noise is not a validated sensor-fingerprint removal method; missed detections, speech and contextual visual cues can remain.
 2. **Extreme Adversaries:** Against manual human analysts with out-of-band context, visual surroundings that are left unredacted may still provide contextual clues.
 3. **Lossless Bit-for-Bit Identity:** Bounded forensic signal perturbation intentionally modifies pixel values within strict perceptual budgets; for 100% bitstream identity preservation, select the privacy-preserving or identity-preserving mode.
 
@@ -378,3 +383,5 @@ mypy veilframe
 
 * **License:** [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
 * **Security Policy:** See [SECURITY.md](SECURITY.md) for vulnerability disclosure procedures and threat model documentation.
+
+**JPEG codec attribution:** This software is based in part on the work of the Independent JPEG Group. The original-resolution JPEG encoder uses the classic libjpeg API from [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo/tree/7b4993786d856cbccabfc0ed2f923ba000e326cc), built from its pinned upstream source.

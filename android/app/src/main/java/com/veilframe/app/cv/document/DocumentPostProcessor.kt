@@ -50,14 +50,17 @@ object DocumentPostProcessor {
         }
 
         val is4Channel = src.channels() == 4
-        val bgr = Mat()
+        val bgrRaw = Mat()
         if (is4Channel) {
-            Imgproc.cvtColor(src, bgr, Imgproc.COLOR_BGRA2BGR)
+            Imgproc.cvtColor(src, bgrRaw, Imgproc.COLOR_BGRA2BGR)
         } else if (src.channels() == 1) {
-            Imgproc.cvtColor(src, bgr, Imgproc.COLOR_GRAY2BGR)
+            Imgproc.cvtColor(src, bgrRaw, Imgproc.COLOR_GRAY2BGR)
         } else {
-            src.copyTo(bgr)
+            src.copyTo(bgrRaw)
         }
+        // FairScan WhiteBalance: bright-paper median + CIELab top-chroma smoothstep ramp
+        val bgr = applyPaperWhiteBalance(bgrRaw)
+        bgrRaw.release()
 
         val lab = Mat()
         Imgproc.cvtColor(bgr, lab, Imgproc.COLOR_BGR2Lab)
@@ -175,30 +178,506 @@ object DocumentPostProcessor {
     }
 
     /**
-     * Grayscale document enhancement using log-space multi-scale Retinex,
-     * bright tone exp() compensation, mode white stretching, and bilateral smoothing.
+     * Clean-room crisp document enhancement (Apache-2.0 OpenCV 5.1.0 math):
+     * 1. Estimates smooth illumination envelope on a downscaled copy via morphological close
+     *    followed by Gaussian blur (ignores ink strokes and small show-through rings).
+     * 2. Divides luminance by the envelope to flatten uneven shadows and vignette.
+     * 3. Applies an adaptive soft white-point Hermite/gamma LUT so paper grain and faint
+     *    reverse-page bleed-through fade smoothly to pure white (255) while preserving
+     *    anti-aliased stroke edges and thin ruling lines (no jagged binary thresholding).
+     * 4. When [preserveInkColor] is true, gates attenuated YCrCb chrominance strictly onto
+     *    darker ink pixels so white paper stays neutral (255,255,255) while blue pen,
+     *    stamps, and signatures retain subtle natural color.
      */
-    fun enhanceGrayscaleImage(img: Mat): Mat {
-        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || img.nativeObj == 0L) {
-            return if (img.nativeObj != 0L) img.clone() else img
+    fun enhanceCrispDocument(src: Mat, preserveInkColor: Boolean = false): Mat {
+        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
+            return if (src.nativeObj != 0L) src.clone() else src
         }
-        val gray = flattenedGrayscale(img)
-        val is4Channel = img.channels() == 4
-        val result = Mat()
-        if (is4Channel) {
-            Imgproc.cvtColor(gray, result, Imgproc.COLOR_GRAY2BGRA)
-        } else if (img.channels() == 3) {
-            Imgproc.cvtColor(gray, result, Imgproc.COLOR_GRAY2BGR)
-        } else {
-            gray.copyTo(result)
+
+        val is4Channel = src.channels() == 4
+        val is1Channel = src.channels() == 1
+        val bgr = Mat()
+        val gray = Mat()
+        val small = Mat()
+        val bgSmall = Mat()
+        val bg = Mat()
+        val grayF = Mat()
+        val flatGrayF = Mat()
+        val flatGrayU8 = Mat()
+        val lut = Mat(1, 256, CvType.CV_8UC1)
+        val outGray = Mat()
+        try {
+            when {
+                is4Channel -> {
+                    Imgproc.cvtColor(src, bgr, Imgproc.COLOR_BGRA2BGR)
+                    Imgproc.cvtColor(bgr, gray, Imgproc.COLOR_BGR2GRAY)
+                }
+                is1Channel -> {
+                    src.copyTo(gray)
+                    Imgproc.cvtColor(gray, bgr, Imgproc.COLOR_GRAY2BGR)
+                }
+                else -> {
+                    src.copyTo(bgr)
+                    Imgproc.cvtColor(bgr, gray, Imgproc.COLOR_BGR2GRAY)
+                }
+            }
+
+            // Step 1: Smooth illumination envelope at <= 640px working edge.
+            val maxDim = max(gray.cols(), gray.rows()).toDouble()
+            val workScale = min(1.0, 640.0 / max(1.0, maxDim))
+            val sw = max(1.0, (gray.cols() * workScale).roundToInt().toDouble())
+            val sh = max(1.0, (gray.rows() * workScale).roundToInt().toDouble())
+            Imgproc.resize(gray, small, Size(sw, sh), 0.0, 0.0, Imgproc.INTER_AREA)
+
+            val smallMax = max(sw, sh)
+            val kClose = (smallMax * 0.025).roundToInt().coerceIn(9, 27) or 1
+            val closeKernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(kClose.toDouble(), kClose.toDouble()))
+            try {
+                Imgproc.morphologyEx(small, bgSmall, Imgproc.MORPH_CLOSE, closeKernel)
+            } finally {
+                closeKernel.release()
+            }
+            val kBlur = (smallMax * 0.055).roundToInt().coerceIn(15, 51) or 1
+            Imgproc.GaussianBlur(bgSmall, bgSmall, Size(kBlur.toDouble(), kBlur.toDouble()), 0.0)
+            Imgproc.resize(bgSmall, bg, gray.size(), 0.0, 0.0, Imgproc.INTER_LINEAR)
+
+            // Step 2: Illumination division normalization.
+            gray.convertTo(grayF, CvType.CV_32F)
+            val bgF = Mat()
+            try {
+                bg.convertTo(bgF, CvType.CV_32F)
+                Core.max(bgF, Scalar(12.0), bgF)
+                Core.divide(grayF, bgF, flatGrayF, 255.0)
+            } finally {
+                bgF.release()
+            }
+            Core.min(flatGrayF, Scalar(255.0), flatGrayF)
+            Core.max(flatGrayF, Scalar(0.0), flatGrayF)
+            flatGrayF.convertTo(flatGrayU8, CvType.CV_8U)
+
+            // Step 3: Adaptive soft white-point Hermite/gamma LUT.
+            val q = quantiles(flatGrayF, doubleArrayOf(0.01, 0.50, 0.85))
+            val (bPt, wPt) = computeCrispTonePoints(p01 = q[0], p50 = q[1], p85 = q[2])
+            if (wPt - bPt < 25.0) {
+                flatGrayU8.copyTo(outGray)
+            } else {
+                val lutData = buildCrispToneLut(blackPoint = bPt, whitePoint = wPt, gamma = 1.25)
+                lut.put(0, 0, lutData)
+                Core.LUT(flatGrayU8, lut, outGray)
+            }
+
+            if (!preserveInkColor || is1Channel) {
+                val result = Mat()
+                when {
+                    is4Channel -> Imgproc.cvtColor(outGray, result, Imgproc.COLOR_GRAY2BGRA)
+                    is1Channel -> outGray.copyTo(result)
+                    else -> Imgproc.cvtColor(outGray, result, Imgproc.COLOR_GRAY2BGR)
+                }
+                return result
+            }
+
+            // Step 4: YCrCb dark-ink chroma preservation (pure neutral paper at whitePoint..255).
+            val ycrcb = Mat()
+            val outBgr = Mat()
+            val planes = ArrayList<Mat>(3)
+            val crF = Mat()
+            val cbF = Mat()
+            val gate = Mat()
+            val oneMinusGate = Mat()
+            val invSpan = 1.0 / max(1.0, wPt - 105.0)
+            try {
+                Imgproc.cvtColor(bgr, ycrcb, Imgproc.COLOR_BGR2YCrCb)
+                Core.split(ycrcb, planes)
+                // gate = smoothstep(clamp((flatGray - 105) / (wPt - 105), 0, 1))
+                Core.subtract(flatGrayF, Scalar(105.0), gate)
+                Core.multiply(gate, Scalar(invSpan), gate)
+                Core.min(gate, Scalar(1.0), gate)
+                Core.max(gate, Scalar(0.0), gate)
+                val gateSq = Mat()
+                val threeMinusTwo = Mat()
+                try {
+                    Core.multiply(gate, gate, gateSq)
+                    Core.multiply(gate, Scalar(-2.0), threeMinusTwo)
+                    Core.add(threeMinusTwo, Scalar(3.0), threeMinusTwo)
+                    Core.multiply(gateSq, threeMinusTwo, gate)
+                } finally {
+                    gateSq.release()
+                    threeMinusTwo.release()
+                }
+                Core.multiply(gate, Scalar(-0.75), oneMinusGate)
+                Core.add(oneMinusGate, Scalar(0.75), oneMinusGate)
+
+                planes[1].convertTo(crF, CvType.CV_32F)
+                planes[2].convertTo(cbF, CvType.CV_32F)
+                Core.subtract(crF, Scalar(128.0), crF)
+                Core.subtract(cbF, Scalar(128.0), cbF)
+                Core.multiply(crF, oneMinusGate, crF)
+                Core.multiply(cbF, oneMinusGate, cbF)
+                Core.add(crF, Scalar(128.0), crF)
+                Core.add(cbF, Scalar(128.0), cbF)
+                Core.min(crF, Scalar(255.0), crF)
+                Core.max(crF, Scalar(0.0), crF)
+                Core.min(cbF, Scalar(255.0), cbF)
+                Core.max(cbF, Scalar(0.0), cbF)
+
+                outGray.copyTo(planes[0])
+                crF.convertTo(planes[1], CvType.CV_8U)
+                cbF.convertTo(planes[2], CvType.CV_8U)
+                Core.merge(planes, ycrcb)
+                Imgproc.cvtColor(ycrcb, outBgr, Imgproc.COLOR_YCrCb2BGR)
+
+                if (is4Channel) {
+                    val resultBgra = Mat()
+                    Imgproc.cvtColor(outBgr, resultBgra, Imgproc.COLOR_BGR2BGRA)
+                    outBgr.release()
+                    return resultBgra
+                }
+                return outBgr
+            } finally {
+                ycrcb.release()
+                planes.forEach { it.release() }
+                crF.release()
+                cbF.release()
+                gate.release()
+                oneMinusGate.release()
+            }
+        } finally {
+            bgr.release()
+            gray.release()
+            small.release()
+            bgSmall.release()
+            bg.release()
+            grayF.release()
+            flatGrayF.release()
+            flatGrayU8.release()
+            lut.release()
+            outGray.release()
         }
-        gray.release()
-        return result
     }
 
     /**
-     * Crisp black-and-white binarization using Sauvola dynamic local thresholding
-     * with flatFill protection for large ink blocks and hole filling.
+     * Pure-Kotlin adaptive tone points for [enhanceCrispDocument].
+     * Light paper and faint show-through sit near 215..255 after illumination division;
+     * ink strokes sit below ~140. Clamps safely across blank, dim, and high-contrast pages.
+     */
+    internal fun computeCrispTonePoints(p01: Double, p50: Double, p85: Double): Pair<Double, Double> {
+        val whitePoint = if (p50 > 225.0) {
+            min(222.0, p50 - 18.0).coerceIn(195.0, 232.0)
+        } else {
+            (p85 - 24.0).coerceIn(195.0, 238.0)
+        }
+        val blackPoint = max(42.0, p01 * 0.7).coerceIn(18.0, 85.0)
+        return blackPoint to whitePoint
+    }
+
+    /** Pure-Kotlin monotonic 256-entry soft white-clipping Hermite/gamma LUT. */
+    internal fun buildCrispToneLut(blackPoint: Double, whitePoint: Double, gamma: Double = 1.25): ByteArray {
+        val span = max(1.0, whitePoint - blackPoint)
+        return ByteArray(256) { i ->
+            val t = ((i - blackPoint) / span).coerceIn(0.0, 1.0)
+            val tg = Math.pow(t, gamma)
+            val ts = tg * tg * (3.0 - 2.0 * tg)
+            val out = (0.55 * tg + 0.45 * ts).coerceIn(0.0, 1.0) * 255.0
+            out.roundToInt().coerceIn(0, 255).toByte()
+        }
+    }
+
+    /**
+     * Estimates document sharpness using Laplacian variance on a bounded grayscale image.
+     * Higher values indicate crisper text edges; values below ~40–60 on normal text pages
+     * generally indicate motion blur or defocus. Returns -1.0 when native OpenCV is unavailable.
+     */
+    fun estimateSharpness(src: Mat): Double {
+        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
+            return -1.0
+        }
+        val gray = Mat()
+        val small = Mat()
+        val lap = Mat()
+        val mean = org.opencv.core.MatOfDouble()
+        val std = org.opencv.core.MatOfDouble()
+        return try {
+            when (src.channels()) {
+                4 -> Imgproc.cvtColor(src, gray, Imgproc.COLOR_BGRA2GRAY)
+                3 -> Imgproc.cvtColor(src, gray, Imgproc.COLOR_BGR2GRAY)
+                else -> src.copyTo(gray)
+            }
+            val maxDim = max(gray.cols(), gray.rows()).toDouble()
+            if (maxDim > 800.0) {
+                val sc = 800.0 / maxDim
+                Imgproc.resize(
+                    gray,
+                    small,
+                    Size(max(1.0, gray.cols() * sc), max(1.0, gray.rows() * sc)),
+                    0.0,
+                    0.0,
+                    Imgproc.INTER_AREA,
+                )
+            } else {
+                gray.copyTo(small)
+            }
+            Imgproc.Laplacian(small, lap, CvType.CV_64F)
+            Core.meanStdDev(lap, mean, std)
+            val s = std.toArray().firstOrNull() ?: 0.0
+            s * s
+        } finally {
+            gray.release()
+            small.release()
+            lap.release()
+            mean.release()
+            std.release()
+        }
+    }
+
+    /**
+     * Clean-room ink-saving document scan: starts from pure-white illumination-flattened
+     * grayscale and lifts dark ink toward economical charcoal via a monotonic concave LUT
+     * so printed text stays crisp while using substantially less toner.
+     */
+    fun enhanceInkSaving(src: Mat, inkFloor: Int = 58, gamma: Double = 0.65): Mat {
+        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
+            return if (src.nativeObj != 0L) src.clone() else src
+        }
+        val crisp = enhanceCrispDocument(src, preserveInkColor = false)
+        val gray = Mat()
+        val lut = Mat(1, 256, CvType.CV_8UC1)
+        val mapped = Mat()
+        return try {
+            when (crisp.channels()) {
+                4 -> Imgproc.cvtColor(crisp, gray, Imgproc.COLOR_BGRA2GRAY)
+                3 -> Imgproc.cvtColor(crisp, gray, Imgproc.COLOR_BGR2GRAY)
+                else -> crisp.copyTo(gray)
+            }
+            lut.put(0, 0, buildInkSavingLut(inkFloor = inkFloor, gamma = gamma))
+            Core.LUT(gray, lut, mapped)
+            val result = Mat()
+            when {
+                src.channels() == 4 -> Imgproc.cvtColor(mapped, result, Imgproc.COLOR_GRAY2BGRA)
+                src.channels() == 3 -> Imgproc.cvtColor(mapped, result, Imgproc.COLOR_GRAY2BGR)
+                else -> mapped.copyTo(result)
+            }
+            result
+        } finally {
+            crisp.release()
+            gray.release()
+            lut.release()
+            mapped.release()
+        }
+    }
+
+    /** Pure-Kotlin monotonic 256-entry LUT lifting dark ink while keeping paper at 255. */
+    internal fun buildInkSavingLut(inkFloor: Int = 58, gamma: Double = 0.65): ByteArray {
+        val floor = inkFloor.coerceIn(0, 140).toDouble()
+        val span = 255.0 - floor
+        return ByteArray(256) { i ->
+            val t = (i / 255.0).coerceIn(0.0, 1.0)
+            val out = if (i == 255) 255.0 else floor + span * Math.pow(t, gamma)
+            out.roundToInt().coerceIn(0, 255).toByte()
+        }
+    }
+
+    /** Tuned edge-gated unsharp parameters selected by [computeAdaptiveSharpParams]. */
+    data class AdaptiveSharpParams(
+        val amount: Double,
+        val sigma: Double,
+        val edgeThreshold: Double,
+    )
+
+    internal val DEFAULT_SHARP_PARAMS = AdaptiveSharpParams(
+        amount = 0.65,
+        sigma = 1.0,
+        edgeThreshold = 10.0,
+    )
+
+    /**
+     * Pure, unit-testable blur-adaptive unsharp parameter selector backed by [com.veilframe.app.cv.analysis.BlurAnalyzer].
+     *
+     * - Sharp pages (`laplacianVar >= 280`) stay at gentle baseline `(0.65, 1.0, 10.0)`.
+     * - Defocused pages smoothly ramp toward `(1.75, 1.70, 4.0)` (calibrated on synthetic +
+     *   real printed/handwritten scans; zero tiling or checkerboard artifacts).
+     * - Directional motion blur (high Sobel anisotropy) damps the boost so horizontal/vertical
+     *   smear edges do not accumulate harsh ringing halos.
+     */
+    internal fun computeAdaptiveSharpParams(
+        rawMetrics: com.veilframe.app.cv.analysis.BlurAnalyzer.RawMetrics,
+        baseAmount: Double = DEFAULT_SHARP_PARAMS.amount,
+        baseSigma: Double = DEFAULT_SHARP_PARAMS.sigma,
+        baseThreshold: Double = DEFAULT_SHARP_PARAMS.edgeThreshold,
+    ): AdaptiveSharpParams {
+        val lapVar = rawMetrics.varianceOfLaplacian
+        val gx = rawMetrics.gradientEnergyX
+        val gy = rawMetrics.gradientEnergyY
+        if (!lapVar.isFinite() || lapVar < 0.0 || (gx + gy) < 1.0) {
+            return AdaptiveSharpParams(baseAmount, baseSigma, baseThreshold)
+        }
+        val report = com.veilframe.app.cv.analysis.BlurAnalyzer.combine(rawMetrics)
+        // Skip boost on pages already scored SHARP unless Laplacian variance itself dipped low.
+        if (lapVar >= 280.0) {
+            return AdaptiveSharpParams(baseAmount, baseSigma, baseThreshold)
+        }
+        val blurRatio = ((280.0 - lapVar) / (280.0 - 45.0)).coerceIn(0.0, 1.0)
+        val maxDir = max(gx, gy)
+        val anisotropy = if (maxDir <= 1e-9) 0.0 else kotlin.math.abs(gx - gy) / maxDir
+        // High anisotropy indicates directional motion blur rather than isotropic defocus.
+        val motionDamp = (1.0 - 0.7 * max(0.0, anisotropy - 0.25) / 0.55).coerceIn(0.35, 1.0)
+        // Ensure BlurAnalyzer's combined score agrees the page is not crisp before aggressive boost.
+        val effective = (blurRatio * motionDamp * if (report.sharpnessScore >= 95) 0.0 else 1.0).coerceIn(0.0, 1.0)
+        return AdaptiveSharpParams(
+            amount = baseAmount + (1.75 - baseAmount) * effective,
+            sigma = baseSigma + (1.7 - baseSigma) * effective,
+            edgeThreshold = baseThreshold - (baseThreshold - 4.0) * effective,
+        )
+    }
+
+    /**
+     * Clean-room blur-adaptive edge-gated unsharp sharpening on top of [enhanceCrispDocument].
+     * Uses [com.veilframe.app.cv.analysis.BlurAnalyzer] and directional gradient energy on a
+     * bounded working copy (`<= 800 px`) to leave sharp pages untouched at gentle defaults while
+     * recovering mild/moderate defocus without halos or noise on pure white paper.
+     */
+    fun enhanceSharpText(
+        src: Mat,
+        preserveInkColor: Boolean = true,
+        amount: Double = DEFAULT_SHARP_PARAMS.amount,
+        sigma: Double = DEFAULT_SHARP_PARAMS.sigma,
+        edgeThreshold: Double = DEFAULT_SHARP_PARAMS.edgeThreshold,
+        adaptiveToBlur: Boolean = true,
+    ): Mat {
+        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
+            return if (src.nativeObj != 0L) src.clone() else src
+        }
+        val crisp = enhanceCrispDocument(src, preserveInkColor = preserveInkColor)
+        val is4Channel = src.channels() == 4
+        val is1Channel = src.channels() == 1
+        val bgr = Mat()
+        val ycrcb = Mat()
+        val planes = ArrayList<Mat>(3)
+        val yF = Mat()
+        val blurF = Mat()
+        val detail = Mat()
+        val absDetail = Mat()
+        val gate = Mat()
+        val boost = Mat()
+        val outY = Mat()
+        return try {
+            val lumaSrc: Mat
+            if (!preserveInkColor || is1Channel) {
+                when (crisp.channels()) {
+                    4 -> Imgproc.cvtColor(crisp, bgr, Imgproc.COLOR_BGRA2BGR)
+                    3 -> crisp.copyTo(bgr)
+                    else -> {
+                        crisp.copyTo(bgr)
+                    }
+                }
+                if (bgr.channels() == 3) {
+                    val g = Mat()
+                    Imgproc.cvtColor(bgr, g, Imgproc.COLOR_BGR2GRAY)
+                    lumaSrc = g
+                } else {
+                    lumaSrc = bgr.clone()
+                }
+            } else {
+                if (is4Channel) Imgproc.cvtColor(crisp, bgr, Imgproc.COLOR_BGRA2BGR) else crisp.copyTo(bgr)
+                Imgproc.cvtColor(bgr, ycrcb, Imgproc.COLOR_BGR2YCrCb)
+                Core.split(ycrcb, planes)
+                lumaSrc = planes[0].clone()
+            }
+            try {
+                val chosen = if (adaptiveToBlur) {
+                    val small = Mat()
+                    try {
+                        val maxDim = max(lumaSrc.cols(), lumaSrc.rows()).toDouble()
+                        if (maxDim > 800.0) {
+                            val sc = 800.0 / maxDim
+                            Imgproc.resize(
+                                lumaSrc,
+                                small,
+                                Size(max(1.0, lumaSrc.cols() * sc), max(1.0, lumaSrc.rows() * sc)),
+                                0.0,
+                                0.0,
+                                Imgproc.INTER_AREA,
+                            )
+                        } else {
+                            lumaSrc.copyTo(small)
+                        }
+                        val lapVar = estimateSharpness(small)
+                        val (gx, gy) = com.veilframe.app.cv.edges.EdgeDetector.directionalGradientEnergy(small)
+                        val raw = com.veilframe.app.cv.analysis.BlurAnalyzer.RawMetrics(
+                            varianceOfLaplacian = lapVar.coerceAtLeast(0.0),
+                            gradientEnergy = (gx + gy) / 2.0,
+                            tenengrad = gx * gx + gy * gy,
+                            gradientEnergyX = gx,
+                            gradientEnergyY = gy,
+                        )
+                        computeAdaptiveSharpParams(raw, amount, sigma, edgeThreshold)
+                    } finally {
+                        small.release()
+                    }
+                } else {
+                    AdaptiveSharpParams(amount, sigma, edgeThreshold)
+                }
+
+                lumaSrc.convertTo(yF, CvType.CV_32F)
+                Imgproc.GaussianBlur(yF, blurF, Size(0.0, 0.0), chosen.sigma)
+                Core.subtract(yF, blurF, detail)
+                Core.absdiff(yF, blurF, absDetail)
+                Core.subtract(absDetail, Scalar(chosen.edgeThreshold), gate)
+                Core.multiply(gate, Scalar(1.0 / 16.0), gate)
+                Core.min(gate, Scalar(1.0), gate)
+                Core.max(gate, Scalar(0.0), gate)
+                Core.multiply(detail, gate, boost)
+                Core.addWeighted(yF, 1.0, boost, chosen.amount, 0.0, yF)
+                Core.min(yF, Scalar(255.0), yF)
+                Core.max(yF, Scalar(0.0), yF)
+                yF.convertTo(outY, CvType.CV_8U)
+            } finally {
+                lumaSrc.release()
+            }
+
+            val result = Mat()
+            if (!preserveInkColor || is1Channel) {
+                when {
+                    is4Channel -> Imgproc.cvtColor(outY, result, Imgproc.COLOR_GRAY2BGRA)
+                    is1Channel -> outY.copyTo(result)
+                    else -> Imgproc.cvtColor(outY, result, Imgproc.COLOR_GRAY2BGR)
+                }
+            } else {
+                outY.copyTo(planes[0])
+                Core.merge(planes, ycrcb)
+                val outBgr = Mat()
+                try {
+                    Imgproc.cvtColor(ycrcb, outBgr, Imgproc.COLOR_YCrCb2BGR)
+                    if (is4Channel) Imgproc.cvtColor(outBgr, result, Imgproc.COLOR_BGR2BGRA) else outBgr.copyTo(result)
+                } finally {
+                    outBgr.release()
+                }
+            }
+            result
+        } finally {
+            crisp.release()
+            bgr.release()
+            ycrcb.release()
+            planes.forEach { it.release() }
+            yF.release()
+            blurF.release()
+            detail.release()
+            absDetail.release()
+            gate.release()
+            boost.release()
+            outY.release()
+        }
+    }
+
+    /**
+     * Grayscale document enhancement using clean-room morphological illumination division
+     * and soft white-point clipping to eliminate shadows and faint show-through while
+     * keeping smooth anti-aliased strokes.
+     */
+    fun enhanceGrayscaleImage(img: Mat): Mat = enhanceCrispDocument(img, preserveInkColor = false)
+
+    /**
+     * Crisp black-and-white binarization using Wolf-Jolion dynamic local thresholding
+     * with flatFill protection, hole filling, and connected-component tiny-speckle removal.
      */
     fun binarizeDocument(img: Mat, upscaleTo: Long = 0L): Mat {
         if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || img.nativeObj == 0L) {
@@ -222,6 +701,7 @@ object DocumentPostProcessor {
         Core.subtract(binary, fill, binary)
         fillHoles(binary, fill, window)
         fill.release()
+        removeTinySpeckles(binary)
 
         val is4Channel = img.channels() == 4
         val result = Mat()
@@ -234,6 +714,57 @@ object DocumentPostProcessor {
         }
         binary.release()
         return result
+    }
+
+    /**
+     * Removes isolated tiny dark dust speckles on white binary documents via
+     * 8-connected component stats (`area <= maxAreaPx && w <= maxBoxDimPx && h <= maxBoxDimPx`).
+     * Preserves punctuation, diacritics, and thin glyph strokes.
+     */
+    private fun removeTinySpeckles(binary: Mat, maxAreaPx: Int = 4, maxBoxDimPx: Int = 3) {
+        if (binary.empty() || binary.type() != CvType.CV_8UC1) return
+        val inv = Mat()
+        val labels = Mat()
+        val stats = Mat()
+        val centroids = Mat()
+        try {
+            Core.bitwise_not(binary, inv)
+            val numLabels = Imgproc.connectedComponentsWithStats(inv, labels, stats, centroids, 8, CvType.CV_32S)
+            if (numLabels <= 1) return
+            val statsCols = stats.cols()
+            val statsBuf = IntArray(numLabels * statsCols)
+            stats.get(0, 0, statsBuf)
+            val remove = BooleanArray(numLabels)
+            var anyRemove = false
+            for (lbl in 1 until numLabels) {
+                val off = lbl * statsCols
+                val w = statsBuf[off + Imgproc.CC_STAT_WIDTH]
+                val h = statsBuf[off + Imgproc.CC_STAT_HEIGHT]
+                val area = statsBuf[off + Imgproc.CC_STAT_AREA]
+                if (area <= maxAreaPx && w <= maxBoxDimPx && h <= maxBoxDimPx) {
+                    remove[lbl] = true
+                    anyRemove = true
+                }
+            }
+            if (!anyRemove) return
+            val count = binary.rows() * binary.cols()
+            val labelsBuf = IntArray(count)
+            val binBuf = ByteArray(count)
+            labels.get(0, 0, labelsBuf)
+            binary.get(0, 0, binBuf)
+            for (i in 0 until count) {
+                val lbl = labelsBuf[i]
+                if (lbl > 0 && remove[lbl]) {
+                    binBuf[i] = 255.toByte()
+                }
+            }
+            binary.put(0, 0, binBuf)
+        } finally {
+            inv.release()
+            labels.release()
+            stats.release()
+            centroids.release()
+        }
     }
 
     private fun flattenedGrayscale(img: Mat): Mat {
@@ -294,18 +825,30 @@ object DocumentPostProcessor {
 
         // Stretch toward white
         val hist = Mat()
-        Imgproc.calcHist(listOf(result8u), MatOfInt(0), Mat(), hist, MatOfInt(256), MatOfFloat(0f, 256f))
+        val channels = MatOfInt(0)
+        val maskEmpty = Mat()
+        val histSize = MatOfInt(256)
+        val histRange = MatOfFloat(0f, 256f)
+        val bins = try {
+            Imgproc.calcHist(ArrayList(listOf(result8u)), channels, maskEmpty, hist, histSize, histRange)
+            readHistogramBins256(hist)
+        } finally {
+            channels.release()
+            maskEmpty.release()
+            histSize.release()
+            histRange.release()
+            hist.release()
+        }
 
         var modeVal = 220
         var modeCount = 0.0
         for (i in 180 until 256) {
-            val c = hist.get(i, 0)[0]
+            val c = bins[i].toDouble()
             if (c > modeCount) {
                 modeCount = c
                 modeVal = i
             }
         }
-        hist.release()
 
         val stretched8u = Mat()
         if (modeVal >= 254) {
@@ -336,40 +879,55 @@ object DocumentPostProcessor {
         return denoised
     }
 
-    private const val SAUVOLA_K = 0.25
-    private const val SAUVOLA_R = 128.0
+    private const val WOLF_K = 0.25
 
+    /**
+     * Clean-room Wolf-Jolion adaptive thresholding (C. Wolf & J.-M. Jolion, 2003, IJDAR):
+     * `T(x, y) = (1 - k) * m + k * M + k * (s / R) * (m - M)` where `M` is global minimum
+     * intensity and `R` is maximum local standard deviation. Suppresses speckle noise in
+     * uniform low-contrast paper areas better than fixed-R Sauvola.
+     */
     private fun sauvolaThreshold(src: Mat, window: Int): Mat {
         val windowSize = Size(window.toDouble(), window.toDouble())
         val mean = Mat()
-        Imgproc.boxFilter(src, mean, CvType.CV_32F, windowSize)
-
         val squares = Mat()
-        Core.multiply(src, src, squares)
         val deviation = Mat()
-        Imgproc.boxFilter(squares, deviation, CvType.CV_32F, windowSize)
-        squares.release()
-
         val meanSquared = Mat()
-        Core.multiply(mean, mean, meanSquared)
-        Core.subtract(deviation, meanSquared, deviation)
-        meanSquared.release()
-
-        Core.max(deviation, Scalar(0.0), deviation)
-        Core.sqrt(deviation, deviation)
-
-        Core.multiply(deviation, Scalar(SAUVOLA_K / SAUVOLA_R), deviation)
-        Core.add(deviation, Scalar(1.0 - SAUVOLA_K), deviation)
-
         val threshold = Mat()
-        Core.multiply(mean, deviation, threshold)
-        mean.release()
-        deviation.release()
-
         val binary = Mat()
-        Core.compare(src, threshold, binary, Core.CMP_GT)
-        threshold.release()
-        return binary
+        try {
+            Imgproc.boxFilter(src, mean, CvType.CV_32F, windowSize)
+            Core.multiply(src, src, squares)
+            Imgproc.boxFilter(squares, deviation, CvType.CV_32F, windowSize)
+            Core.multiply(mean, mean, meanSquared)
+            Core.subtract(deviation, meanSquared, deviation)
+            Core.max(deviation, Scalar(0.0), deviation)
+            Core.sqrt(deviation, deviation)
+
+            val globalMin = Core.minMaxLoc(src).minVal
+            val maxStd = max(Core.minMaxLoc(deviation).maxVal, 1.0)
+            // term2 = k * (s / R) * (mean - globalMin)
+            val ratio = Mat()
+            val meanMinusMin = Mat()
+            try {
+                Core.multiply(deviation, Scalar(WOLF_K / maxStd), ratio)
+                Core.subtract(mean, Scalar(globalMin), meanMinusMin)
+                Core.multiply(ratio, meanMinusMin, threshold)
+            } finally {
+                ratio.release()
+                meanMinusMin.release()
+            }
+            Core.addWeighted(mean, 1.0 - WOLF_K, threshold, 1.0, WOLF_K * globalMin, threshold)
+            Core.compare(src, threshold, binary, Core.CMP_GT)
+            return binary.clone()
+        } finally {
+            mean.release()
+            squares.release()
+            deviation.release()
+            meanSquared.release()
+            threshold.release()
+            binary.release()
+        }
     }
 
     internal fun sauvolaWindow(maxDim: Int): Int = (maxDim / 10).coerceIn(15, 1001) or 1
@@ -510,18 +1068,26 @@ object DocumentPostProcessor {
     }
 
     private fun percentiles(src: Mat, low: Double, high: Double): Pair<Double, Double> {
+        val vals = quantiles(src, doubleArrayOf(low, high))
+        return vals[0] to vals[1]
+    }
+
+    private fun quantiles(src: Mat, probs: DoubleArray): DoubleArray {
         val sample = resizeForMaxPixels(src, 500_000.0)
         val flat = Mat()
-        sample.reshape(1, 1).copyTo(flat)
-        sample.release()
         val sorted = Mat()
-        Core.sort(flat, sorted, Core.SORT_ASCENDING)
-        flat.release()
-        val n = sorted.cols()
-        val pLow = sorted.get(0, (n * low).toInt().coerceIn(0, n - 1))[0]
-        val pHigh = sorted.get(0, (n * high).toInt().coerceIn(0, n - 1))[0]
-        sorted.release()
-        return pLow to pHigh
+        return try {
+            sample.reshape(1, 1).copyTo(flat)
+            Core.sort(flat, sorted, Core.SORT_ASCENDING)
+            val n = sorted.cols()
+            DoubleArray(probs.size) { i ->
+                sorted.get(0, (n * probs[i]).toInt().coerceIn(0, n - 1))[0]
+            }
+        } finally {
+            sample.release()
+            flat.release()
+            sorted.release()
+        }
     }
 
     private fun resizeForMaxPixels(img: Mat, maxPixels: Double): Mat {
@@ -531,6 +1097,135 @@ object DocumentPostProcessor {
         val out = Mat()
         Imgproc.resize(img, out, Size(img.cols() * scale, img.rows() * scale), 0.0, 0.0, Imgproc.INTER_NEAREST)
         return out
+    }
+
+    /**
+     * Bright-paper white-balance estimation ported from FairScan WhiteBalance.kt.
+     * Computes median RGB of the brightest 15% pixels, evaluates corrected top-8%
+     * CIELab chroma, and applies a smoothstep-gated per-channel LUT so warm/cool
+     * lighting casts become neutral paper while colored book covers stay faithful.
+     */
+    private fun applyPaperWhiteBalance(bgr: Mat): Mat {
+        if (bgr.empty() || bgr.channels() != 3) return bgr.clone()
+        val small = resizeForMaxPixels(bgr, 250_000.0)
+        val gray = Mat()
+        val mask = Mat()
+        try {
+            Imgproc.cvtColor(small, gray, Imgproc.COLOR_BGR2GRAY)
+            val brightThresh = percentiles(gray, 0.85, 0.99).first
+            Core.compare(gray, Scalar(brightThresh), mask, Core.CMP_GE)
+            if (Core.countNonZero(mask) == 0) return bgr.clone()
+
+            val bgrPlanes = ArrayList<Mat>(3)
+            Core.split(small, bgrPlanes)
+            val medians = bgrPlanes.map { ch ->
+                val hist = Mat()
+                val channels = MatOfInt(0)
+                val histSize = MatOfInt(256)
+                val histRange = MatOfFloat(0f, 256f)
+                try {
+                    Imgproc.calcHist(listOf(ch), channels, mask, hist, histSize, histRange)
+                    val bins = readHistogramBins256(hist)
+                    var total = 0.0
+                    for (i in 0 until 256) total += bins[i].toDouble()
+                    var sum = 0.0
+                    var med = 255
+                    for (i in 0 until 256) {
+                        sum += bins[i].toDouble()
+                        if (sum >= total * 0.5) {
+                            med = i
+                            break
+                        }
+                    }
+                    med.toDouble()
+                } finally {
+                    channels.release()
+                    histSize.release()
+                    histRange.release()
+                    hist.release()
+                }
+            }
+            bgrPlanes.forEach { it.release() }
+
+            val target = (medians[0] + medians[1] + medians[2]) / 3.0
+            if (target < 40.0) return bgr.clone()
+
+            fun rawGain(ch: Double): Double = (target / max(ch, 1.0)).coerceIn(0.75, 1.33)
+            val fullGains = doubleArrayOf(rawGain(medians[0]), rawGain(medians[1]), rawGain(medians[2]))
+
+            // Evaluate residual chroma on brightest 8% after full gain correction.
+            val correctedSmall = applyChannelLut(small, fullGains)
+            val lab = Mat()
+            val labPlanes = ArrayList<Mat>(3)
+            val topMask = Mat()
+            val aF = Mat()
+            val bF = Mat()
+            val chroma = Mat()
+            val topChroma = try {
+                Imgproc.cvtColor(correctedSmall, lab, Imgproc.COLOR_BGR2Lab)
+                Core.split(lab, labPlanes)
+                val topThresh = percentiles(labPlanes[0], 0.92, 0.99).first
+                Core.compare(labPlanes[0], Scalar(topThresh), topMask, Core.CMP_GE)
+                labPlanes[1].convertTo(aF, CvType.CV_32F)
+                labPlanes[2].convertTo(bF, CvType.CV_32F)
+                Core.subtract(aF, Scalar(128.0), aF)
+                Core.subtract(bF, Scalar(128.0), bF)
+                Core.magnitude(aF, bF, chroma)
+                Core.mean(chroma, topMask).`val`[0]
+            } finally {
+                correctedSmall.release()
+                lab.release()
+                labPlanes.forEach { it.release() }
+                topMask.release()
+                aF.release()
+                bF.release()
+                chroma.release()
+            }
+
+            // Smoothstep ramp matching FairScan TOP_CHROMA_FULL = 4.0, TOP_CHROMA_NONE = 6.0.
+            val t = ((6.0 - topChroma) / (6.0 - 4.0)).coerceIn(0.0, 1.0)
+            val strength = t * t * (3.0 - 2.0 * t)
+            if (strength <= 0.005) return bgr.clone()
+
+            val gains = doubleArrayOf(
+                1.0 + (fullGains[0] - 1.0) * strength,
+                1.0 + (fullGains[1] - 1.0) * strength,
+                1.0 + (fullGains[2] - 1.0) * strength,
+            )
+            if (gains.all { kotlin.math.abs(it - 1.0) < 0.005 }) return bgr.clone()
+            return applyChannelLut(bgr, gains)
+        } finally {
+            small.release()
+            gray.release()
+            mask.release()
+        }
+    }
+
+    private fun applyChannelLut(bgr: Mat, gains: DoubleArray): Mat {
+        val data = ByteArray(256 * 3)
+        for (i in 0 until 256) {
+            data[i * 3] = (i * gains[0]).roundToInt().coerceIn(0, 255).toByte()
+            data[i * 3 + 1] = (i * gains[1]).roundToInt().coerceIn(0, 255).toByte()
+            data[i * 3 + 2] = (i * gains[2]).roundToInt().coerceIn(0, 255).toByte()
+        }
+        val lut = Mat(1, 256, CvType.CV_8UC3)
+        val out = Mat()
+        try {
+            lut.put(0, 0, data)
+            Core.LUT(bgr, lut, out)
+            return out
+        } finally {
+            lut.release()
+        }
+    }
+
+    /** OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1). */
+    internal fun readHistogramBins256(hist: Mat): FloatArray {
+        val bins = FloatArray(256)
+        if (!hist.empty()) {
+            hist.get(IntArray(hist.dims().coerceAtLeast(1)), bins)
+        }
+        return bins
     }
 
     private fun upscaleToPixels(img: Mat, targetPixels: Long): Mat {

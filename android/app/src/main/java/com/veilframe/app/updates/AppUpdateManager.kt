@@ -1,5 +1,6 @@
 package com.veilframe.app.updates
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -7,16 +8,14 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.View
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.veilframe.app.R
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.storage.SafStorageManager
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
+import com.veilframe.app.ui.compose.components.showVfDownloadProgressDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,6 +28,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * Built-in GitHub Releases In-App Update Engine.
@@ -58,8 +58,27 @@ class AppUpdateManager(
         private const val PREFS_NAME = "veilframe_prefs"
         // VeilFrame official production APK release signing certificate fingerprint (SHA-256)
         const val PINNED_PRODUCTION_CERT_SHA256 = "76b85fb2b3341846bcaba14183ef8490785be4401f1243319f04f0d11530cea3"
-        // Embedded Base64 Ed25519 public key for verifying update.json release manifests
-        const val EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY = "MCowBQYDK2VwAyEAm+y6kG/gWd7rU6B6z7VpW3rM5s+bL1/uP4V5mK3Q0G8="
+        // VeilFrame Curve25519 Ed25519 SPKI public key for offline update.json & provenance manifest verification
+        const val EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY = "MCowBQYDK2VwAyEATiDeFdm/Hp36/RYZbg48Dp16PPBoIpXohXdK0SCw1U0="
+
+        /**
+         * Validates that [publicKeyX509] is a mathematically valid on-curve Ed25519 SPKI public key.
+         */
+        fun isValidEd25519PublicKey(publicKeyX509: ByteArray): Boolean {
+            if (publicKeyX509.size < 44) return false
+            return try {
+                val parsed = org.bouncycastle.crypto.util.PublicKeyFactory.createKey(publicKeyX509)
+                parsed is org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isEmbeddedSigningKeyProvisioned(): Boolean = try {
+            isValidEd25519PublicKey(decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY))
+        } catch (_: Exception) {
+            false
+        }
 
         fun sanitizeApkFilename(rawName: String): String {
             val clean = File(rawName).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -169,7 +188,7 @@ class AppUpdateManager(
         fun checkManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): ManifestSignatureStatus {
             val signatureBase64 = manifestJson.optString("signature", "").trim()
             if (signatureBase64.isBlank()) {
-                onLog?.invoke("[SEC] Update manifest has no digital signature; relying on APK signature pinning and SHA-256.")
+                onLog?.invoke("[SEC] Update manifest is missing an Ed25519 digital signature.")
                 return ManifestSignatureStatus.Absent
             }
             return if (verifyManifestSignature(manifestJson, onLog)) {
@@ -179,10 +198,37 @@ class AppUpdateManager(
             }
         }
 
+        internal fun shouldAcceptManifestSignatureStatus(status: ManifestSignatureStatus): Boolean =
+            status is ManifestSignatureStatus.Valid
+
         /**
-         * Verifies the cryptographic Ed25519 signature of the update manifest against the embedded public key.
+         * Verifies an Ed25519 signature over [message] using [publicKeyX509] SPKI bytes
+         * via platform-native Android 13+ (API 33+) JCA Ed25519.
          */
-        fun verifyManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): Boolean {
+        internal fun verifyEd25519Bytes(
+            publicKeyX509: ByteArray,
+            message: ByteArray,
+            signatureBytes: ByteArray
+        ): Boolean {
+            if (signatureBytes.size != 64 || publicKeyX509.isEmpty()) return false
+            if (!isValidEd25519PublicKey(publicKeyX509)) return false
+            return try {
+                val kf = java.security.KeyFactory.getInstance("Ed25519")
+                val pubKey = kf.generatePublic(java.security.spec.X509EncodedKeySpec(publicKeyX509))
+                val verifier = java.security.Signature.getInstance("Ed25519")
+                verifier.initVerify(pubKey)
+                verifier.update(message)
+                verifier.verify(signatureBytes)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        internal fun verifyManifestSignatureWithKey(
+            manifestJson: JSONObject,
+            publicKeyX509: ByteArray,
+            onLog: ((String) -> Unit)? = null
+        ): Boolean {
             val signatureBase64 = manifestJson.optString("signature", "").trim()
             if (signatureBase64.isBlank()) {
                 onLog?.invoke("[SEC] Update manifest has no digital signature.")
@@ -195,53 +241,57 @@ class AppUpdateManager(
                     onLog?.invoke("[SEC] Update manifest signature is empty or unparsable.")
                     return false
                 }
-                try {
-                    val kf = java.security.KeyFactory.getInstance("Ed25519")
-                    val pubKeySpec = java.security.spec.X509EncodedKeySpec(
-                        decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
-                    )
-                    val pubKey = kf.generatePublic(pubKeySpec)
-                    val verifier = java.security.Signature.getInstance("Ed25519")
-                    verifier.initVerify(pubKey)
-                    verifier.update(canonicalBytes)
-                    val valid = verifier.verify(sigBytes)
-                    if (!valid) {
-                        onLog?.invoke("[SEC] Update manifest Ed25519 signature is INVALID.")
-                    }
-                    valid
-                } catch (e: java.security.NoSuchAlgorithmException) {
-                    // Platform lacks java.security Ed25519 (pre-API 33); fail closed
-                    onLog?.invoke("[SEC] Ed25519 algorithm unavailable on this Android platform (pre-API 33). Rejecting update manifest (fail-closed).")
-                    false
+                if (!isValidEd25519PublicKey(publicKeyX509)) {
+                    onLog?.invoke("[SEC] Embedded manifest Ed25519 public key failed curve validation; rejecting signed manifest fail-closed.")
+                    return false
                 }
+                val valid = verifyEd25519Bytes(
+                    publicKeyX509 = publicKeyX509,
+                    message = canonicalBytes,
+                    signatureBytes = sigBytes
+                )
+                if (!valid) {
+                    onLog?.invoke("[SEC] Update manifest Ed25519 signature is INVALID.")
+                }
+                valid
             } catch (e: Exception) {
                 onLog?.invoke("[SEC] Manifest signature verification exception: ${e.message}")
                 false
             }
+        }
+
+        /**
+         * Verifies the cryptographic Ed25519 signature of the update manifest against the embedded public key.
+         */
+        fun verifyManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): Boolean {
+            return verifyManifestSignatureWithKey(
+                manifestJson = manifestJson,
+                publicKeyX509 = decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY),
+                onLog = onLog
+            )
         }
     }
 
     private var pendingInstallApk: File? = null
     private var downloadJob: Job? = null
     @Volatile private var isCheckingUpdates: Boolean = false
-    private var activeUpdateDialog: AlertDialog? = null
-    private var activeDownloadDialog: AlertDialog? = null
+    private var activeUpdateDialog: Dialog? = null
+    private var activeDownloadDialog: Dialog? = null
     var lastVerifiedUpdateApk: File? = null
         private set
 
     fun onResume() {
         val apk = pendingInstallApk
         if (apk != null && apk.exists()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (activity.packageManager.canRequestPackageInstalls()) {
-                    pendingInstallApk = null
-                    promptInstallApk(apk)
-                }
+            if (activity.packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = null
+                promptInstallApk(apk)
             }
         }
     }
 
     fun onDestroy() {
+        AppUpdateDownloadService.downloadListener = null
         activeUpdateDialog?.dismiss()
         activeDownloadDialog?.dismiss()
         downloadJob?.cancel()
@@ -257,12 +307,7 @@ class AppUpdateManager(
 
     fun verifyApkSignatureAndIdentity(archiveFile: File): String? {
         val pm = activity.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            @Suppress("DEPRECATION")
-            PackageManager.GET_SIGNATURES
-        }
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
 
         val archiveInfo = pm.getPackageArchiveInfo(archiveFile.absolutePath, flags)
             ?: return "The downloaded file could not be parsed as a valid Android package archive."
@@ -276,24 +321,15 @@ class AppUpdateManager(
         // 1. Extract installed app signing certificate fingerprints
         val installedCerts = mutableSetOf<String>()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val appInfo = pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                val signingInfo = appInfo.signingInfo
-                if (signingInfo != null) {
-                    val sigs = if (signingInfo.hasMultipleSigners()) {
-                        signingInfo.apkContentsSigners
-                    } else {
-                        signingInfo.signingCertificateHistory
-                    }
-                    sigs?.forEach { sig ->
-                        installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                    }
+            val appInfo = pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = appInfo.signingInfo
+            if (signingInfo != null) {
+                val sigs = if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
                 }
-            } else {
-                @Suppress("DEPRECATION")
-                val appInfo = pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNATURES)
-                @Suppress("DEPRECATION")
-                appInfo.signatures?.forEach { sig ->
+                sigs?.forEach { sig ->
                     installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                 }
             }
@@ -304,22 +340,14 @@ class AppUpdateManager(
         // 2. Extract archive signing certificate fingerprints
         val archiveCerts = mutableSetOf<String>()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val signingInfo = archiveInfo.signingInfo
-                if (signingInfo != null) {
-                    val sigs = if (signingInfo.hasMultipleSigners()) {
-                        signingInfo.apkContentsSigners
-                    } else {
-                        signingInfo.signingCertificateHistory
-                    }
-                    sigs?.forEach { sig ->
-                        archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                    }
+            val signingInfo = archiveInfo.signingInfo
+            if (signingInfo != null) {
+                val sigs = if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
                 }
-            }
-            if (archiveCerts.isEmpty()) {
-                @Suppress("DEPRECATION")
-                archiveInfo.signatures?.forEach { sig ->
+                sigs?.forEach { sig ->
                     archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                 }
             }
@@ -378,12 +406,8 @@ class AppUpdateManager(
 
         scope.launch(Dispatchers.IO) {
             try {
-                val installedVersionCode: Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val installedVersionCode: Long =
                     activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
-                } else {
-                    @Suppress("DEPRECATION")
-                    activity.packageManager.getPackageInfo(activity.packageName, 0).versionCode.toLong()
-                }
 
                 // 1. Fetch update.json
                 var remoteVersionCode = 0L
@@ -400,23 +424,30 @@ class AppUpdateManager(
                 val manifestUrlStr = "https://raw.githubusercontent.com/sahir247/VeilFrame/main/android/update.json"
                 if (isAllowedUpdateUrl(manifestUrlStr)) {
                     try {
-                        val manifestConn = (URL(manifestUrlStr).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 10000
-                            readTimeout = 10000
-                            setRequestProperty("User-Agent", com.veilframe.app.util.AppVersionProvider.getUserAgent(activity))
-                            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
-                            setRequestProperty("Pragma", "no-cache")
-                        }
+                    val manifestConn = (URL(manifestUrlStr).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                        setRequestProperty("User-Agent", com.veilframe.app.util.AppVersionProvider.getUserAgent(activity))
+                        setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                        setRequestProperty("Pragma", "no-cache")
+                    }
+                    try {
                         if (manifestConn.responseCode in 200..299) {
                             val jsonStr = manifestConn.inputStream.bufferedReader().use { it.readText() }
                             val manifestJson = JSONObject(jsonStr)
                             val sigStatus = checkManifestSignature(manifestJson, onLog)
-                            if (sigStatus is ManifestSignatureStatus.Invalid) {
-                                onLog("[SEC] CRITICAL: Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering.")
-                            } else {
-                                if (sigStatus is ManifestSignatureStatus.Valid) {
-                                    onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
+                            if (!shouldAcceptManifestSignatureStatus(sigStatus)) {
+                                val reason = if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                    "Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering."
+                                } else {
+                                    "Update manifest missing required Ed25519 signature! Refusing unsigned manifest metadata."
                                 }
+                                onLog("[SEC] CRITICAL: $reason")
+                                if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                    return@launch
+                                }
+                            } else {
+                                onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
                                 remoteVersionCode = manifestJson.optLong("versionCode", 0L)
                                 remoteVersionName = manifestJson.optString("versionName", "").trim()
                                 remoteTagName = manifestJson.optString("tag", if (remoteVersionName.isNotEmpty()) "v$remoteVersionName" else "").trim()
@@ -428,9 +459,12 @@ class AppUpdateManager(
                                 }
                             }
                         }
-                    } catch (e: Exception) {
-                        onLog("[WARN] Manifest fetch notice: ${e.message}")
+                    } finally {
+                        manifestConn.disconnect()
                     }
+                } catch (e: Exception) {
+                    onLog("[WARN] Manifest fetch notice: ${e.message}")
+                }
                 }
 
                 // 2. Query GitHub Releases
@@ -460,13 +494,16 @@ class AppUpdateManager(
                         if (remoteVersionCode <= 0L) {
                             val parts = remoteVersionName.split(".")
                             if (parts.size >= 3) {
-                                remoteVersionCode = (parts[0].toLongOrNull() ?: 0) * 100 + (parts[1].toLongOrNull() ?: 0) * 10 + (parts[2].toLongOrNull() ?: 0)
+                                val maj = (parts[0].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
+                                val min = (parts[1].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
+                                val pat = (parts[2].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
+                                remoteVersionCode = maj * 1_000_000L + min * 1_000L + pat
                             }
                         }
 
                         val assets = releaseJson.optJSONArray("assets")
                         if (assets != null) {
-                            val requestedApkName = manifestApkName.ifBlank { "VeilFrame-android-arm64.apk" }
+                            val requestedApkName = manifestApkName.ifBlank { "VeilFrame-android-arm64-v8a.apk" }
                             for (i in 0 until assets.length()) {
                                 val asset = assets.getJSONObject(i)
                                 val name = asset.optString("name", "")
@@ -521,13 +558,8 @@ class AppUpdateManager(
                     }
                 }
 
-                // GitHub's release API digest belongs to the exact selected asset and
-                // takes precedence over a potentially stale raw-manifest checksum.
-                if (releaseAssetSha256.isNotEmpty()) {
-                    if (apkExpectedSha256.isNotBlank() &&
-                        !apkExpectedSha256.equals(releaseAssetSha256, ignoreCase = true)) {
-                        onLog("[SEC] Manifest SHA-256 differs from GitHub's selected release asset digest; using the release asset digest.")
-                    }
+                // Only fall back to GitHub's release asset digest when no Ed25519-signed manifest checksum exists.
+                if (apkExpectedSha256.isBlank() && releaseAssetSha256.isNotEmpty()) {
                     apkExpectedSha256 = releaseAssetSha256
                 }
 
@@ -673,30 +705,27 @@ class AppUpdateManager(
     }
 
     private fun setUpdateProgressVisibility(visible: Boolean) {
-        val v = if (visible) View.VISIBLE else View.GONE
-        binding.layoutSettingsPanel.progressSettingsUpdateCheck.visibility = v
+        (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator?.setUpdateChecking(visible)
     }
 
-    private fun setUpdateStatusText(text: String, color: Int? = null) {
-        binding.layoutSettingsPanel.tvSettingsUpdateStatus.text = text
-        if (color != null) {
-            binding.layoutSettingsPanel.tvSettingsUpdateStatus.setTextColor(color)
-        }
+    private fun setUpdateStatusText(text: String, @Suppress("UNUSED_PARAMETER") color: Int? = null) {
+        (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator?.setUpdateStatus(text)
     }
 
     private fun setWhatsNewText(header: String, content: String) {
-        binding.layoutSettingsPanel.tvSettingsWhatsNewHeader.text = header
-        binding.layoutSettingsPanel.tvSettingsWhatsNewContent.text = content
+        (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator?.setWhatsNew(header, content)
     }
 
     private fun showLatestVersionDialog(version: String) {
         if (activity.isFinishing || activity.isDestroyed) return
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("You're on the latest version")
-            .setMessage("VeilFrame $version is currently up to date. No new updates are available at this time.")
-            .setIcon(R.drawable.ic_check_circle)
-            .setPositiveButton("OK", null)
-            .show()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "You're on the latest version",
+            message = "VeilFrame $version is currently up to date. No new updates are available at this time.",
+            confirmLabel = "OK",
+            cancelLabel = null,
+            onConfirm = {},
+        )
     }
 
     private fun showUpdateAvailableDialog(
@@ -742,14 +771,16 @@ class AppUpdateManager(
         val positiveText = if (isRepairMode) "Download & Reinstall" else "Download & Install"
 
         activeUpdateDialog?.dismiss()
-        activeUpdateDialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(dialogTitle)
-            .setMessage(message)
-            .setPositiveButton(positiveText) { _, _ ->
+        activeUpdateDialog = showVfConfirmDialog(
+            activity = activity,
+            title = dialogTitle,
+            message = message,
+            confirmLabel = positiveText,
+            cancelLabel = "Cancel",
+            onConfirm = {
                 downloadAndInstallUpdateWithProgress(downloadUrl, apkFileName, sizeBytes, expectedSha256, isRepairMode)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun downloadAndInstallUpdateWithProgress(
@@ -784,69 +815,44 @@ class AppUpdateManager(
 
         val safeApkName = sanitizeApkFilename(apkName)
 
-        val titleView = TextView(activity).apply {
-            text = "Downloading: $safeApkName"
-            textSize = 14f
-            setTextColor(activity.getColor(R.color.vf_text_primary))
-            setPadding(0, 0, 0, 20)
-        }
-
-        val progressIndicator = LinearProgressIndicator(activity).apply {
-            isIndeterminate = (totalBytesExpected <= 0L)
-            max = 100
-        }
-
-        val statusView = TextView(activity).apply {
-            text = "Connecting securely to GitHub Releases…"
-            textSize = 13f
-            setTextColor(activity.getColor(R.color.vf_text_secondary))
-            setPadding(0, 20, 0, 0)
-        }
-
-        val container = android.widget.LinearLayout(activity).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(64, 32, 64, 24)
-            addView(titleView)
-            addView(progressIndicator)
-            addView(statusView)
-        }
-
         activeDownloadDialog?.dismiss()
-        val downloadDialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(if (isRepairMode) "Repairing VeilFrame" else "Downloading Update")
-            .setView(container)
-            .setPositiveButton("Run in Background") { dialog, _ ->
+        val progressHandle = showVfDownloadProgressDialog(
+            activity = activity,
+            title = if (isRepairMode) "Repairing VeilFrame" else "Downloading Update",
+            subtitle = "Downloading: $safeApkName",
+            initialStatus = "Connecting securely to GitHub Releases…",
+            initialIndeterminate = totalBytesExpected <= 0L,
+            positiveLabel = "Run in Background",
+            cancelLabel = "Cancel",
+            onPositive = { dlg ->
                 AppUpdateDownloadService.promoteToBackground(activity)
-                dialog.dismiss()
+                dlg.dismiss()
                 Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel") { _, _ ->
+            },
+            onCancel = {
                 AppUpdateDownloadService.cancelDownload(activity)
                 Toast.makeText(activity, "Download cancelled", Toast.LENGTH_SHORT).show()
+            },
+        ) ?: return
+        progressHandle.dialog.setOnDismissListener {
+            activeDownloadDialog = null
+            if (AppUpdateDownloadService.isDownloading) {
+                AppUpdateDownloadService.promoteToBackground(activity)
             }
-            .setCancelable(true)
-            .setOnDismissListener {
-                activeDownloadDialog = null
-                if (AppUpdateDownloadService.isDownloading) {
-                    AppUpdateDownloadService.promoteToBackground(activity)
-                }
-            }
-            .create()
-
-        activeDownloadDialog = downloadDialog
-        downloadDialog.show()
+        }
+        activeDownloadDialog = progressHandle.dialog
 
         AppUpdateDownloadService.downloadListener = object : AppUpdateDownloadService.DownloadListener {
             override fun onProgress(downloaded: Long, total: Long, percent: Int) {
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        progressIndicator.isIndeterminate = (total <= 0)
-                        progressIndicator.progress = percent
-                        statusView.text = if (total > 0) {
+                        val statusText = if (total > 0) {
                             "${safStorageManager.formatBytes(downloaded)} / ${safStorageManager.formatBytes(total)} ($percent%)"
                         } else {
                             "${safStorageManager.formatBytes(downloaded)} downloaded"
                         }
+                        val frac = if (total > 0) percent / 100f else 0f
+                        progressHandle.update(total <= 0, frac, statusText)
                     }
                 }
             }
@@ -893,11 +899,15 @@ class AppUpdateManager(
 
     private fun showSecurityAlertDialog(reason: String) {
         if (activity.isFinishing || activity.isDestroyed) return
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Security Alert: Update Blocked")
-            .setMessage(reason)
-            .setPositiveButton("OK", null)
-            .show()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Security Alert: Update Blocked",
+            message = reason,
+            confirmLabel = "OK",
+            cancelLabel = null,
+            isDestructive = true,
+            onConfirm = {},
+        )
     }
 
     fun promptInstallApk(apkFile: File) {
@@ -907,18 +917,17 @@ class AppUpdateManager(
                 return
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!activity.packageManager.canRequestPackageInstalls()) {
-                    pendingInstallApk = apkFile
-                    setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
-                    binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
-                    Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
-                    val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = Uri.parse("package:${activity.packageName}")
-                    }
-                    activity.startActivity(permissionIntent)
-                    return
+            if (!activity.packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = apkFile
+                setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
+                (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator
+                    ?.setUpdateStatus("Update downloaded • Tap to Install") { promptInstallApk(apkFile) }
+                Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
+                val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = "package:${activity.packageName}".toUri()
                 }
+                activity.startActivity(permissionIntent)
+                return
             }
 
             val apkUri = FileProvider.getUriForFile(
@@ -944,12 +953,14 @@ class AppUpdateManager(
             }
 
             setUpdateStatusText("Installing update... (Tap to retry if interrupted)", activity.getColor(R.color.vf_accent_blue))
-            binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
+            (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator
+                ?.setUpdateStatus("Installing update… Tap to retry") { promptInstallApk(apkFile) }
 
             activity.startActivity(installIntent)
         } catch (e: Exception) {
             setUpdateStatusText("Install interrupted • Tap to retry")
-            binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
+            (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator
+                ?.setUpdateStatus("Install interrupted • Tap to retry") { promptInstallApk(apkFile) }
             Toast.makeText(activity, "Installation error: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }

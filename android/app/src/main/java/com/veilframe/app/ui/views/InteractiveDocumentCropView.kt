@@ -3,6 +3,7 @@ package com.veilframe.app.ui.views
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.core.graphics.withSave
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -28,6 +29,13 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
     // Corners in source bitmap pixel coordinates: [0: TL, 1: TR, 2: BR, 3: BL]
     private val corners = mutableListOf<PointF>()
     private var activeCornerIndex = -1
+    private var selectedCornerIndex = -1
+
+    /** Monotonic interaction revision; asynchronous detection must not overwrite user input. */
+    var interactionRevision: Long = 0L
+        private set
+
+    var onCornerTouched: ((Int) -> Unit)? = null
 
     private val touchRadius = dpToPx(40f)
     private val handleOuterRadius = dpToPx(14f)
@@ -35,6 +43,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
 
     private val quadPath = Path()
     private val maskPath = Path()
+    private val viewCorners = Array(4) { PointF() }
 
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xAA000000.toInt() // 66% black scrim outside the quad
@@ -63,6 +72,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
     private val displayMatrix = Matrix()
 
     fun setSource(bitmap: Bitmap, initialCorners: List<PointF>?) {
+        interactionRevision++
         this.sourceBitmap = bitmap
         corners.clear()
         if (initialCorners != null && initialCorners.size == 4) {
@@ -81,11 +91,12 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
     }
 
     fun getCornersInSource(): List<PointF> {
-        return corners.toList()
+        return corners.map { PointF(it.x, it.y) }
     }
 
     fun setCorners(newCorners: List<PointF>) {
         if (newCorners.size == 4) {
+            interactionRevision++
             corners.clear()
             newCorners.forEach { corners.add(PointF(it.x, it.y)) }
             activeCornerIndex = -1
@@ -93,8 +104,27 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         }
     }
 
+    fun setSelectedCorner(index: Int) {
+        selectedCornerIndex = if (index in 0..3) index else -1
+        invalidate()
+    }
+
+    /** Moves one corner by a normalized fraction of the source image (non-gesture `#15` support). */
+    fun nudgeCorner(index: Int, dxFraction: Float, dyFraction: Float): Boolean {
+        val bmp = sourceBitmap ?: return false
+        if (index !in 0..3 || corners.size != 4) return false
+        interactionRevision++
+        selectedCornerIndex = index
+        val c = corners[index]
+        c.x = (c.x + bmp.width * dxFraction).coerceIn(0f, bmp.width.toFloat())
+        c.y = (c.y + bmp.height * dyFraction).coerceIn(0f, bmp.height.toFloat())
+        invalidate()
+        return true
+    }
+
     fun resetToFullImage() {
         val bmp = sourceBitmap ?: return
+        interactionRevision++
         val w = bmp.width.toFloat()
         val h = bmp.height.toFloat()
         corners.clear()
@@ -131,8 +161,9 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         if (corners.size != 4) return
 
         // Transform corners to view coordinates
-        val viewCorners = corners.map {
-            PointF(it.x * scale + offsetX, it.y * scale + offsetY)
+        for (i in 0 until 4) {
+            val c = corners[i]
+            viewCorners[i].set(c.x * scale + offsetX, c.y * scale + offsetY)
         }
 
         // Draw dark mask outside quad
@@ -145,18 +176,19 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         quadPath.lineTo(viewCorners[3].x, viewCorners[3].y)
         quadPath.close()
 
-        canvas.save()
-        canvas.clipOutPath(quadPath)
-        canvas.drawPaint(maskPaint)
-        canvas.restore()
+        canvas.withSave {
+            clipOutPath(quadPath)
+            drawPaint(maskPaint)
+        }
 
         // Draw boundary stroke
         canvas.drawPath(quadPath, strokePaint)
 
         // Draw corner handles
         for ((idx, pt) in viewCorners.withIndex()) {
-            val rOuter = if (idx == activeCornerIndex) handleOuterRadius * 1.35f else handleOuterRadius
-            val rInner = if (idx == activeCornerIndex) handleInnerRadius * 1.35f else handleInnerRadius
+            val highlighted = idx == activeCornerIndex || idx == selectedCornerIndex
+            val rOuter = if (highlighted) handleOuterRadius * 1.35f else handleOuterRadius
+            val rInner = if (highlighted) handleInnerRadius * 1.35f else handleInnerRadius
             canvas.drawCircle(pt.x, pt.y, rOuter, handleOuterPaint)
             canvas.drawCircle(pt.x, pt.y, rInner, handleInnerPaint)
         }
@@ -188,7 +220,10 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
                 }
 
                 if (closestIdx != -1) {
+                    interactionRevision++
                     activeCornerIndex = closestIdx
+                    selectedCornerIndex = closestIdx
+                    onCornerTouched?.invoke(closestIdx)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     invalidate()
                     return true
@@ -201,6 +236,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
                     val imgX = pts[0].coerceIn(0f, bmp.width.toFloat())
                     val imgY = pts[1].coerceIn(0f, bmp.height.toFloat())
 
+                    interactionRevision++
                     corners[activeCornerIndex].x = imgX
                     corners[activeCornerIndex].y = imgY
                     invalidate()
@@ -212,11 +248,18 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
                     activeCornerIndex = -1
                     parent?.requestDisallowInterceptTouchEvent(false)
                     invalidate()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        performClick()
+                    }
                     return true
                 }
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density

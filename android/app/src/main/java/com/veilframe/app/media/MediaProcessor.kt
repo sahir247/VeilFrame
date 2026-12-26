@@ -30,6 +30,49 @@ object MediaProcessor {
  * Uses Android FFmpeg execution layer (FFmpegKit) directly via argument array execution.
  * Shell string concatenation and shell escaping are completely eliminated.
  */
+/**
+ * Once native cancellation is requested, scratch inputs/outputs cannot be
+ * released until the completion callback actually fires. Preserve interrupts
+ * but do not let repeated interrupts release ownership prematurely.
+ */
+internal fun buildCustomCropFilter(cropSpec: CropSpec?): String? {
+    if (cropSpec == null || cropSpec.isIdentity()) return null
+    val w = cropSpec.widthFraction.coerceIn(0.02f, 1f)
+    val h = cropSpec.heightFraction.coerceIn(0.02f, 1f)
+    val x = cropSpec.left.coerceIn(0f, (1f - w).coerceAtLeast(0f))
+    val y = cropSpec.top.coerceIn(0f, (1f - h).coerceAtLeast(0f))
+    return String.format(
+        Locale.US,
+        "crop=max(2\\,trunc(iw*%.4f/2)*2):max(2\\,trunc(ih*%.4f/2)*2):trunc(iw*%.4f/2)*2:trunc(ih*%.4f/2)*2",
+        w,
+        h,
+        x,
+        y,
+    )
+}
+
+internal fun awaitFfmpegTermination(latch: java.util.concurrent.CountDownLatch) {
+    var interrupted = Thread.interrupted()
+    try {
+        while (true) {
+            try {
+                latch.await()
+                return
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+    } finally {
+        if (interrupted) Thread.currentThread().interrupt()
+    }
+}
+
+/** Temporal resampling must follow the frame-indexed stabilization transform. */
+internal fun gifVideoFilters(filters: List<String>, fps: Int): List<String> {
+    require(fps > 0)
+    return filters + "fps=$fps"
+}
+
 object VideoProcessor {
 
     private const val TAG = "VeilFrame.VideoProcessor"
@@ -124,9 +167,8 @@ object VideoProcessor {
                 (outputConfig.targetPreset.contains("Status", ignoreCase = true) && !outputConfig.targetPreset.contains("16", ignoreCase = true))
         if (isStatusPreset) {
             val statusResolution = outputConfig.whatsappStatusResolution
-            val cropSpec = if (editState.customCropPercent > 0) {
-                CropSpec.fromCustomCropPercent(editState.customCropPercent)
-            } else null
+            val cropSpec = editState.customCropSpec?.takeUnless { it.isIdentity() }
+                ?: if (editState.customCropPercent > 0) CropSpec.fromCustomCropPercent(editState.customCropPercent) else null
 
             val needsPreFilterPass = shouldStabilizeInPass ||
                 !editState.dynamicCropFilter.isNullOrBlank() ||
@@ -137,7 +179,7 @@ object VideoProcessor {
                     srcFile = srcFile,
                     outFile = outFile,
                     resolution = statusResolution,
-                    aspect = editState.aspect,
+                    aspect = if (cropSpec != null) "Original" else editState.aspect,
                     cropSpec = cropSpec,
                     trimStartSec = trimStartSec,
                     trimDurationSec = trimDurationSec,
@@ -147,6 +189,7 @@ object VideoProcessor {
                     speed = editState.speed,
                     colorProfile = editState.colorProfile,
                     isMuted = isMuted,
+                    strictPassthrough = true,
                     onStatistics = onStatistics,
                     onSessionId = onSessionId
                 )
@@ -199,7 +242,7 @@ object VideoProcessor {
                         srcFile = prePassFile,
                         outFile = outFile,
                         resolution = statusResolution,
-                        aspect = editState.aspect,
+                        aspect = if (cropSpec != null) "Original" else editState.aspect,
                         cropSpec = cropSpec,
                         trimStartSec = 0.0,
                         trimDurationSec = 0.0,
@@ -209,6 +252,7 @@ object VideoProcessor {
                         speed = editState.speed,
                         colorProfile = editState.colorProfile,
                         isMuted = isMuted,
+                        strictPassthrough = true,
                         onStatistics = onStatistics,
                         onSessionId = onSessionId
                     )
@@ -273,6 +317,7 @@ object VideoProcessor {
                         flipV = editState.flipV,
                         rotate = editState.rotationAngle,
                         customCropPercent = editState.customCropPercent,
+                        customCropSpec = editState.customCropSpec,
                         fps = editState.fps,
                         targetSizeMb = targetSizeMb,
                         pixelFormat = outputConfig.pixelFormat,
@@ -340,6 +385,7 @@ object VideoProcessor {
             flipV = editState.flipV,
             rotate = editState.rotationAngle,
             customCropPercent = editState.customCropPercent,
+            customCropSpec = editState.customCropSpec,
             fps = editState.fps,
             targetSizeMb = targetSizeMb,
             pixelFormat = outputConfig.pixelFormat,
@@ -412,7 +458,19 @@ object VideoProcessor {
         onProgressPhase: ((phaseLabel: String, encodedMs: Long, percent: Int) -> Unit)?
     ): VidstabPass1Outcome {
         val trfFile = File.createTempFile("vf_vidstab_", ".trf", trfParent)
-        val effectiveDurMs = (trimDurationSec * 1000.0).coerceAtLeast(1000.0)
+        val effectiveDurMs = if (trimDurationSec > 0.05) {
+            trimDurationSec * 1000.0
+        } else {
+            runCatching {
+                val retriever = android.media.MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(srcFile.absolutePath)
+                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toDoubleOrNull()
+                } finally {
+                    retriever.release()
+                }
+            }.getOrNull() ?: 1000.0
+        }.coerceAtLeast(1.0)
         val pass1Cmd = mutableListOf<String>().apply {
             add("-y")
             add("-nostdin")
@@ -485,6 +543,8 @@ object VideoProcessor {
         onSessionId: ((Long) -> Unit)? = null,
         onProgressPhase: ((phaseLabel: String, encodedMs: Long, percent: Int) -> Unit)? = null
     ): CompressionResult {
+        require(srcFile.canonicalFile != outFile.canonicalFile) { "Stabilization source and destination must differ" }
+        requireReadableVideo(srcFile)
         val safeConfig = eisConfig.clamped()
         val trfParent = outFile.parentFile ?: srcFile.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: ".")
 
@@ -518,6 +578,8 @@ object VideoProcessor {
                 add("-nostdin")
                 add("-threads"); add("2")
                 add("-i"); add(srcFile.absolutePath)
+                add("-map"); add("0:v:0")
+                add("-map"); add("0:a:0?")
                 add("-map_metadata"); add("-1")
                 add("-map_chapters"); add("-1")
                 add("-vf"); add(transformVf)
@@ -568,6 +630,12 @@ object VideoProcessor {
                 )
             }
 
+            val verificationError = validateStandaloneOutput(srcFile, outFile)
+            if (verificationError != null) {
+                outFile.delete()
+                return CompressionResult(success = false, outputPath = outFile.absolutePath,
+                    sizeBytes = 0L, error = "STABILIZATION_OUTPUT_INVALID: $verificationError")
+            }
             val originalSize = srcFile.length()
             val finalSize = outFile.length()
             val savings = if (originalSize > 0) ((originalSize - finalSize).toDouble() / originalSize.toDouble()) * 100.0 else 0.0
@@ -591,6 +659,63 @@ object VideoProcessor {
      * Bakes the temporal redaction filter graph directly into the video file,
      * preserving high visual fidelity (crf 18, fast preset) and original audio losslessly (-c:a copy).
      */
+    /**
+     * MMR does not expose track selection. Reject ambiguous sources rather than
+     * scanning one stream and applying masks to another.
+     */
+    /** Check the encoded container, not just FFmpeg return code and file length. */
+    private fun requireReadableVideo(file: File): Long? {
+        val extractor = android.media.MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val tracks = (0 until extractor.trackCount).filter { index ->
+                extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)
+                    ?.startsWith("video/") == true
+            }
+            check(tracks.size == 1) { "Expected one readable video track" }
+            val index = tracks.single()
+            val format = extractor.getTrackFormat(index)
+            check(format.getInteger(android.media.MediaFormat.KEY_WIDTH) > 0 &&
+                format.getInteger(android.media.MediaFormat.KEY_HEIGHT) > 0) { "Invalid encoded video dimensions" }
+            extractor.selectTrack(index)
+            check(extractor.sampleTime >= 0L) { "Encoded video contains no samples" }
+            return if (format.containsKey(android.media.MediaFormat.KEY_DURATION))
+                format.getLong(android.media.MediaFormat.KEY_DURATION).takeIf { it > 0L } else null
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private fun validateStandaloneOutput(source: File, output: File): String? = try {
+        val sourceDuration = requireReadableVideo(source)
+        val outputDuration = requireReadableVideo(output)
+        if (sourceDuration != null && outputDuration != null) {
+            // Container duration fields have rounding and VFR uncertainty.
+            // Reject material truncation/extension without claiming frame parity.
+            val tolerance = maxOf(300_000L, sourceDuration / 50)
+            check(kotlin.math.abs(sourceDuration - outputDuration) <= tolerance) {
+                "Encoded video duration materially differs from source"
+            }
+        }
+        null
+    } catch (failure: Exception) {
+        failure.message ?: "Encoded video verification failed"
+    }
+
+    internal fun requireSingleVideoTrack(file: File) {
+        val extractor = android.media.MediaExtractor()
+        try {
+            extractor.setDataSource(file.absolutePath)
+            val tracks = (0 until extractor.trackCount).count { index ->
+                extractor.getTrackFormat(index).getString(android.media.MediaFormat.KEY_MIME)
+                    ?.startsWith("video/") == true
+            }
+            require(tracks == 1) { "Video PII redaction requires exactly one video track (found $tracks)" }
+        } finally {
+            extractor.release()
+        }
+    }
+
     fun redactVideoStandalone(
         srcFile: File,
         outFile: File,
@@ -598,6 +723,8 @@ object VideoProcessor {
         onSessionId: ((Long) -> Unit)? = null,
         onProgress: ((phaseLabel: String, encodedMs: Long, percent: Int) -> Unit)? = null
     ): CompressionResult {
+        require(srcFile.canonicalFile != outFile.canonicalFile) { "Redaction source and destination must differ" }
+        requireSingleVideoTrack(srcFile)
         val durMs = try {
             val mmr = android.media.MediaMetadataRetriever()
             try {
@@ -621,6 +748,8 @@ object VideoProcessor {
                 add("-map"); add("[v_out]")
                 add("-map"); add("0:a?")
             } else {
+                add("-map"); add("0:v:0")
+                add("-map"); add("0:a?")
                 add("-vf"); add(filterChain)
             }
             add("-c:v"); add("libx264")
@@ -660,6 +789,12 @@ object VideoProcessor {
             )
         }
 
+        val verificationError = validateStandaloneOutput(srcFile, outFile)
+        if (verificationError != null) {
+            outFile.delete()
+            return CompressionResult(success = false, outputPath = outFile.absolutePath,
+                sizeBytes = 0L, error = "REDACTION_OUTPUT_INVALID: $verificationError")
+        }
         val originalSize = srcFile.length()
         val finalSize = outFile.length()
         val savings = if (originalSize > 0) ((originalSize - finalSize).toDouble() / originalSize.toDouble()) * 100.0 else 0.0
@@ -698,6 +833,7 @@ object VideoProcessor {
         flipV: Boolean,
         rotate: Int,
         customCropPercent: Int = 0,
+        customCropSpec: CropSpec? = null,
         fps: Int?,
         targetSizeMb: Double?,
         pixelFormat: String = "yuv420p",
@@ -757,6 +893,14 @@ object VideoProcessor {
 
             cmd.add("-i")
             cmd.add(srcFile.absolutePath)
+            if (isStabilized) {
+                // Pass 1 analyzes stream 0:v:0. FFmpeg automatic selection
+                // otherwise may transform a different (larger) video stream.
+                cmd.add("-map"); cmd.add("0:v:0")
+                if (!isGifMode && audioAction != "mute" && !audioCodec.equals("mute", ignoreCase = true)) {
+                    cmd.add("-map"); cmd.add("0:a:0?")
+                }
+            }
 
             // Strip metadata tags for privacy
             cmd.add("-map_metadata")
@@ -773,12 +917,13 @@ object VideoProcessor {
             }
 
             if (isStabilized && trfFile != null) {
-                vfFilters.add(VideoStabilizerEngine.buildVidstabTransformFilter(trfFile!!.absolutePath, resolvedEisConfig))
+                vfFilters.add(VideoStabilizerEngine.buildVidstabTransformFilter(trfFile.absolutePath, resolvedEisConfig))
             }
 
+            val activeCropSpec = customCropSpec?.takeUnless { it.isIdentity() }
             if (!dynamicCropFilter.isNullOrBlank()) {
                 vfFilters.add(dynamicCropFilter)
-            } else if (aspectStr != null) {
+            } else if (activeCropSpec == null && aspectStr != null) {
                 when (aspectStr) {
                     "9:16" -> vfFilters.add("crop=trunc(min(iw\\,ih*9/16)/2)*2:trunc(min(ih\\,iw*16/9)/2)*2")
                     "4:5" -> vfFilters.add("crop=trunc(min(iw\\,ih*4/5)/2)*2:trunc(min(ih\\,iw*5/4)/2)*2")
@@ -789,11 +934,6 @@ object VideoProcessor {
                 }
             }
 
-            if (customCropPercent > 0) {
-                val factor = (1.0 - (customCropPercent / 100.0).coerceIn(0.0, 0.8))
-                vfFilters.add(String.format(Locale.US, "crop=trunc(iw*%.3f/2)*2:trunc(ih*%.3f/2)*2", factor, factor))
-            }
-
             if (flipH) vfFilters.add("hflip")
             if (flipV) vfFilters.add("vflip")
 
@@ -801,6 +941,15 @@ object VideoProcessor {
                 90 -> vfFilters.add("transpose=1")
                 180 -> vfFilters.add("hflip,vflip")
                 270 -> vfFilters.add("transpose=2")
+            }
+
+            // Apply interactive normalized crop AFTER orientation transforms so it matches
+            // the WYSIWYG drag cropper and WhatsappStatusFilterGraphBuilder identically.
+            if (activeCropSpec != null) {
+                buildCustomCropFilter(activeCropSpec)?.let(vfFilters::add)
+            } else if (customCropPercent > 0) {
+                val factor = (1.0 - (customCropPercent / 100.0).coerceIn(0.0, 0.8))
+                vfFilters.add(String.format(Locale.US, "crop=trunc(iw*%.3f/2)*2:trunc(ih*%.3f/2)*2", factor, factor))
             }
 
             val skipUpscaleOver540p = shouldSkipResolutionAfter540pEis(
@@ -888,7 +1037,7 @@ object VideoProcessor {
             // Video codec, GIF Animation mode, & CRF / Target Bitrate
             if (isGifMode) {
                 val gifFps = if (fps != null && fps > 0) fps else 15
-                val baseVf = listOf("fps=$gifFps") + vfFilters.filterNot { it.startsWith("setpts") }
+                val baseVf = gifVideoFilters(vfFilters, gifFps)
                 val baseChain = baseVf.joinToString(",")
                 val gifVf = if (baseChain.isNotEmpty()) {
                     "$baseChain,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3"
@@ -1064,7 +1213,7 @@ object VideoProcessor {
             val sanitizedCmd = cmdArray.map { arg ->
                 if (arg == srcFile.absolutePath) "[INPUT_PATH]"
                 else if (arg == outFile.absolutePath) "[OUTPUT_PATH]"
-                else if (trfFile != null && arg.contains(trfFile!!.absolutePath)) arg.replace(trfFile!!.absolutePath, "[TRF_PATH]")
+                else if (trfFile != null && arg.contains(trfFile.absolutePath)) arg.replace(trfFile.absolutePath, "[TRF_PATH]")
                 else arg
             }.joinToString(" ")
             Log.d(TAG, "Executing native FFmpegKit with ${cmdArray.size} arguments: $sanitizedCmd")
@@ -1191,6 +1340,7 @@ object VideoProcessor {
                 failure.addSuppressed(cancelError)
             }
             if (failure is InterruptedException) Thread.currentThread().interrupt()
+            awaitFfmpegTermination(latch)
             throw failure
         }
         return resultHolder[0]

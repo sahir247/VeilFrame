@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 @OptIn(UnstableApi::class)
 class VideoPlayerController(
     private val context: Context,
-    private val textureView: TextureView,
+    private var textureView: TextureView? = null,
     private val scope: CoroutineScope
 ) {
 
@@ -68,14 +68,34 @@ class VideoPlayerController(
     var onPlaybackStateChange: ((isPlaying: Boolean) -> Unit)? = null
     var onErrorListener: ((what: Int, extra: Int) -> Unit)? = null
 
+    fun attachTextureView(view: TextureView?) {
+        val previous = textureView
+        if (previous === view) return
+        if (previous != null) {
+            try {
+                exoPlayer?.clearVideoTextureView(previous)
+            } catch (_: Exception) {}
+        }
+        textureView = view
+        if (view != null) {
+            try {
+                exoPlayer?.setVideoTextureView(view)
+            } catch (e: Exception) {
+                Log.w(TAG, "TextureView attachment notice: ${e.message}")
+            }
+        }
+    }
+
     private fun getOrCreatePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
 
         val player = ExoPlayer.Builder(context).build().apply {
-            try {
-                setVideoTextureView(textureView)
-            } catch (e: Exception) {
-                Log.w(TAG, "TextureView attachment notice: ${e.message}")
+            textureView?.let { tv ->
+                try {
+                    setVideoTextureView(tv)
+                } catch (e: Exception) {
+                    Log.w(TAG, "TextureView attachment notice: ${e.message}")
+                }
             }
             repeatMode = Player.REPEAT_MODE_OFF
 
@@ -135,10 +155,12 @@ class VideoPlayerController(
     fun setDataSource(uri: Uri) {
         pause()
         try {
-            try {
-                textureView.visibility = android.view.View.VISIBLE
-                textureView.alpha = 1f
-            } catch (_: Exception) {}
+            textureView?.let { tv ->
+                try {
+                    tv.visibility = android.view.View.VISIBLE
+                    tv.alpha = 1f
+                } catch (_: Exception) {}
+            }
             val player = getOrCreatePlayer()
             val mediaItem = MediaItem.fromUri(uri)
             player.setMediaItem(mediaItem)
@@ -161,10 +183,12 @@ class VideoPlayerController(
         videoHeight = 0
         trimStartMs = 0L
         trimEndMs = 0L
-        try {
-            textureView.visibility = android.view.View.GONE
-            textureView.alpha = 0f
-        } catch (_: Exception) {}
+        textureView?.let { tv ->
+            try {
+                tv.visibility = android.view.View.GONE
+                tv.alpha = 0f
+            } catch (_: Exception) {}
+        }
     }
 
     fun play() {

@@ -50,11 +50,7 @@ class VideoStudioForegroundService : Service() {
                 putExtra(EXTRA_LABEL, label)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "VideoStudio FGS start failed: ${e.message}")
             }
@@ -84,7 +80,8 @@ class VideoStudioForegroundService : Service() {
         fun stop(context: Context) {
             try {
                 context.stopService(Intent(context, VideoStudioForegroundService::class.java))
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -100,22 +97,26 @@ class VideoStudioForegroundService : Service() {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Video Studio export"
                 startAsForeground(label, -1)
             }
+
             ACTION_PROGRESS -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Video Studio export"
                 val pct = intent.getIntExtra(EXTRA_PERCENT, -1)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 manager?.notify(NOTIFICATION_ID, buildProgressNotification(label, pct))
             }
+
             ACTION_CANCEL -> {
                 cancelHook?.invoke()
                 stopSelfSafely(removeNotification = true)
             }
+
             ACTION_COMPLETE -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Video ready"
                 val resultPath = intent.getStringExtra(EXTRA_RESULT_PATH)
                 showCompletionNotification(label, resultPath)
                 stopSelfSafely(removeNotification = false)
             }
+
             else -> stopSelfSafely()
         }
         return START_NOT_STICKY
@@ -133,16 +134,17 @@ class VideoStudioForegroundService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 35) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
-                startForeground(NOTIFICATION_ID, notification)
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             }
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
-            } catch (_: Exception) {}
+            } catch (e2: Exception) {
+                Log.e(TAG, "All startForeground fallbacks failed: ${e2.message}; stopping service")
+                stopSelf()
+            }
         }
     }
 
@@ -175,7 +177,7 @@ class VideoStudioForegroundService : Service() {
     }
 
     private fun showCompletionNotification(label: String, resultPath: String?) {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "VIDEO_STUDIO")
             if (resultPath != null) putExtra("extra_media_path", resultPath)
@@ -203,32 +205,26 @@ class VideoStudioForegroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Video Studio Processing",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Progress for on-device video encoding and compression"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Video Studio Processing",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress for on-device video encoding and compression"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
-        } catch (_: Exception) {}
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
+        } catch (_: Exception) {
+        }
         stopSelf()
     }
 }

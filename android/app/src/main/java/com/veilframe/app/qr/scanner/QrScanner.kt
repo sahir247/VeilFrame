@@ -10,6 +10,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.veilframe.app.cv.qr.QrCvDetection
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -19,6 +20,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.TimeUnit
+import androidx.core.graphics.scale
 
 /**
  * High-performance CameraX [ImageAnalysis.Analyzer] combining:
@@ -32,7 +34,12 @@ import java.util.concurrent.TimeUnit
  * 6. Throttled frame gating to ~8–10 processed FPS via [ScannerController].
  */
 class QrScanner(
-    private val controller: ScannerController = ScannerController(),
+    private val controller: ScannerController = ScannerController(
+        frameThrottleMs = 80L,
+        requiredStableFrames = 2,
+        missGraceFrames = 4,
+        candidateExpiryMs = 1500L,
+    ),
     var onZoomSuggestion: ((zoomMultiplier: Float) -> Unit)? = null,
     var onLowLightDetected: ((isLowLight: Boolean) -> Unit)? = null,
     private val onResult: (String) -> Unit
@@ -83,8 +90,9 @@ class QrScanner(
     @Volatile
     var isAnalysisPaused: Boolean = false
 
-    fun pauseAnalysis() {
+    fun pauseAnalysis() = synchronized(controller) {
         isAnalysisPaused = true
+        controller.discardPendingFrames()
     }
 
     fun resumeAnalysis() {
@@ -93,14 +101,14 @@ class QrScanner(
 
     @ExperimentalGetImage
     override fun analyze(imageProxy: ImageProxy) {
-        // Fast drop if scanner analysis pipeline is paused (e.g. presenting result / scan another)
-        if (isAnalysisPaused) {
-            imageProxy.close()
-            return
+        // A pause cannot fall between checking the flag and acquiring a frame.
+        val token = synchronized(controller) {
+            if (isAnalysisPaused) {
+                imageProxy.close()
+                return
+            }
+            controller.acquireFrameToken(imageProxy) ?: return
         }
-
-        // 1. Frame gate throttling (~8-10 processed FPS) & single-flight acquisition.
-        val token = controller.acquireFrameToken(imageProxy) ?: return
 
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
@@ -142,49 +150,48 @@ class QrScanner(
         // 2. PRIMARY engine: cv::wechat_qrcode::WeChatQRCode (detector + super
         //    resolution) on the camera luma plane. ML Kit below is the secondary
         //    fallback; ZXing stays as the last resort.
-        if (tryWeChatDecode(mediaImage, token)) {
+        if (tryWeChatDecode(mediaImage, rotationDegrees, token)) {
+            return
+        }
+
+        if (!controller.isTokenActive(token)) {
+            token.close()
             return
         }
 
         // 3. Secondary Path: Bundled ML Kit processing mediaImage directly
         try {
             val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
+            // Keep pixel packing and ZXing on the completing worker. Cancellation
+            // also completes a Task, but never invokes success/failure listeners.
             mlKitScanner.process(inputImage)
-                .addOnSuccessListener { barcodes ->
-                    if (!controller.isTokenActive(token)) {
-                        token.close()
-                        return@addOnSuccessListener
-                    }
-
-                    // A: Successfully decoded barcode
-                    val decodedBarcode = findBestDecodedBarcode(barcodes, inputImage.width, inputImage.height)
-                    if (decodedBarcode?.rawValue != null) {
-                        val payload = decodedBarcode.rawValue!!
-                        if (controller.onPayloadDecoded(payload)) {
-                            onResult(payload)
-                        }
+                .addOnCompleteListener(java.util.concurrent.Executor { it.run() }) { task ->
+                    if (!controller.isTokenActive(token) || task.isCanceled) {
                         controller.finishFrameProcessing(token)
-                        return@addOnSuccessListener
+                        return@addOnCompleteListener
+                    }
+                    if (!task.isSuccessful) {
+                        fallbackToZxing(token, mediaImage, null, rotationDegrees)
+                        return@addOnCompleteListener
+                    }
+                    val barcodes = task.result
+                    // ML Kit boxes are upright, but InputImage dimensions describe the sensor buffer.
+                    val rotated = rotationDegrees == 90 || rotationDegrees == 270
+                    val frameW = if (rotated) inputImage.height else inputImage.width
+                    val frameH = if (rotated) inputImage.width else inputImage.height
+                    val payload = nearestBarcode(barcodes, frameW, frameH, decoded = true)?.rawValue
+                    if (payload != null) {
+                        try {
+                            if (controller.onPayloadDecoded(payload, token)) onResult(payload)
+                        } finally {
+                            controller.finishFrameProcessing(token)
+                        }
+                        return@addOnCompleteListener
                     }
 
-                    // B: Potential barcode candidate localization
-                    val potentialBarcode = findBestPotentialBarcode(barcodes, inputImage.width, inputImage.height)
-                    val candidateBox = potentialBarcode?.boundingBox
-
-                    // Auto-zoom suggestion if candidate is distant/small
-                    if (candidateBox != null) {
-                        considerZoomSuggestion(candidateBox, inputImage.width, inputImage.height)
-                    }
-
-                    // C: Fallback to secondary localized ZXing engine
+                    val candidateBox = nearestBarcode(barcodes, frameW, frameH, decoded = false)?.boundingBox
+                    if (candidateBox != null) considerZoomSuggestion(candidateBox, frameW, frameH)
                     fallbackToZxing(token, mediaImage, candidateBox, rotationDegrees)
-                }
-                .addOnFailureListener {
-                    if (!controller.isTokenActive(token)) {
-                        token.close()
-                        return@addOnFailureListener
-                    }
-                    fallbackToZxing(token, mediaImage, null, rotationDegrees)
                 }
         } catch (_: Exception) {
             fallbackToZxing(token, mediaImage, null, rotationDegrees)
@@ -197,19 +204,35 @@ class QrScanner(
      * @return true when the frame was fully handled (payload delivered and the
      *         frame token finished), false to let the secondary chain run.
      */
-    private fun tryWeChatDecode(mediaImage: android.media.Image, token: FrameToken): Boolean {
+    private fun tryWeChatDecode(mediaImage: android.media.Image, rotationDegrees: Int, token: FrameToken): Boolean {
         val engine = com.veilframe.app.cv.qr.WeChatQrEngine.get()
         if (!engine.isAvailable) return false
         return try {
-            val mat = yPlaneToMat(mediaImage) ?: return false
-            val detection = try {
-                engine.decode(mat).firstOrNull()
+            val mat = yPlaneToMat(mediaImage, rotationDegrees) ?: return false
+            var detection: QrCvDetection?
+            try {
+                detection = nearestDetection(engine.decode(mat), mat.cols(), mat.rows())
+                // Single fast unsharp-mask retry rescues slight motion blur from shaky hands.
+                if (detection == null && controller.isTokenActive(token)) {
+                    val blurred = org.opencv.core.Mat()
+                    val sharpened = org.opencv.core.Mat()
+                    try {
+                        org.opencv.imgproc.Imgproc.GaussianBlur(
+                            mat, blurred, org.opencv.core.Size(0.0, 0.0), 1.6
+                        )
+                        org.opencv.core.Core.addWeighted(mat, 1.7, blurred, -0.7, 0.0, sharpened)
+                        detection = nearestDetection(engine.decode(sharpened), mat.cols(), mat.rows())
+                    } finally {
+                        blurred.release()
+                        sharpened.release()
+                    }
+                }
             } finally {
                 mat.release()
             }
-            if (detection != null && detection.rawValue.isNotEmpty()) {
+            if (detection != null && detection.rawValue.isNotBlank()) {
                 if (controller.isTokenActive(token)) {
-                    if (controller.onPayloadDecoded(detection.rawValue)) {
+                    if (controller.onPayloadDecoded(detection.rawValue, token)) {
                         onResult(detection.rawValue)
                     }
                     controller.finishFrameProcessing(token)
@@ -225,45 +248,71 @@ class QrScanner(
         }
     }
 
-    /** Camera Y plane -> CV_8UC1 Mat, decimated to <=1024px on the long edge. */
-    private fun yPlaneToMat(mediaImage: android.media.Image): org.opencv.core.Mat? {
+    /** Camera Y plane -> upright CV_8UC1 Mat (pooled buffer, pixelStride-safe, <=1024px long edge). */
+    private fun yPlaneToMat(mediaImage: android.media.Image, rotationDegrees: Int): org.opencv.core.Mat? {
         val plane = mediaImage.planes.firstOrNull() ?: return null
         val width = mediaImage.width
         val height = mediaImage.height
         if (width <= 0 || height <= 0) return null
         val buffer = plane.buffer.duplicate()
         val rowStride = plane.rowStride
-        val data = ByteArray(width * height)
+        val pixelStride = plane.pixelStride
+        val data = getOrCreateYBuffer(width * height)
         try {
-            if (rowStride == width) {
+            if (rowStride == width && pixelStride == 1) {
                 buffer.position(0)
                 buffer.get(data, 0, width * height)
-            } else {
+            } else if (pixelStride == 1) {
                 var offset = 0
                 for (row in 0 until height) {
                     buffer.position(row * rowStride)
                     buffer.get(data, offset, width)
                     offset += width
                 }
+            } else {
+                for (row in 0 until height) {
+                    val rowStart = row * rowStride
+                    val rowDest = row * width
+                    for (col in 0 until width) {
+                        data[rowDest + col] = buffer.get(rowStart + col * pixelStride)
+                    }
+                }
             }
         } catch (_: Throwable) {
             return null
         }
         val full = org.opencv.core.Mat(height, width, org.opencv.core.CvType.CV_8UC1)
-        full.put(0, 0, data)
-        val maxEdge = maxOf(width, height)
+        full.put(0, 0, data, 0, width * height)
+        val rotated = when (rotationDegrees) {
+            90 -> org.opencv.core.Mat().also {
+                org.opencv.core.Core.rotate(full, it, org.opencv.core.Core.ROTATE_90_CLOCKWISE)
+                full.release()
+            }
+            180 -> org.opencv.core.Mat().also {
+                org.opencv.core.Core.rotate(full, it, org.opencv.core.Core.ROTATE_180)
+                full.release()
+            }
+            270 -> org.opencv.core.Mat().also {
+                org.opencv.core.Core.rotate(full, it, org.opencv.core.Core.ROTATE_90_COUNTERCLOCKWISE)
+                full.release()
+            }
+            else -> full
+        }
+        val rw = rotated.cols()
+        val rh = rotated.rows()
+        val maxEdge = maxOf(rw, rh)
         if (maxEdge <= 1024) {
-            return full
+            return rotated
         }
         val scaled = org.opencv.core.Mat()
         return try {
             val scale = 1024.0 / maxEdge
             org.opencv.imgproc.Imgproc.resize(
-                full,
+                rotated,
                 scaled,
                 org.opencv.core.Size(
-                    maxOf(1, Math.round(width * scale).toInt()).toDouble(),
-                    maxOf(1, Math.round(height * scale).toInt()).toDouble(),
+                    maxOf(1, Math.round(rw * scale).toInt()).toDouble(),
+                    maxOf(1, Math.round(rh * scale).toInt()).toDouble(),
                 ),
                 0.0, 0.0, org.opencv.imgproc.Imgproc.INTER_AREA,
             )
@@ -272,48 +321,17 @@ class QrScanner(
             scaled.release()
             throw t
         } finally {
-            // CV-4: previously leaked the full-size Mat when resize threw.
-            full.release()
+            rotated.release()
         }
     }
 
-    private fun findBestDecodedBarcode(barcodes: List<Barcode>, frameW: Int, frameH: Int): Barcode? {
-        val decoded = barcodes.filter { it.rawValue != null }
-        if (decoded.isEmpty()) return null
-        if (decoded.size == 1) return decoded[0]
-
-        val centerX = frameW / 2f
-        val centerY = frameH / 2f
-        return decoded.minByOrNull { b ->
-            val box = b.boundingBox
-            if (box != null) {
-                val cX = (box.left + box.right) / 2f
-                val cY = (box.top + box.bottom) / 2f
-                val dx = cX - centerX
-                val dy = cY - centerY
-                dx * dx + dy * dy
-            } else {
-                Float.MAX_VALUE
+    private fun nearestBarcode(barcodes: List<Barcode>, frameW: Int, frameH: Int, decoded: Boolean): Barcode? =
+        barcodes.asSequence()
+            .filter { if (decoded) !it.rawValue.isNullOrBlank() else it.boundingBox != null }
+            .minByOrNull { barcode ->
+                val box = barcode.boundingBox ?: return@minByOrNull Double.POSITIVE_INFINITY
+                distanceSquared(box.exactCenterX().toDouble(), box.exactCenterY().toDouble(), frameW, frameH)
             }
-        }
-    }
-
-    private fun findBestPotentialBarcode(barcodes: List<Barcode>, frameW: Int, frameH: Int): Barcode? {
-        val candidates = barcodes.filter { it.boundingBox != null }
-        if (candidates.isEmpty()) return null
-        if (candidates.size == 1) return candidates[0]
-
-        val centerX = frameW / 2f
-        val centerY = frameH / 2f
-        return candidates.minByOrNull { b ->
-            val box = b.boundingBox!!
-            val cX = (box.left + box.right) / 2f
-            val cY = (box.top + box.bottom) / 2f
-            val dx = cX - centerX
-            val dy = cY - centerY
-            dx * dx + dy * dy
-        }
-    }
 
     private fun considerZoomSuggestion(box: Rect, frameWidth: Int, frameHeight: Int) {
         val now = System.currentTimeMillis()
@@ -439,15 +457,15 @@ class QrScanner(
                 }
             }
 
-            if (decodedText != null) {
-                if (controller.onPayloadDecoded(decodedText)) {
+            if (!decodedText.isNullOrBlank()) {
+                if (controller.onPayloadDecoded(decodedText, token)) {
                     onResult(decodedText)
                 }
             } else {
-                controller.onFrameMiss()
+                controller.onFrameMiss(token)
             }
         } catch (_: Exception) {
-            controller.onFrameMiss()
+            controller.onFrameMiss(token)
         } finally {
             zxingReader.reset()
             controller.finishFrameProcessing(token)
@@ -461,6 +479,28 @@ class QrScanner(
     }
 
     companion object {
+        private fun distanceSquared(x: Double, y: Double, width: Int, height: Int): Double {
+            val dx = x - width / 2.0
+            val dy = y - height / 2.0
+            return dx * dx + dy * dy
+        }
+
+        // Rank in the same upright, resized space as the detector. Keep a lone
+        // off-centre code and preserve decoder order when no locations are known.
+        internal fun nearestDetection(hits: List<QrCvDetection>, width: Int, height: Int): QrCvDetection? =
+            hits.asSequence().filter { it.rawValue.isNotBlank() }.minByOrNull { hit ->
+                val points = hit.corners
+                if (points.isNullOrEmpty()) return@minByOrNull Double.POSITIVE_INFINITY
+                distanceSquared(
+                    points.sumOf { it.x } / points.size,
+                    points.sumOf { it.y } / points.size,
+                    width, height,
+                )
+            }
+
+        // A timed-out Tasks.await does not stop native ML Kit reading the input.
+        // Allow only one outstanding gallery client, even across picker replacements.
+        private val galleryMlKitBusy = java.util.concurrent.atomic.AtomicBoolean(false)
         /**
          * Transforms upright rectangle coordinates (from [InputImage] coordinate space)
          * back into the raw camera buffer coordinate space.
@@ -549,47 +589,74 @@ class QrScanner(
                     .recoverWithWeChat(bitmap)
                     .detection
                     ?.rawValue
-                if (!wechatHit.isNullOrEmpty()) return wechatHit
+                if (!wechatHit.isNullOrBlank()) return wechatHit
             } catch (_: Throwable) {}
 
-            // Stage 1: Google ML Kit primary/fallback with ROI localization
-            try {
-                val inputImage = InputImage.fromBitmap(bitmap, 0)
-                val options = BarcodeScannerOptions.Builder()
-                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                    .enableAllPotentialBarcodes()
-                    .build()
-                val client = BarcodeScanning.getClient(options)
-                val task = client.process(inputImage)
-                val barcodes = Tasks.await(task, 2500, TimeUnit.MILLISECONDS)
-                client.close()
+            // Stage 1: ML Kit gets its own leased bitmap; the caller may
+            // recycle the original immediately after this function returns.
+            if (galleryMlKitBusy.compareAndSet(false, true)) {
+                var copy: Bitmap? = null
+                var client: com.google.mlkit.vision.barcode.BarcodeScanner? = null
+                var taskOwnsInput = false
+                try {
+                    val owned = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        ?: throw IllegalStateException("QR input copy unavailable")
+                    copy = owned
+                    val options = BarcodeScannerOptions.Builder()
+                        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                        .enableAllPotentialBarcodes()
+                        .build()
+                    val scanner = BarcodeScanning.getClient(options)
+                    client = scanner
+                    val task = scanner.process(InputImage.fromBitmap(owned, 0))
+                    task.addOnCompleteListener(java.util.concurrent.Executor { it.run() }) {
+                        try { scanner.close() }
+                        finally {
+                            owned.recycle()
+                            galleryMlKitBusy.set(false)
+                        }
+                    }
+                    taskOwnsInput = true
+                    val barcodes = Tasks.await(task, 2500, TimeUnit.MILLISECONDS)
+                    val direct = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                    if (direct != null) return direct
 
-                val direct = barcodes.firstOrNull { it.rawValue != null }?.rawValue
-                if (direct != null) return direct
-
-                val candidateBox = barcodes.firstOrNull { it.boundingBox != null }?.boundingBox
-                if (candidateBox != null) {
-                    val candW = candidateBox.right - candidateBox.left
-                    val candH = candidateBox.bottom - candidateBox.top
-                    val padX = (candW * 0.20f).toInt().coerceAtLeast(8)
-                    val padY = (candH * 0.20f).toInt().coerceAtLeast(8)
-                    val cropL = (candidateBox.left - padX).coerceIn(0, bitmap.width - 1)
-                    val cropT = (candidateBox.top - padY).coerceIn(0, bitmap.height - 1)
-                    val cropR = (candidateBox.right + padX).coerceIn(cropL + 1, bitmap.width)
-                    val cropB = (candidateBox.bottom + padY).coerceIn(cropT + 1, bitmap.height)
-                    val roiBitmap = Bitmap.createBitmap(bitmap, cropL, cropT, cropR - cropL, cropB - cropT)
-                    val roiResult = decodeInternal(roiBitmap)
-                    roiBitmap.recycle()
-                    if (roiResult != null) return roiResult
+                    val candidateBox = barcodes.firstOrNull { it.boundingBox != null }?.boundingBox
+                    if (candidateBox != null) {
+                        val candW = candidateBox.right - candidateBox.left
+                        val candH = candidateBox.bottom - candidateBox.top
+                        val padX = (candW * 0.20f).toInt().coerceAtLeast(8)
+                        val padY = (candH * 0.20f).toInt().coerceAtLeast(8)
+                        val cropL = (candidateBox.left - padX).coerceIn(0, bitmap.width - 1)
+                        val cropT = (candidateBox.top - padY).coerceIn(0, bitmap.height - 1)
+                        val cropR = (candidateBox.right + padX).coerceIn(cropL + 1, bitmap.width)
+                        val cropB = (candidateBox.bottom + padY).coerceIn(cropT + 1, bitmap.height)
+                        val roiBitmap = Bitmap.createBitmap(bitmap, cropL, cropT, cropR - cropL, cropB - cropT)
+                        val roiResult = try { decodeInternal(roiBitmap) }
+                        finally { if (roiBitmap !== bitmap) roiBitmap.recycle() }
+                        if (roiResult != null) return roiResult
+                    }
+                } catch (_: Exception) {
+                    // Timeout/failure falls through to local ZXing; task completion owns cleanup.
+                } catch (_: OutOfMemoryError) {
+                    // Avoid a second unbounded allocation in this optional fallback.
+                } finally {
+                    if (!taskOwnsInput) {
+                        try { client?.close() }
+                        finally {
+                            copy?.recycle()
+                            galleryMlKitBusy.set(false)
+                        }
+                    }
                 }
-            } catch (_: Throwable) {}
+            }
 
             // Stage 1: Try downscaled (<= 1280px)
             val scaledBmp = if (bitmap.width > 1280 || bitmap.height > 1280) {
                 val scale = 1280f / maxOf(bitmap.width, bitmap.height)
                 val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
                 val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                bitmap.scale(targetW, targetH)
             } else {
                 bitmap
             }
@@ -610,8 +677,8 @@ class QrScanner(
                     val cropX = (bitmap.width - cropW) / 2
                     val cropY = (bitmap.height - cropH) / 2
                     val centerCrop = Bitmap.createBitmap(bitmap, cropX, cropY, cropW, cropH)
-                    val stage2Result = decodeInternal(centerCrop)
-                    centerCrop.recycle()
+                    val stage2Result = try { decodeInternal(centerCrop) }
+                    finally { if (centerCrop !== bitmap) centerCrop.recycle() }
                     if (stage2Result != null) {
                         return stage2Result
                     }
@@ -628,6 +695,8 @@ class QrScanner(
 
             return null
         }
+
+        internal fun decodeRegionPixels(bmp: Bitmap): String? = decodeInternal(bmp)
 
         private fun decodeInternal(bmp: Bitmap): String? {
             return try {

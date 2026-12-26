@@ -3,9 +3,10 @@ package com.veilframe.app.ui.motion
 import android.content.Context
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.get
+import androidx.core.view.size
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
@@ -95,11 +96,17 @@ object VfSprings {
     }
 
     fun isReducedMotion(context: Context): Boolean = try {
-        Settings.Global.getFloat(
+        val animatorOff = Settings.Global.getFloat(
             context.contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE,
-            1.0f
+            1.0f,
         ) == 0f
+        val transitionOff = Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.TRANSITION_ANIMATION_SCALE,
+            1.0f,
+        ) == 0f
+        animatorOff || transitionOff
     } catch (_: Throwable) {
         false
     }
@@ -111,60 +118,34 @@ object VfSprings {
     private const val PRESS_SCALE_BUTTON = 0.94f
     private const val PRESS_SCALE_CARD = 0.98f
 
-    /** Tactile spring bounce for buttons/FABs (does not consume touch events). */
+    /** Non-invasive pressed-state feedback for controls without a native state animator. */
     fun applyTouchBounce(view: View) = applyPressSpring(view, PRESS_SCALE_BUTTON)
 
-    /** Subtle spring depression for cards. */
+    /** Subtle native pressed-state depression for cards without existing motion. */
     fun applyCardSpringMotion(view: View) = applyPressSpring(view, PRESS_SCALE_CARD)
 
-    private fun applyPressSpring(view: View, pressScale: Float) {
-        var isDown = false
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    if (v.isEnabled) {
-                        isDown = true
-                        springScaleTo(v, pressScale, fastSpatial(v.context))
-                    }
-                }
-
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (isDown || v.scaleX != 1f || v.scaleY != 1f) {
-                        isDown = false
-                        springScaleTo(v, 1f, fastSpatial(v.context))
-                    }
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val outside = event.x < 0f || event.x > v.width ||
-                            event.y < 0f || event.y > v.height
-                    if (outside && isDown) {
-                        isDown = false
-                        springScaleTo(v, 1f, fastSpatial(v.context))
-                    }
-                }
-            }
-            false // never consume: clicks, scrolls, gestures keep working
-        }
-    }
-
     /**
-     * Scales [view] to [target] on both axes with the given spatial spec.
-     * Each axis gets its own SpringForce with the final position baked in
-     * (v3.1 crash fix — see class KDoc).
+     * Let drawable state dispatch own press feedback. Do not replace a widget's
+     * existing Material state animator or any OnTouchListener.
      */
-    private fun springScaleTo(view: View, target: Float, spatial: SpringSpec) {
-        if (isReducedMotion(view.context)) {
-            view.scaleX = target
-            view.scaleY = target
-            return
-        }
-        fun axis(property: DynamicAnimation.ViewProperty) {
-            track(view, SpringAnimation(view, property).setSpring(spatial.create(target))).start()
-        }
-
-        axis(DynamicAnimation.SCALE_X)
-        axis(DynamicAnimation.SCALE_Y)
+    private fun applyPressSpring(view: View, pressScale: Float) {
+        if (view.stateListAnimator != null || !view.isClickable) return
+        val stateAnimator = android.animation.StateListAnimator()
+        fun scale(target: Float): android.animation.AnimatorSet =
+            android.animation.AnimatorSet().apply {
+                playTogether(
+                    android.animation.ObjectAnimator.ofFloat(view, View.SCALE_X, target),
+                    android.animation.ObjectAnimator.ofFloat(view, View.SCALE_Y, target)
+                )
+                duration = 110L
+                interpolator = android.view.animation.DecelerateInterpolator()
+            }
+        stateAnimator.addState(
+            intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed),
+            scale(pressScale)
+        )
+        stateAnimator.addState(intArrayOf(), scale(1f))
+        view.stateListAnimator = stateAnimator
     }
 
     // ------------------------------------------------------------------
@@ -173,16 +154,29 @@ object VfSprings {
     // ------------------------------------------------------------------
 
     @Suppress("UNCHECKED_CAST")
-    private fun animList(view: View): MutableList<SpringAnimation> =
-        (view.getTag(com.veilframe.app.R.id.vf_tag_spring_anims) as? MutableList<SpringAnimation>)
-            ?: mutableListOf<SpringAnimation>().also {
-                view.setTag(com.veilframe.app.R.id.vf_tag_spring_anims, it)
+    private fun springs(view: View): MutableMap<DynamicAnimation.ViewProperty, SpringAnimation> =
+        (view.getTag(com.veilframe.app.R.id.vf_tag_spring_anims) as? MutableMap<DynamicAnimation.ViewProperty, SpringAnimation>)
+            ?: mutableMapOf<DynamicAnimation.ViewProperty, SpringAnimation>().also { map ->
+                view.setTag(com.veilframe.app.R.id.vf_tag_spring_anims, map)
+                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) = Unit
+                    override fun onViewDetachedFromWindow(v: View) {
+                        val owned = map.toMap()
+                        map.clear()
+                        owned.values.forEach { if (it.isRunning) it.cancel() }
+                        if (DynamicAnimation.SCALE_X in owned) v.scaleX = 1f
+                        if (DynamicAnimation.SCALE_Y in owned) v.scaleY = 1f
+                    }
+                })
             }
 
-    private fun track(view: View, animation: SpringAnimation): SpringAnimation {
-        val list = animList(view)
-        list.removeAll { !it.isRunning }
-        list.add(animation)
+    private fun stopProperty(view: View, property: DynamicAnimation.ViewProperty) {
+        springs(view).remove(property)?.let { if (it.isRunning) it.cancel() }
+    }
+
+    private fun track(view: View, property: DynamicAnimation.ViewProperty, animation: SpringAnimation): SpringAnimation {
+        stopProperty(view, property)
+        springs(view)[property] = animation
         return animation
     }
 
@@ -196,6 +190,8 @@ object VfSprings {
         if (!view.isAttachedToWindow || !view.isShown) {
             onComplete?.invoke(); return
         }
+        stopProperty(view, DynamicAnimation.SCALE_X)
+        stopProperty(view, DynamicAnimation.SCALE_Y)
         if (isReducedMotion(view.context)) {
             view.scaleX = 1f; view.scaleY = 1f
             onComplete?.invoke(); return
@@ -209,11 +205,11 @@ object VfSprings {
             pending--
             if (pending == 0) onComplete?.invoke()
         }
-        track(view, SpringAnimation(view, DynamicAnimation.SCALE_X)
+        track(view, DynamicAnimation.SCALE_X, SpringAnimation(view, DynamicAnimation.SCALE_X)
             .setSpring(jelly.create(1f))
             .addEndListener { _, _, _, _ -> finished() })
             .start()
-        track(view, SpringAnimation(view, DynamicAnimation.SCALE_Y)
+        track(view, DynamicAnimation.SCALE_Y, SpringAnimation(view, DynamicAnimation.SCALE_Y)
             .setSpring(jelly.create(1f))
             .addEndListener { _, _, _, _ -> finished() })
             .start()
@@ -225,26 +221,31 @@ object VfSprings {
 
     fun springTranslationY(view: View, targetY: Float, fullScreen: Boolean = false) {
         if (isReducedMotion(view.context)) {
+            stopProperty(view, DynamicAnimation.TRANSLATION_Y)
             view.translationY = targetY
             return
         }
         val spec = if (fullScreen) slowSpatial(view.context) else defaultSpatial(view.context)
-        track(view, SpringAnimation(view, DynamicAnimation.TRANSLATION_Y)
+        track(view, DynamicAnimation.TRANSLATION_Y, SpringAnimation(view, DynamicAnimation.TRANSLATION_Y)
             .setSpring(spec.create(targetY)))
             .start()
     }
 
-    /** Home → workspace content stagger helper (first frame only). */
-    fun staggerRise(container: ViewGroup, childOffsetPx: Float = 28f, staggerMs: Long = 40L) {
+    /** Home -> workspace content stagger helper capped to <= 6 items and <= 280ms total cascade (#50). */
+    fun staggerRise(container: ViewGroup, childOffsetDp: Float = 24f, staggerMs: Long = 40L) {
         if (isReducedMotion(container.context)) return
+        val maxStaggerIndex = 6
+        val maxCascadeMs = 280L
+        val stepMs = staggerMs.coerceIn(25L, 60L)
         for (i in 0 until container.childCount) {
             val child = container.getChildAt(i)
             (child.getTag(com.veilframe.app.R.id.vf_tag_stagger_runnable) as? Runnable)?.let {
                 child.removeCallbacks(it)
                 child.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, null)
             }
+            val delayMs = (i.coerceAtMost(maxStaggerIndex) * stepMs).coerceAtMost(maxCascadeMs)
             child.alpha = 0f
-            child.translationY = childOffsetPx * child.resources.displayMetrics.density
+            child.translationY = childOffsetDp * child.resources.displayMetrics.density
             val runnable = object : Runnable {
                 override fun run() {
                     child.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, null)
@@ -255,14 +256,14 @@ object VfSprings {
                     }
                     val spatial = fastSpatial(child.context)
                     val effects = fastEffects(child.context)
-                    track(child, SpringAnimation(child, DynamicAnimation.TRANSLATION_Y)
+                    track(child, DynamicAnimation.TRANSLATION_Y, SpringAnimation(child, DynamicAnimation.TRANSLATION_Y)
                         .setSpring(spatial.create(0f))).start()
-                    track(child, SpringAnimation(child, DynamicAnimation.ALPHA)
+                    track(child, DynamicAnimation.ALPHA, SpringAnimation(child, DynamicAnimation.ALPHA)
                         .setSpring(effects.create(1f))).start()
                 }
             }
             child.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, runnable)
-            child.postDelayed(runnable, i * staggerMs)
+            child.postDelayed(runnable, delayMs)
         }
     }
 
@@ -286,6 +287,83 @@ object VfSprings {
     }
 
     /**
+     * Squishy spring animation for BottomNavigationView / NavigationRailView tab changes (#54, #52).
+     * Runs on both tap and root-tab swipe; skips motion when reduced-motion is enabled.
+     */
+    fun animateNavBarSelection(
+        navBar: com.google.android.material.navigation.NavigationBarView,
+        selectedItemId: Int,
+        withHaptic: Boolean = true,
+    ) {
+        if (withHaptic) Haptics.selectionTick(navBar)
+        if (!navBar.isAttachedToWindow) return
+        if (navBar is com.veilframe.app.ui.navigation.FluidBottomNavigationView) {
+            navBar.animateIndicatorTo(selectedItemId)
+        }
+        if (isReducedMotion(navBar.context)) return
+        val menuView = navBar.getChildAt(0) as? ViewGroup ?: return
+        var targetItem: View? = null
+        val menu = navBar.menu
+        var targetIndex = -1
+        for (i in 0 until menu.size) {
+            if (menu[i].itemId == selectedItemId) {
+                targetIndex = i
+                break
+            }
+        }
+        if (targetIndex in 0 until menuView.childCount) {
+            targetItem = menuView.getChildAt(targetIndex)
+        }
+        if (targetItem == null) return
+
+        // Underdamped squishy jelly spring: unmistakable tactile bounce on icon + active pill.
+        val iconSquish = SpringSpec(dampingRatio = 0.42f, stiffness = 560f)
+        val pillSquish = SpringSpec(dampingRatio = 0.48f, stiffness = 500f)
+
+        val iconView = targetItem.findViewById<View?>(
+            com.google.android.material.R.id.navigation_bar_item_icon_view
+        ) ?: targetItem
+        val indicatorView = targetItem.findViewById<View?>(
+            com.google.android.material.R.id.navigation_bar_item_active_indicator_view
+        )
+        val labelGroup = targetItem.findViewById<View?>(
+            com.google.android.material.R.id.navigation_bar_item_labels_group
+        )
+
+        stopProperty(iconView, DynamicAnimation.SCALE_X)
+        stopProperty(iconView, DynamicAnimation.SCALE_Y)
+        iconView.scaleX = 1.24f
+        iconView.scaleY = 0.78f
+        track(iconView, DynamicAnimation.SCALE_X, SpringAnimation(iconView, DynamicAnimation.SCALE_X)
+            .setSpring(iconSquish.create(1f))).start()
+        track(iconView, DynamicAnimation.SCALE_Y, SpringAnimation(iconView, DynamicAnimation.SCALE_Y)
+            .setSpring(iconSquish.create(1f))).start()
+
+        if (indicatorView != null && navBar !is com.veilframe.app.ui.navigation.FluidBottomNavigationView) {
+            stopProperty(indicatorView, DynamicAnimation.SCALE_X)
+            stopProperty(indicatorView, DynamicAnimation.SCALE_Y)
+            indicatorView.scaleX = 0.62f
+            indicatorView.scaleY = 1.22f
+            track(indicatorView, DynamicAnimation.SCALE_X, SpringAnimation(indicatorView, DynamicAnimation.SCALE_X)
+                .setSpring(pillSquish.create(1f))).start()
+            track(indicatorView, DynamicAnimation.SCALE_Y, SpringAnimation(indicatorView, DynamicAnimation.SCALE_Y)
+                .setSpring(pillSquish.create(1f))).start()
+        }
+
+        if (labelGroup != null) {
+            stopProperty(labelGroup, DynamicAnimation.SCALE_X)
+            stopProperty(labelGroup, DynamicAnimation.SCALE_Y)
+            labelGroup.scaleX = 0.90f
+            labelGroup.scaleY = 0.90f
+            val labelSpring = SpringSpec(dampingRatio = 0.60f, stiffness = 520f)
+            track(labelGroup, DynamicAnimation.SCALE_X, SpringAnimation(labelGroup, DynamicAnimation.SCALE_X)
+                .setSpring(labelSpring.create(1f))).start()
+            track(labelGroup, DynamicAnimation.SCALE_Y, SpringAnimation(labelGroup, DynamicAnimation.SCALE_Y)
+                .setSpring(labelSpring.create(1f))).start()
+        }
+    }
+
+    /**
      * Neutralizes a view: cancels tracked in-flight springs AND
      * ViewPropertyAnimators, then resets transforms.
      */
@@ -294,9 +372,11 @@ object VfSprings {
             view.removeCallbacks(it)
             view.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, null)
         }
-        animList(view).forEach { runCatching { if (it.isRunning) it.cancel() } }
-        animList(view).clear()
+        val owned = springs(view).values.toList()
+        springs(view).clear()
+        owned.forEach { if (it.isRunning) it.cancel() }
         view.animate().cancel()
+        view.stateListAnimator?.jumpToCurrentState()
         view.scaleX = 1f
         view.scaleY = 1f
         view.translationX = 0f

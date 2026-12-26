@@ -5,11 +5,14 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.os.Build
 import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.edit
+import androidx.core.view.WindowCompat
 import com.google.android.material.color.DynamicColors
 import com.veilframe.app.R
 
@@ -153,10 +156,13 @@ object ThemeSettingsManager {
     /**
      * Called post-setContentView or during live font changes to apply typography to the entire view tree.
      */
-    fun applyTypography(activity: Activity) {
-        val typo = getTypographyStyle(activity)
-        val tf = getTypeface(activity)
-        applyTypefaceRecursively(activity.window.decorView, tf, typo)
+    fun applyTypography(activity: Activity) = applyTypography(activity.window.decorView)
+
+    /** Apply the same contract to a newly inflated or recycled subtree. */
+    fun applyTypography(root: View) {
+        val typo = getTypographyStyle(root.context)
+        val tf = getTypeface(root.context)
+        applyTypefaceRecursively(root, tf, typo)
     }
 
     fun getThemeMode(context: Context): ThemeMode {
@@ -175,7 +181,7 @@ object ThemeSettingsManager {
      * When [applyImmediately] is true (e.g. toolbar quick-toggle), night mode applies immediately.
      */
     fun setThemeMode(activity: Activity, mode: ThemeMode, applyImmediately: Boolean = false) {
-        getPrefs(activity).edit().putString(KEY_THEME_MODE, mode.name).apply()
+        getPrefs(activity).edit { putString(KEY_THEME_MODE, mode.name) }
         if (applyImmediately) {
             applyNightMode(mode)
         }
@@ -192,7 +198,7 @@ object ThemeSettingsManager {
      * Sets [pendingRecreate] so the caller can recreate once the settings panel is dismissed.
      */
     fun setDynamicColorEnabled(activity: Activity, enabled: Boolean) {
-        getPrefs(activity).edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+        getPrefs(activity).edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
         pendingRecreate = true
     }
 
@@ -210,7 +216,7 @@ object ThemeSettingsManager {
      * Sets [pendingRecreate] so the caller can recreate once the settings panel is dismissed.
      */
     fun setAccentPalette(activity: Activity, palette: AccentPalette) {
-        getPrefs(activity).edit().putString(KEY_ACCENT_PALETTE, palette.name).apply()
+        getPrefs(activity).edit { putString(KEY_ACCENT_PALETTE, palette.name) }
         pendingRecreate = true
     }
 
@@ -228,7 +234,7 @@ object ThemeSettingsManager {
      * Sets [pendingRecreate] so the caller can recreate once the settings panel is dismissed.
      */
     fun setTypographyStyle(activity: Activity, style: TypographyStyle) {
-        getPrefs(activity).edit().putString(KEY_TYPOGRAPHY, style.name).apply()
+        getPrefs(activity).edit { putString(KEY_TYPOGRAPHY, style.name) }
         pendingRecreate = true
     }
 
@@ -239,6 +245,33 @@ object ThemeSettingsManager {
             ThemeMode.DARK, ThemeMode.AMOLED -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         }
     }
+
+    /**
+     * System bars are owned by the Android window, not by the themed navigation
+     * views. AppCompat's base windowLightStatusBar attribute is not re-resolved
+     * after switching among light, system-dark, dark and AMOLED.
+     *
+     * Use the effective UI configuration (not AppCompatDelegate's policy:
+     * FOLLOW_SYSTEM does NOT imply light mode). Transparent gesture bars draw
+     * over our theme-bound canvas; disable Android 10+ contrast scrims so OLED
+     * stays genuinely black.
+     */
+    fun applySystemBarAppearance(activity: Activity) {
+        val lightSurface = !isDarkUi(activity)
+        WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+            isAppearanceLightStatusBars = lightSurface
+            isAppearanceLightNavigationBars = lightSurface
+        }
+        activity.window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT < 35) {
+            @Suppress("DEPRECATION")
+            activity.window.isStatusBarContrastEnforced = false
+        }
+    }
+
+    internal fun isDarkUi(context: Context): Boolean =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
 
     fun isAmoledActive(context: Context): Boolean {
         val mode = getThemeMode(context)
@@ -268,7 +301,7 @@ object ThemeSettingsManager {
     }
 
     private fun applyTypefaceRecursively(view: View, typeface: Typeface, typo: TypographyStyle) {
-        if (view is TextView) {
+        if (view is TextView && view.tag != "vf_preserve_typography") {
             val style = view.typeface?.style ?: Typeface.NORMAL
             view.setTypeface(typeface, style)
 

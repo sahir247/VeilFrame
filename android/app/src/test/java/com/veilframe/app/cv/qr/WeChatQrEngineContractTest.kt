@@ -53,12 +53,10 @@ class WeChatQrEngineContractTest {
     }
 
     @Test
-    fun `EXPECTED_MODEL_HASHES covers all four WeChat QR models with valid SHA256 format`() {
+    fun `EXPECTED_MODEL_HASHES covers both WeChat QR ONNX models with valid SHA256 format`() {
         val requiredModels = setOf(
-            "detect.caffemodel",
-            "detect.prototxt",
-            "sr.caffemodel",
-            "sr.prototxt",
+            "detect_2026april.onnx",
+            "sr_2026april_dynamic.onnx",
         )
         assertEquals(requiredModels, WeChatQrEngine.EXPECTED_MODEL_HASHES.keys)
         for ((model, hash) in WeChatQrEngine.EXPECTED_MODEL_HASHES) {
@@ -78,5 +76,23 @@ class WeChatQrEngineContractTest {
         } finally {
             temp.delete()
         }
+    }
+
+    @Test
+    fun `recovery ladder places OpenCV QRCodeDetector fallback before ML Kit without weakening gate`() {
+        val stages = QrRecoveryEngine.Stage.entries
+        val altIdx = stages.indexOf(QrRecoveryEngine.Stage.ALTERNATIVE)
+        val ocvIdx = stages.indexOf(QrRecoveryEngine.Stage.OPENCV_QR_FALLBACK)
+        val mlkIdx = stages.indexOf(QrRecoveryEngine.Stage.ML_KIT_FALLBACK)
+        assertTrue(altIdx in 0 until ocvIdx)
+        assertTrue(ocvIdx in 0 until mlkIdx)
+
+        val ocvOutcome = QrReliabilityGate.ConditionOutcome(
+            condition = QrStressMatrix.StressCondition.ORIGINAL,
+            decodedBy = QrDecodeSource.OPENCV_QR_DETECTOR,
+            payloadMatches = true,
+        )
+        assertFalse(ocvOutcome.wechatMatch)
+        assertFalse(ocvOutcome.fallbackMatch)
     }
 }

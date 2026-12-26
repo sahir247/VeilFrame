@@ -14,13 +14,21 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.GestureDetector
+import androidx.core.graphics.scale
+import com.veilframe.app.R
+import kotlin.math.roundToInt
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import kotlin.math.abs
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 
 /**
  * Interactive Before / After Split-View Comparison Slider:
@@ -39,6 +47,8 @@ class BeforeAfterSplitView @JvmOverloads constructor(
 
     private var beforeBitmap: Bitmap? = null
     private var afterBitmap: Bitmap? = null
+    private var beforeSource: Bitmap? = null
+    private var afterSource: Bitmap? = null
 
     enum class BackgroundMode {
         TRANSPARENT_CHECKERBOARD,
@@ -55,13 +65,20 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     // Split position fraction: 0.0f (all after) to 1.0f (all before)
     var splitFraction: Float = 0.5f
         set(value) {
+            if (!value.isFinite()) return
             val clamped = value.coerceIn(0f, 1f)
             if (field != clamped) {
                 field = clamped
                 postInvalidateOnAnimation()
-                contentDescription = "Comparison slider at ${(clamped * 100).toInt()}%"
+                val percent = (clamped * 100).roundToInt()
+                if (percent != announcedPercent) {
+                    announcedPercent = percent
+                    stateDescription = context.getString(R.string.comparison_original_visible, percent)
+                }
             }
         }
+
+    private var announcedPercent = 50
 
     // Transform parameters (shared pan & zoom)
     private var scaleFactor = 1.0f
@@ -110,6 +127,8 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     private val blackPaint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
     private var checkerShader: BitmapShader? = null
     private val checkerPaint = Paint()
+    private val dstRect = RectF()
+    private val badgeRect = RectF()
 
     var leftLabel: String = "ORIGINAL"
         set(value) { field = value; postInvalidateOnAnimation() }
@@ -158,15 +177,118 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     })
 
     init {
-        contentDescription = "Before and After comparison slider"
+        isFocusable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription = context.getString(R.string.comparison_slider)
+        stateDescription = context.getString(R.string.comparison_original_visible, announcedPercent)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (afterBitmap == null) return
+        info.className = android.widget.SeekBar::class.java.name
+        info.rangeInfo = AccessibilityNodeInfo.RangeInfo(
+            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 100f, splitFraction * 100f,
+        )
+        if (!isEnabled) return
+        info.isScrollable = true
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+        if (splitFraction < 1f) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        if (splitFraction > 0f) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+            AccessibilityNodeInfo.ACTION_CLICK, context.getString(R.string.ui_reset_view),
+        ))
+        info.isClickable = true
+    }
+
+    private fun adjustSplit(value: Float): Boolean {
+        if (!value.isFinite()) return false
+        resetAnimator?.cancel()
+        splitFraction = value
+        return true
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (isEnabled && afterBitmap != null) {
+            when (action) {
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id -> {
+                    val percent = arguments?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, Float.NaN)
+                        ?: return false
+                    return adjustSplit(percent / 100f)
+                }
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> return adjustSplit(splitFraction + 0.1f)
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> return adjustSplit(splitFraction - 0.1f)
+                AccessibilityNodeInfo.ACTION_CLICK -> return performClick()
+            }
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
+    override fun performClick(): Boolean {
+        if (!isEnabled || afterBitmap == null) return super.performClick()
+        super.performClick()
+        resetViewAnimated()
+        return true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isEnabled && afterBitmap != null) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> return adjustSplit(splitFraction - 0.1f)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> return adjustSplit(splitFraction + 0.1f)
+                KeyEvent.KEYCODE_MOVE_HOME -> return adjustSplit(0f)
+                KeyEvent.KEYCODE_MOVE_END -> return adjustSplit(1f)
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> return performClick()
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     fun setBitmaps(before: Bitmap?, after: Bitmap?) {
-        this.beforeBitmap = before
-        this.afterBitmap = after
+        if (beforeSource !== before || beforeBitmap?.isRecycled == true ||
+            (before != null && beforeBitmap == null)) {
+            beforeSource = before
+            beforeBitmap = displayPreview(before)
+        }
+        if (afterSource !== after || afterBitmap?.isRecycled == true ||
+            (after != null && afterBitmap == null)) {
+            afterSource = after
+            afterBitmap = displayPreview(after)
+        }
+        resetAnimator?.cancel()
         resetTransform()
         splitFraction = 0.5f
         postInvalidateOnAnimation()
+    }
+
+    /** Only display copies are reduced. The caller retains source/export ownership.
+     * Do not explicitly recycle published previews: hardware display lists may still reference them. */
+    private fun displayPreview(bitmap: Bitmap?): Bitmap? {
+        if(bitmap == null || bitmap.isRecycled) return null
+        for(edge in listOf(2048,1024,512,256)) {
+            val (w,h)=previewDimensions(bitmap.width,bitmap.height,edge)
+            if(w==bitmap.width && h==bitmap.height && bitmap.allocationByteCount<=8*1024*1024 &&
+                bitmap.config!=Bitmap.Config.HARDWARE) return bitmap
+            try {
+                val scaled=bitmap.scale(w,h)
+                if(scaled.config!=Bitmap.Config.HARDWARE) return scaled
+                // Hardware-only bitmaps are not guaranteed to be drawable on software canvases.
+                val software=scaled.copy(Bitmap.Config.ARGB_8888,false)
+                if(scaled!==bitmap) scaled.recycle()
+                if(software!=null) return software
+            } catch (_: OutOfMemoryError) { /* retry with fewer pixels */ }
+            catch (_: IllegalArgumentException) { /* retry with fewer pixels */ }
+        }
+        return null
+    }
+
+    companion object {
+        internal fun previewDimensions(width: Int,height: Int,edge: Int=2048): Pair<Int,Int> {
+            require(width>0 && height>0 && edge>0)
+            val factor=minOf(1.0,edge.toDouble()/maxOf(width,height),
+                kotlin.math.sqrt(2_000_000.0/(width.toDouble()*height)))
+            return maxOf(1,(width*factor).toInt()) to maxOf(1,(height*factor).toInt())
+        }
     }
 
     fun resetViewAnimated() {
@@ -205,8 +327,8 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     }
 
     private fun clampTranslations() {
-        val maxTransX = width * (scaleFactor - 1f) / 2f + dpToPx(100f)
-        val maxTransY = height * (scaleFactor - 1f) / 2f + dpToPx(100f)
+        val maxTransX = (width * (scaleFactor - 1f) / 2f + dpToPx(100f)).coerceAtLeast(0f)
+        val maxTransY = (height * (scaleFactor - 1f) / 2f + dpToPx(100f)).coerceAtLeast(0f)
         translationX = translationX.coerceIn(-maxTransX, maxTransX)
         translationY = translationY.coerceIn(-maxTransY, maxTransY)
     }
@@ -286,7 +408,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
         val splitX = w * splitFraction
 
         // Compute destination bounds maintaining aspect ratio
-        val refBmp = beforeBitmap ?: afterBitmap
+        val refBmp = beforeBitmap?.takeUnless { it.isRecycled } ?: afterBitmap?.takeUnless { it.isRecycled }
         if (refBmp != null) {
             val bmpW = refBmp.width.toFloat()
             val bmpH = refBmp.height.toFloat()
@@ -295,35 +417,32 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             val drawH = bmpH * scale
             val left = (w - drawW) / 2f + translationX
             val top = (h - drawH) / 2f + translationY
-            val dstRect = RectF(left, top, left + drawW, top + drawH)
+            dstRect.set(left, top, left + drawW, top + drawH)
 
             if (afterBitmap == null) {
-                if (beforeBitmap != null) {
+                if (beforeBitmap != null && beforeBitmap?.isRecycled == false) {
                     canvas.drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
                 }
                 return
             }
 
             // 1. Draw Checkerboard background for transparent areas on the After side (splitX to w)
-            canvas.save()
-            canvas.clipRect(splitX, 0f, w, h)
-            drawCheckerboard(canvas, dstRect)
-            canvas.restore()
+            canvas.withClip(splitX, 0f, w, h) {
+                drawCheckerboard(this, dstRect)
+            }
 
             // 2. Draw "Before" image clipped to [0, 0, splitX, h]
-            if (beforeBitmap != null && splitX > 0f) {
-                canvas.save()
-                canvas.clipRect(0f, 0f, splitX, h)
-                canvas.drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
-                canvas.restore()
+            if (beforeBitmap?.isRecycled == false && splitX > 0f) {
+                canvas.withClip(0f, 0f, splitX, h) {
+                    drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
+                }
             }
 
             // 3. Draw "After" image clipped to [splitX, 0, w, h]
-            if (afterBitmap != null && splitX < w) {
-                canvas.save()
-                canvas.clipRect(splitX, 0f, w, h)
-                canvas.drawBitmap(afterBitmap!!, null, dstRect, bitmapPaint)
-                canvas.restore()
+            if (afterBitmap?.isRecycled == false && splitX < w) {
+                canvas.withClip(splitX, 0f, w, h) {
+                    drawBitmap(afterBitmap!!, null, dstRect, bitmapPaint)
+                }
             }
         }
 
@@ -350,7 +469,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
         val existing = checkerShader
         if (existing != null) return existing
         val checkSize = dpToPx(10f).toInt().coerceAtLeast(1)
-        val tileBmp = Bitmap.createBitmap(checkSize * 2, checkSize * 2, Bitmap.Config.ARGB_8888)
+        val tileBmp = createBitmap(checkSize * 2, checkSize * 2, Bitmap.Config.ARGB_8888)
         val tileCanvas = Canvas(tileBmp)
         tileCanvas.drawRect(0f, 0f, checkSize.toFloat(), checkSize.toFloat(), checkerDarkPaint)
         tileCanvas.drawRect(checkSize.toFloat(), checkSize.toFloat(), (checkSize * 2).toFloat(), (checkSize * 2).toFloat(), checkerDarkPaint)
@@ -386,12 +505,12 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     private fun drawBadge(canvas: Canvas, text: String, x: Float, y: Float) {
         val badgeW = dpToPx(60f)
         val badgeH = dpToPx(22f)
-        val rect = RectF(x, y, x + badgeW, y + badgeH)
-        canvas.drawRoundRect(rect, dpToPx(11f), dpToPx(11f), badgeBackgroundPaint)
+        badgeRect.set(x, y, x + badgeW, y + badgeH)
+        canvas.drawRoundRect(badgeRect, dpToPx(11f), dpToPx(11f), badgeBackgroundPaint)
 
         val fontMetrics = badgeTextPaint.fontMetrics
-        val textY = rect.centerY() - (fontMetrics.descent + fontMetrics.ascent) / 2f
-        canvas.drawText(text, rect.centerX(), textY, badgeTextPaint)
+        val textY = badgeRect.centerY() - (fontMetrics.descent + fontMetrics.ascent) / 2f
+        canvas.drawText(text, badgeRect.centerX(), textY, badgeTextPaint)
     }
 
     private fun dpToPx(dp: Float): Float {

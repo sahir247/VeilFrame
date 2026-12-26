@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "veilframe"
-version = "2.3.1"
+version = "2.3.2"
 description = "Deterministic Privacy Video Cleaner, Forensic Sanitizer, and AI Context Bundler"
 readme = "README.md"
 authors = [{ name = "VeilFrame Contributors" }]
@@ -16,15 +16,14 @@ classifiers = [
     "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Topic :: Security :: Cryptography",
     "Topic :: Multimedia :: Video",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "Pillow>=12.3.0",
+    "Pillow>=13.0.0",
     "PySide6>=6.7.0,<7.0.0",
     "cryptography>=42.0.0,<51.0.0",
     "numpy>=1.26.0,<3.0.0",

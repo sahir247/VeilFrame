@@ -21,6 +21,11 @@ import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withMatrix
+import androidx.core.graphics.withSave
 
 /**
  * Deterministic SVG rasterizer for differential Canvas vs. SVG verification (AUDIT C-04 / P1.4).
@@ -60,7 +65,7 @@ object DeterministicSvgRasterizer {
     )
 
     fun rasterize(svgString: String, targetWidth: Int, targetHeight: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val factory = DocumentBuilderFactory.newInstance()
@@ -336,10 +341,9 @@ object DeterministicSvgRasterizer {
                 val invMatrix = android.graphics.Matrix()
                 @Suppress("DEPRECATION")
                 if (canvas.matrix.invert(invMatrix)) {
-                    val countM = canvas.save()
-                    canvas.concat(invMatrix)
-                    canvas.drawBitmap(maskBmp, 0f, 0f, maskPaint)
-                    canvas.restoreToCount(countM)
+                    canvas.withMatrix(invMatrix) {
+                        drawBitmap(maskBmp, 0f, 0f, maskPaint)
+                    }
                 } else {
                     canvas.drawBitmap(maskBmp, null, RectF(vbMinX, vbMinY, vbMinX + vbW, vbMinY + vbH), maskPaint)
                 }
@@ -546,31 +550,31 @@ object DeterministicSvgRasterizer {
                         null
                     }
                     if (path != null) {
-                        val count = canvas.save()
-                        applyTransform(el.getAttribute("transform"), canvas)
-                        val clipId = extractUrlId(el.getAttribute("clip-path"))
-                        if (clipId != null && clipPaths.containsKey(clipId)) {
-                            canvas.clipPath(clipPaths[clipId]!!)
-                        }
-                        val opacity = (el.getAttribute("opacity").toFloatOrNull() ?: 1.0f) * inheritedOpacity
-                        val fillOpacity = el.getAttribute("fill-opacity").toFloatOrNull() ?: 1.0f
+                        canvas.withSave {
+                            applyTransform(el.getAttribute("transform"), this)
+                            val clipId = extractUrlId(el.getAttribute("clip-path"))
+                            if (clipId != null && clipPaths.containsKey(clipId)) {
+                                clipPath(clipPaths[clipId]!!)
+                            }
+                            val opacity = (el.getAttribute("opacity").toFloatOrNull() ?: 1.0f) * inheritedOpacity
+                            val fillOpacity = el.getAttribute("fill-opacity").toFloatOrNull() ?: 1.0f
 
-                        val rawFill = el.getAttribute("fill")
-                        val fill = if (rawFill.isNotEmpty()) rawFill else (overrideFill ?: "")
-                        if (fill.isNotEmpty() && fill != "none") {
-                            configureFill(paint, fill, opacity * fillOpacity, linearGradients, radialGradients)
-                            canvas.drawPath(path, paint)
-                            paint.shader = null
-                        }
+                            val rawFill = el.getAttribute("fill")
+                            val fill = if (rawFill.isNotEmpty()) rawFill else (overrideFill ?: "")
+                            if (fill.isNotEmpty() && fill != "none") {
+                                configureFill(paint, fill, opacity * fillOpacity, linearGradients, radialGradients)
+                                drawPath(path, paint)
+                                paint.shader = null
+                            }
 
-                        val stroke = el.getAttribute("stroke")
-                        val strokeW = el.getAttribute("stroke-width").toFloatOrNull() ?: 0f
-                        if (stroke.isNotEmpty() && stroke != "none" && strokeW > 0f) {
-                            applyStrokeAttributes(el, paint, parseColor(stroke) ?: Color.BLACK, strokeW, opacity)
-                            canvas.drawPath(path, paint)
-                            paint.pathEffect = null
+                            val stroke = el.getAttribute("stroke")
+                            val strokeW = el.getAttribute("stroke-width").toFloatOrNull() ?: 0f
+                            if (stroke.isNotEmpty() && stroke != "none" && strokeW > 0f) {
+                                applyStrokeAttributes(el, paint, parseColor(stroke) ?: Color.BLACK, strokeW, opacity)
+                                drawPath(path, paint)
+                                paint.pathEffect = null
+                            }
                         }
-                        canvas.restoreToCount(count)
                     }
                 }
             }
@@ -594,41 +598,40 @@ object DeterministicSvgRasterizer {
                     val h = el.getAttribute("height").toFloatOrNull() ?: vbH
                     val opacity = (el.getAttribute("opacity").toFloatOrNull() ?: 1.0f) * inheritedOpacity
 
-                    val count = canvas.save()
-                    applyTransform(el.getAttribute("transform"), canvas)
-                    val clipId = extractUrlId(el.getAttribute("clip-path"))
-                    if (clipId != null && clipPaths.containsKey(clipId)) {
-                        canvas.clipPath(clipPaths[clipId]!!)
-                    }
+                    canvas.withSave {
+                        applyTransform(el.getAttribute("transform"), this)
+                        val clipId = extractUrlId(el.getAttribute("clip-path"))
+                        if (clipId != null && clipPaths.containsKey(clipId)) {
+                            clipPath(clipPaths[clipId]!!)
+                        }
 
-                    val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                        alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
-                    }
-                    val par = el.getAttribute("preserveAspectRatio").trim().lowercase(Locale.US)
-                    val imgW = bmp.width.toFloat()
-                    val imgH = bmp.height.toFloat()
+                        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                            alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
+                        }
+                        val par = el.getAttribute("preserveAspectRatio").trim().lowercase(Locale.US)
+                        val imgW = bmp.width.toFloat()
+                        val imgH = bmp.height.toFloat()
 
-                    if (par == "none") {
-                        canvas.drawBitmap(bmp, null, RectF(x, y, x + w, y + h), imgPaint)
-                    } else if (par.contains("slice")) {
-                        val s = maxOf(w / imgW, h / imgH)
-                        val dw = imgW * s
-                        val dh = imgH * s
-                        val dx = x + (w - dw) / 2f
-                        val dy = y + (h - dh) / 2f
-                        canvas.save()
-                        canvas.clipRect(x, y, x + w, y + h)
-                        canvas.drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
-                        canvas.restore()
-                    } else { // default "meet" or xMidYMid meet
-                        val s = minOf(w / imgW, h / imgH)
-                        val dw = imgW * s
-                        val dh = imgH * s
-                        val dx = x + (w - dw) / 2f
-                        val dy = y + (h - dh) / 2f
-                        canvas.drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
+                        if (par == "none") {
+                            drawBitmap(bmp, null, RectF(x, y, x + w, y + h), imgPaint)
+                        } else if (par.contains("slice")) {
+                            val s = maxOf(w / imgW, h / imgH)
+                            val dw = imgW * s
+                            val dh = imgH * s
+                            val dx = x + (w - dw) / 2f
+                            val dy = y + (h - dh) / 2f
+                            withClip(x, y, x + w, y + h) {
+                                drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
+                            }
+                        } else { // default "meet" or xMidYMid meet
+                            val s = minOf(w / imgW, h / imgH)
+                            val dw = imgW * s
+                            val dh = imgH * s
+                            val dx = x + (w - dw) / 2f
+                            val dy = y + (h - dh) / 2f
+                            drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
+                        }
                     }
-                    canvas.restoreToCount(count)
                 }
             }
             "use" -> {
@@ -636,38 +639,38 @@ object DeterministicSvgRasterizer {
                 val targetId = href.removePrefix("#")
                 val targetEl = elementsById[targetId]
                 if (targetEl != null) {
-                    val count = canvas.save()
-                    val ux = el.getAttribute("x").toFloatOrNull() ?: 0f
-                    val uy = el.getAttribute("y").toFloatOrNull() ?: 0f
-                    if (ux != 0f || uy != 0f) {
-                        canvas.translate(ux, uy)
-                    }
-                    applyTransform(el.getAttribute("transform"), canvas)
-                    val clipId = extractUrlId(el.getAttribute("clip-path"))
-                    if (clipId != null && clipPaths.containsKey(clipId)) {
-                        canvas.clipPath(clipPaths[clipId]!!)
-                    }
-                    val op = el.getAttribute("opacity").toFloatOrNull() ?: 1.0f
-                    val useFill = el.getAttribute("fill")
+                    canvas.withSave {
+                        val ux = el.getAttribute("x").toFloatOrNull() ?: 0f
+                        val uy = el.getAttribute("y").toFloatOrNull() ?: 0f
+                        if (ux != 0f || uy != 0f) {
+                            translate(ux, uy)
+                        }
+                        applyTransform(el.getAttribute("transform"), this)
+                        val clipId = extractUrlId(el.getAttribute("clip-path"))
+                        if (clipId != null && clipPaths.containsKey(clipId)) {
+                            clipPath(clipPaths[clipId]!!)
+                        }
+                        val op = el.getAttribute("opacity").toFloatOrNull() ?: 1.0f
+                        val useFill = el.getAttribute("fill")
 
-                    renderElement(
-                        el = targetEl,
-                        canvas = canvas,
-                        linearGradients = linearGradients,
-                        radialGradients = radialGradients,
-                        clipPaths = clipPaths,
-                        masks = masks,
-                        elementsById = elementsById,
-                        inheritedOpacity = inheritedOpacity * op,
-                        overrideFill = useFill.ifEmpty { overrideFill },
-                        vbMinX = vbMinX,
-                        vbMinY = vbMinY,
-                        vbW = vbW,
-                        vbH = vbH,
-                        targetWidth = targetWidth,
-                        targetHeight = targetHeight
-                    )
-                    canvas.restoreToCount(count)
+                        renderElement(
+                            el = targetEl,
+                            canvas = this,
+                            linearGradients = linearGradients,
+                            radialGradients = radialGradients,
+                            clipPaths = clipPaths,
+                            masks = masks,
+                            elementsById = elementsById,
+                            inheritedOpacity = inheritedOpacity * op,
+                            overrideFill = useFill.ifEmpty { overrideFill },
+                            vbMinX = vbMinX,
+                            vbMinY = vbMinY,
+                            vbW = vbW,
+                            vbH = vbH,
+                            targetWidth = targetWidth,
+                            targetHeight = targetHeight
+                        )
+                    }
                 }
             }
             "animate" -> {
@@ -691,7 +694,7 @@ object DeterministicSvgRasterizer {
         elementsById: Map<String, Element>
     ): Bitmap? {
         val maskBmp = try {
-            Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+            createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         } catch (_: Throwable) {
             return null
         }
@@ -962,16 +965,16 @@ object DeterministicSvgRasterizer {
                                     append(c)
                                 }
                             }
-                            Color.parseColor("#$expanded")
+                            "#$expanded".toColorInt()
                         }
                         4 -> {
                             val r = "${hex[0]}${hex[0]}"
                             val g = "${hex[1]}${hex[1]}"
                             val b = "${hex[2]}${hex[2]}"
                             val a = "${hex[3]}${hex[3]}"
-                            Color.parseColor("#$a$r$g$b")
+                            "#$a$r$g$b".toColorInt()
                         }
-                        else -> Color.parseColor(trimmed)
+                        else -> trimmed.toColorInt()
                     }
                 }
                 lower.startsWith("rgba(") && lower.endsWith(")") -> {
@@ -1002,7 +1005,7 @@ object DeterministicSvgRasterizer {
                 lower == "blue" -> Color.BLUE
                 lower == "gray" || lower == "grey" -> Color.GRAY
                 lower == "transparent" -> Color.TRANSPARENT
-                else -> Color.parseColor(trimmed)
+                else -> trimmed.toColorInt()
             }
         } catch (_: Exception) {
             null

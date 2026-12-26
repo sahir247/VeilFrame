@@ -16,11 +16,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -99,11 +101,7 @@ class AppUpdateDownloadService : Service() {
             }
             try {
                 if (runInBackground) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                    } else {
-                        context.startService(intent)
-                    }
+                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 } else {
                     context.startService(intent)
                 }
@@ -117,11 +115,7 @@ class AppUpdateDownloadService : Service() {
                 action = ACTION_PROMOTE_TO_BACKGROUND
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to promote update download service: ${e.message}")
             }
@@ -143,12 +137,7 @@ class AppUpdateDownloadService : Service() {
          */
         fun verifyApkSignatureAndIdentity(context: Context, archiveFile: File): String? {
             val pm = context.packageManager
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
-            } else {
-                @Suppress("DEPRECATION")
-                PackageManager.GET_SIGNATURES
-            }
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
 
             val archiveInfo = pm.getPackageArchiveInfo(archiveFile.absolutePath, flags)
                 ?: return "The downloaded file could not be parsed as a valid Android package archive."
@@ -160,24 +149,15 @@ class AppUpdateDownloadService : Service() {
             val digest = MessageDigest.getInstance("SHA-256")
             val installedCerts = mutableSetOf<String>()
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val appInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                    val signingInfo = appInfo.signingInfo
-                    if (signingInfo != null) {
-                        val sigs = if (signingInfo.hasMultipleSigners()) {
-                            signingInfo.apkContentsSigners
-                        } else {
-                            signingInfo.signingCertificateHistory
-                        }
-                        sigs?.forEach { sig ->
-                            installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                        }
+                val appInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val signingInfo = appInfo.signingInfo
+                if (signingInfo != null) {
+                    val sigs = if (signingInfo.hasMultipleSigners()) {
+                        signingInfo.apkContentsSigners
+                    } else {
+                        signingInfo.signingCertificateHistory
                     }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val appInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-                    @Suppress("DEPRECATION")
-                    appInfo.signatures?.forEach { sig ->
+                    sigs?.forEach { sig ->
                         installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                     }
                 }
@@ -187,21 +167,14 @@ class AppUpdateDownloadService : Service() {
 
             val archiveCerts = mutableSetOf<String>()
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val signingInfo = archiveInfo.signingInfo
-                    if (signingInfo != null) {
-                        val sigs = if (signingInfo.hasMultipleSigners()) {
-                            signingInfo.apkContentsSigners
-                        } else {
-                            signingInfo.signingCertificateHistory
-                        }
-                        sigs?.forEach { sig ->
-                            archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                        }
+                val signingInfo = archiveInfo.signingInfo
+                if (signingInfo != null) {
+                    val sigs = if (signingInfo.hasMultipleSigners()) {
+                        signingInfo.apkContentsSigners
+                    } else {
+                        signingInfo.signingCertificateHistory
                     }
-                } else {
-                    @Suppress("DEPRECATION")
-                    archiveInfo.signatures?.forEach { sig ->
+                    sigs?.forEach { sig ->
                         archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                     }
                 }
@@ -286,6 +259,14 @@ class AppUpdateDownloadService : Service() {
                         isIndeterminate = (lastTotalBytes <= 0L),
                         isRepair = currentIsRepair
                     )
+                } else {
+                    startAsForeground(
+                        "Finalizing update…",
+                        lastPercent.coerceIn(0, 100),
+                        isIndeterminate = false,
+                        isRepair = currentIsRepair
+                    )
+                    stopSelfSafely(removeNotification = true)
                 }
             }
             ACTION_CANCEL_DOWNLOAD -> {
@@ -345,12 +326,14 @@ class AppUpdateDownloadService : Service() {
         }
 
         downloadJob = serviceScope.launch {
+            var activeConnection: HttpURLConnection? = null
             try {
                 var currentUrl = downloadUrl
                 var connection: HttpURLConnection? = null
                 var redirectCount = 0
 
                 while (redirectCount < 5) {
+                    ensureActive()
                     if (!AppUpdateManager.isAllowedUpdateUrl(currentUrl)) {
                         throw SecurityException("Untrusted download redirect destination: $currentUrl")
                     }
@@ -362,12 +345,14 @@ class AppUpdateDownloadService : Service() {
                         instanceFollowRedirects = false
                         setRequestProperty("User-Agent", "${com.veilframe.app.util.AppVersionProvider.getUserAgent(this@AppUpdateDownloadService)}-Updater")
                     }
+                    activeConnection = conn
                     val status = conn.responseCode
                     if (status in 300..399) {
                         val redirectLoc = conn.getHeaderField("Location")
                         conn.disconnect()
+                        activeConnection = null
                         if (!redirectLoc.isNullOrEmpty()) {
-                            currentUrl = redirectLoc
+                            currentUrl = URL(URL(currentUrl), redirectLoc).toString()
                             redirectCount++
                             continue
                         }
@@ -390,6 +375,7 @@ class AppUpdateDownloadService : Service() {
                         var bytesRead: Int
                         var downloaded = 0L
                         while (input.read(buffer).also { bytesRead = it } != -1) {
+                            ensureActive()
                             if (!isDownloading) {
                                 stagingFile.delete()
                                 return@use
@@ -426,14 +412,16 @@ class AppUpdateDownloadService : Service() {
                     throw IOException("Truncated download: received $actualLen bytes, expected $totalLength bytes")
                 }
 
-                // Cryptographic SHA-256 verification
+                // Cryptographic SHA-256 verification (fail closed when missing or malformed)
                 val cleanExpectedSha256 = expectedSha256.trim().lowercase(Locale.ROOT)
+                if (!cleanExpectedSha256.matches(Regex("^[a-f0-9]{64}$"))) {
+                    stagingFile.delete()
+                    throw SecurityException("Missing or malformed expected SHA-256 checksum for APK update")
+                }
                 val computedSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                if (cleanExpectedSha256.isNotEmpty()) {
-                    if (!computedSha256.equals(cleanExpectedSha256, ignoreCase = true)) {
-                        stagingFile.delete()
-                        throw SecurityException("SHA-256 verification failed (expected $cleanExpectedSha256, got $computedSha256)")
-                    }
+                if (!computedSha256.equals(cleanExpectedSha256, ignoreCase = true)) {
+                    stagingFile.delete()
+                    throw SecurityException("SHA-256 verification failed (expected $cleanExpectedSha256, got $computedSha256)")
                 }
 
                 // Publisher certificate & package identity verification
@@ -462,14 +450,21 @@ class AppUpdateDownloadService : Service() {
                 showDownloadCompleteNotification(finalApk, isRepair)
                 stopSelfSafely(removeNotification = false)
 
+            } catch (c: CancellationException) {
+                isDownloading = false
+                stagingFile.delete()
+                if (currentStagingFile === stagingFile) currentStagingFile = null
+                throw c
             } catch (e: Exception) {
                 isDownloading = false
                 stagingFile.delete()
-                currentStagingFile = null
+                if (currentStagingFile === stagingFile) currentStagingFile = null
                 Log.e(TAG, "Download failed: ${e.message}", e)
                 downloadListener?.onError(e.localizedMessage ?: "Download failed")
                 showDownloadFailedNotification(e.localizedMessage ?: "Download failed", isRepair)
                 stopSelfSafely(removeNotification = false)
+            } finally {
+                runCatching { activeConnection?.disconnect() }
             }
         }
     }
@@ -477,11 +472,7 @@ class AppUpdateDownloadService : Service() {
     private fun startAsForeground(label: String, percent: Int, isIndeterminate: Boolean, isRepair: Boolean) {
         val notification = buildProgressNotification(label, percent, isIndeterminate, isRepair)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
@@ -589,31 +580,24 @@ class AppUpdateDownloadService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "App Updates & Repairs",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Download progress and installation status for VeilFrame updates"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "App Updates & Repairs",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Download progress and installation status for VeilFrame updates"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {}
         stopSelf()
     }

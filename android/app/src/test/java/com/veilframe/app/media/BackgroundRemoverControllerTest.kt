@@ -1,19 +1,13 @@
 package com.veilframe.app.media
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.view.LayoutInflater
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.R
-import com.veilframe.app.cv.segmentation.rembg.RembgModel
-import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,17 +18,15 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Unit tests verifying:
- * 1. Dual model & Hybrid mode selection in BackgroundRemoverController.
- * 2. Segmented toggle button interactions and UI state transitions.
- * 3. Dynamic badge updates for bundled and downloadable neural models.
- * 4. Model download and fallback flows.
+ * 1. Dual model & Hybrid mode selection in BackgroundRemoverController (Compose state).
+ * 2. Dynamic badge updates for bundled and downloadable neural models.
+ * 3. RembgMode enum coverage.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackgroundRemoverControllerTest {
 
     private lateinit var activity: AppCompatActivity
-    private lateinit var binding: LayoutBackgroundRemoverBinding
     private lateinit var controller: BackgroundRemoverController
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -42,18 +34,16 @@ class BackgroundRemoverControllerTest {
     fun setUp() {
         val app = RuntimeEnvironment.getApplication()
         app.setTheme(R.style.Theme_VeilFrame)
-        val context = android.view.ContextThemeWrapper(app, R.style.Theme_VeilFrame)
         activity = Robolectric.buildActivity(AppCompatActivity::class.java).create().get()
         activity.setTheme(R.style.Theme_VeilFrame)
 
-        binding = LayoutBackgroundRemoverBinding.inflate(LayoutInflater.from(context))
         controller = BackgroundRemoverController(
             activity = activity,
-            binding = binding,
+            composeView = ComposeView(activity),
             scope = scope,
             onPickImageRequest = {},
-            onExportPngRequest = {},
-            onNavigateBack = {}
+            onExportPngRequest = { _, _ -> false },
+            onNavigateBack = {},
         )
         controller.init()
     }
@@ -61,40 +51,39 @@ class BackgroundRemoverControllerTest {
     @Test
     fun `test initial mode is HYBRID with appropriate badges`() {
         assertEquals(BackgroundRemoverController.RembgMode.HYBRID, controller.currentMode)
-        assertEquals("Hybrid (Smart Auto)", binding.tvBgCurrentModelName.text.toString())
-        assertTrue(binding.btnModeSelectHybrid.isChecked)
-        assertFalse(binding.btnModeSelectU2Net.isChecked)
-        assertFalse(binding.btnModeSelectModNet.isChecked)
+        assertEquals(BackgroundRemoverController.RembgMode.HYBRID, controller.uiState.mode)
+        assertEquals("Hybrid (Auto)", controller.uiState.activeModelName)
+        assertEquals("U²-Net-P only", controller.uiState.activeModelBadge)
     }
 
     @Test
     fun `test selecting U2Net mode updates state and badge`() {
-        binding.toggleGroupMattingMode.check(binding.btnModeSelectU2Net.id)
+        controller.selectMode(BackgroundRemoverController.RembgMode.U2NETP)
 
         assertEquals(BackgroundRemoverController.RembgMode.U2NETP, controller.currentMode)
-        assertEquals("U²-Net-P (Bundled)", binding.tvBgCurrentModelName.text.toString())
-        assertEquals("Ready (Bundled)", binding.tvBgModelBadge.text.toString())
-        assertTrue(binding.btnModeSelectU2Net.isChecked)
+        assertEquals(BackgroundRemoverController.RembgMode.U2NETP, controller.uiState.mode)
+        assertEquals("U²-Net-P (Bundled)", controller.uiState.activeModelName)
+        assertEquals("Ready (Bundled)", controller.uiState.activeModelBadge)
     }
 
     @Test
     fun `test selecting MODNet mode updates state and badge`() {
-        binding.toggleGroupMattingMode.check(binding.btnModeSelectModNet.id)
+        controller.selectMode(BackgroundRemoverController.RembgMode.MODNET)
 
         assertEquals(BackgroundRemoverController.RembgMode.MODNET, controller.currentMode)
-        assertEquals("MODNet (HD Portrait)", binding.tvBgCurrentModelName.text.toString())
-        assertTrue(binding.btnModeSelectModNet.isChecked)
+        assertEquals(BackgroundRemoverController.RembgMode.MODNET, controller.uiState.mode)
+        assertEquals("MODNet (HD Portrait)", controller.uiState.activeModelName)
     }
 
     @Test
     fun `test switching back to Hybrid mode from MODNet`() {
-        binding.toggleGroupMattingMode.check(binding.btnModeSelectModNet.id)
+        controller.selectMode(BackgroundRemoverController.RembgMode.MODNET)
         assertEquals(BackgroundRemoverController.RembgMode.MODNET, controller.currentMode)
 
-        binding.toggleGroupMattingMode.check(binding.btnModeSelectHybrid.id)
+        controller.selectMode(BackgroundRemoverController.RembgMode.HYBRID)
         assertEquals(BackgroundRemoverController.RembgMode.HYBRID, controller.currentMode)
-        assertEquals("Hybrid (Smart Auto)", binding.tvBgCurrentModelName.text.toString())
-        assertTrue(binding.btnModeSelectHybrid.isChecked)
+        assertEquals("Hybrid (Auto)", controller.uiState.activeModelName)
+        assertEquals("U²-Net-P only", controller.uiState.activeModelBadge)
     }
 
     @Test

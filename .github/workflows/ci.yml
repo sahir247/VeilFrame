@@ -16,17 +16,28 @@ on:
         default: true
         type: boolean
       release_tag:
-        description: 'Release Tag (leave blank to auto-detect tag or pyproject.toml version, e.g. v2.2.5)'
+        description: 'Release Tag (leave blank to auto-detect tag or pyproject.toml version, e.g. v2.3.2)'
         required: false
         type: string
+      force_desktop_build:
+        description: 'Force Windows/Linux/macOS/Python desktop builds even when no desktop source files changed'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
   actions: read
 
+# Do not build every intermediate PR revision simultaneously. Keep releases,
+# tags, manual workflow dispatches and main pushes independent/non-cancellable.
+concurrency:
+  group: veilframe-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # ------------------------------------------------------------------ #
-  # 1. Multi-Platform Test Matrix: Linux, Windows, macOS x Python 3.10-12
+  # 1. Multi-Platform Test Matrix: Linux, Windows, macOS x Python 3.11-12
   # ------------------------------------------------------------------ #
   test:
     name: Test Suite (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -37,11 +48,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ ubuntu-24.04, windows-latest, macos-latest ]
-        python-version: [ "3.10", "3.11", "3.12" ]
+        python-version: [ "3.11", "3.12" ]
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+
+      - name: Compare DrawingML hatch tiles against native Windows GDI+
+        if: matrix.os == 'windows-latest' && matrix.python-version == '3.11'
+        shell: powershell
+        run: ./android/scripts/verify_drawingml_hatches.ps1
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
@@ -52,10 +68,13 @@ jobs:
       - name: Install System Dependencies & Graphics Libraries (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo sed -i 's|http://azure.archive.ubuntu.com|http://archive.ubuntu.com|g' /etc/apt/sources.list* /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          # Only Ubuntu packages are required here. Do not contact unrelated
+          # runner-installed third-party repositories or disable signature checks.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout="15" -o Acquire::https::Timeout="15"
-          sudo apt-get install -y \
+          sudo apt-get "${apt_sources[@]}" update -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15
+          sudo apt-get "${apt_sources[@]}" install -y \
             ffmpeg \
             libegl1 \
             libgl1 \
@@ -78,75 +97,17 @@ jobs:
             libxcb-xfixes0 \
             libxcb-xkb1
 
-      - name: Install FFmpeg (Windows)
+      - name: Restore pinned FFmpeg archive (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v6.1.0
+        with:
+          path: .ci-cache/ffmpeg-9.1-essentials_build.zip
+          key: windows-ffmpeg-9.1-b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
+
+      - name: Install pinned, verified FFmpeg (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-
-          # Try installing via Chocolatey with retries
-          $maxAttempts = 3
-          $attempt = 0
-          $installed = $false
-          while ($attempt -lt $maxAttempts -and -not $installed) {
-            $attempt++
-            try {
-              Write-Host "Attempt ${attempt}: choco install ffmpeg --no-progress -y"
-              choco install ffmpeg --no-progress -y
-              if ($LASTEXITCODE -eq 0) {
-                $installed = $true
-                Write-Host "choco install succeeded"
-              } else {
-                throw "choco exited with code $LASTEXITCODE"
-              }
-            } catch {
-              Write-Warning "choco install attempt ${attempt} failed: $($_.Exception.Message)"
-              if ($attempt -lt $maxAttempts) {
-                Start-Sleep -Seconds (5 * $attempt)
-              }
-            }
-          }
-
-          # If choco failed, fetch a static ffmpeg build and stage it
-          if (-not $installed) {
-            Write-Warning "choco failed to install ffmpeg; falling back to static build download"
-            $zipPath = Join-Path $env:TEMP "ffmpeg_ci.zip"
-            $extractPath = Join-Path $env:RUNNER_TEMP "ffmpeg_extracted"
-            Remove-Item -Recurse -Force $extractPath -ErrorAction SilentlyContinue
-            Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip" -OutFile $zipPath -UseBasicParsing
-            Expand-Archive -Path $zipPath -DestinationPath $extractPath -Force
-
-            $ffmpegFile = Get-ChildItem -Path $extractPath -Recurse -Filter "ffmpeg.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 4MB } | Select-Object -First 1
-            $ffprobeFile = Get-ChildItem -Path $extractPath -Recurse -Filter "ffprobe.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 1MB } | Select-Object -First 1
-
-            if (-not $ffmpegFile -or -not $ffprobeFile) {
-              Write-Error "Fallback download did not yield ffmpeg/ffprobe binaries"
-              exit 1
-            }
-
-            $destDir = "C:\ProgramData\ffmpeg"
-            New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-            Copy-Item $ffmpegFile.FullName -Destination (Join-Path $destDir "ffmpeg.exe") -Force
-            Copy-Item $ffprobeFile.FullName -Destination (Join-Path $destDir "ffprobe.exe") -Force
-
-            # Also copy into chocolatey bin if it exists (which is already in default runner PATH)
-            if (Test-Path "C:\ProgramData\chocolatey\bin") {
-              Copy-Item $ffmpegFile.FullName -Destination "C:\ProgramData\chocolatey\bin\ffmpeg.exe" -Force
-              Copy-Item $ffprobeFile.FullName -Destination "C:\ProgramData\chocolatey\bin\ffprobe.exe" -Force
-            }
-
-            # Copy into repo resources so build/test steps can find them
-            New-Item -ItemType Directory -Force -Path resources/ffmpeg | Out-Null
-            New-Item -ItemType Directory -Force -Path veilframe/resources/ffmpeg | Out-Null
-            Copy-Item (Join-Path $destDir "ffmpeg.exe") -Destination resources/ffmpeg/ffmpeg.exe -Force
-            Copy-Item (Join-Path $destDir "ffprobe.exe") -Destination resources/ffmpeg/ffprobe.exe -Force
-
-            # Ensure ffmpeg is discoverable in current and subsequent steps
-            $env:PATH = "$destDir;$env:PATH"
-            [Environment]::SetEnvironmentVariable("PATH", $env:PATH, [EnvironmentVariableTarget]::Process)
-            "$destDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            Write-Host "Copied ffmpeg to $destDir and updated PATH"
-          }
+        run: ./.github/scripts/install-windows-ffmpeg.ps1
 
       - name: Install FFmpeg (macOS)
         if: runner.os == 'macOS'
@@ -171,6 +132,12 @@ jobs:
             exit 1
           }
 
+      - name: Test independent audit oracles (synthetic fixtures)
+        if: matrix.os == 'ubuntu-24.04' && matrix.python-version == '3.12'
+        run: |
+          python -m pip install pypdf==7.3.1 tiktoken==0.14.0 pytest
+          python -m pytest -q scripts/test_verify_pr47_artifacts.py scripts/test_run_pr47_arm64_acceptance.py
+
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
@@ -183,7 +150,7 @@ jobs:
         if: matrix.python-version == '3.12'
         run: pytest -v
 
-      - name: Run compatibility test suite (Python 3.10 and 3.11)
+      - name: Run compatibility test suite (Python 3.11)
         if: matrix.python-version != '3.12'
         shell: bash
         run: |
@@ -269,10 +236,10 @@ jobs:
             "platform-tools" \
             "platforms;android-37.0" \
             "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;27.2.12479018"
+            "cmake;3.22.1"
+          bash android/scripts/install_pinned_ndk.sh
 
-      - name: Stage verified custom OpenCV 4.14.0 SDK
+      - name: Stage verified custom OpenCV 5.1.0 SDK
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -280,9 +247,9 @@ jobs:
           REQUIRED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -Eeuo pipefail
-          # Prefer an artifact built from this exact head or this feature branch.
-          # If neither exists, a successful main-branch SDK is safe only when every
-          # OpenCV SDK build input is identical between that artifact SHA and HEAD.
+          # Prefer the exact-head run, including queued or failed runs: it
+          # now gates app-specific connected tests as well as SDK packaging.
+          # Only fall back when no exact-head run exists and inputs match.
           RUNS=$(gh run list --repo "${{ github.repository }}" \
             --workflow "build-opencv-sdk.yml" \
             --branch "$REQUIRED_BRANCH" \
@@ -290,19 +257,20 @@ jobs:
             --json databaseId,headSha,status,conclusion)
 
           RUN_ID=$(printf '%s' "$RUNS" | jq -r --arg sha "$REQUIRED_HEAD_SHA" \
-            '[.[] | select(.headSha == $sha and (.status == "queued" or .status == "in_progress" or .conclusion == "success"))] | first | .databaseId // empty')
+            '[.[] | select(.headSha == $sha)] | first | .databaseId // empty')
           ARTIFACT_SHA="$REQUIRED_HEAD_SHA"
 
           if [ -z "$RUN_ID" ]; then
+            # Cross-commit queued SDK runs can be cancelled on rapid PR pushes.
+            # Only reuse completed-successful SDK artifacts from other commits.
             CANDIDATE=$(printf '%s' "$RUNS" | jq -c \
-              '[.[] | select(.status == "queued" or .status == "in_progress" or .conclusion == "success")] | first // {}')
+              '[.[] | select(.status == "completed" and .conclusion == "success")] | first // {}')
             RUN_ID=$(printf '%s' "$CANDIDATE" | jq -r '.databaseId // empty')
             ARTIFACT_SHA=$(printf '%s' "$CANDIDATE" | jq -r '.headSha // empty')
           fi
 
-          # Dependency-only and app-only PRs do not trigger an OpenCV SDK build.
-          # Reuse the latest successful main artifact only after checking its source
-          # tree against this exact PR head for all SDK-defining inputs below.
+          # For changes outside the SDK and app inputs, reuse a successful
+          # main artifact only after verifying its source tree below.
           if [ -z "$RUN_ID" ]; then
             MAIN_RUNS=$(gh run list --repo "${{ github.repository }}" \
               --workflow "build-opencv-sdk.yml" \
@@ -322,11 +290,21 @@ jobs:
 
           git fetch --no-tags --depth=1 origin "$ARTIFACT_SHA"
           CHANGED_INPUTS=$(git diff --name-only "$ARTIFACT_SHA" HEAD | \
-            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|\.github/workflows/build-opencv-sdk\.yml|android/opencv-sdk/)' || true)
+            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|tools/ocria_pipeline/patches/|\.github/workflows/(build-opencv-sdk|ci)\.yml|android/(opencv-sdk/|app/|gradle/|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties))' || true)
           if [ -n "$CHANGED_INPUTS" ]; then
-            echo "::error::OpenCV SDK inputs changed after candidate artifact $ARTIFACT_SHA; refusing stale SDK."
+            # A recently changed SDK workflow invalidates the historical artifact.
+            # Do not fail immediately while a source-identical, exact-head SDK
+            # rebuild is still queued/running. Wait for that run to SUCCEED.
+            # This never authorizes using a stale or failed SDK artifact.
+            echo "::notice::OpenCV SDK inputs changed since $ARTIFACT_SHA; requiring an exact-head successful rebuild."
             echo "$CHANGED_INPUTS"
-            exit 1
+            RUN_ID=$(printf '%s' "$RUNS" | jq -r --arg sha "$REQUIRED_HEAD_SHA" \
+              '[.[] | select(.headSha == $sha and (.status != "completed" or .conclusion == "success"))] | first | .databaseId // empty')
+            if [ -z "$RUN_ID" ]; then
+              echo "::error::No pending or successful exact-head OpenCV build available for $REQUIRED_HEAD_SHA."
+              exit 1
+            fi
+            ARTIFACT_SHA="$REQUIRED_HEAD_SHA"
           fi
           echo "Verified OpenCV SDK build inputs are unchanged from artifact source $ARTIFACT_SHA."
           if [ "$ARTIFACT_SHA" != "$REQUIRED_HEAD_SHA" ]; then
@@ -336,11 +314,14 @@ jobs:
           echo "Waiting for verified OpenCV SDK build $RUN_ID at $ARTIFACT_SHA..."
           STATUS=""
           CONCLUSION=""
-          for i in $(seq 1 90); do
+          # The SDK is published after both ABI builds and connected tests.
+          # Cold runs can exceed 45 minutes even when the emulator passes.
+          MAX_POLLS=180
+          for i in $(seq 1 "$MAX_POLLS"); do
             RUN_INFO=$(gh run view "$RUN_ID" --repo "${{ github.repository }}" --json status,conclusion 2>/dev/null || true)
             STATUS=$(printf '%s' "$RUN_INFO" | jq -r '.status // empty' 2>/dev/null || true)
             CONCLUSION=$(printf '%s' "$RUN_INFO" | jq -r '.conclusion // empty' 2>/dev/null || true)
-            echo "[$i/90] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
+            echo "[$i/$MAX_POLLS] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
             if [ "$STATUS" = "completed" ]; then
               if [ "$CONCLUSION" != "success" ]; then
                 echo "::error::OpenCV SDK build $RUN_ID finished with conclusion: $CONCLUSION"
@@ -360,8 +341,8 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" \
             --name veilframe-custom-opencv-sdk --dir /tmp/opencv_artifact
 
-          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java4.so" -print -quit)
-          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java4.so" -print -quit)
+          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java5.so" -print -quit)
+          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java5.so" -print -quit)
           MAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/core/Mat.java" -print -quit)
           WECHAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/wechat_qrcode/WeChatQRCode.java" -print -quit)
           VIDEOIO_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/videoio/Videoio.java" -print -quit)
@@ -381,8 +362,8 @@ jobs:
           mkdir -p android/opencv-sdk/src/main/jniLibs/arm64-v8a
           mkdir -p android/opencv-sdk/src/main/jniLibs/x86_64
           mkdir -p android/opencv-sdk/src/main/java android/opencv-sdk/src/main/res
-          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
           cp -a "$SDK_ROOT/java/." android/opencv-sdk/src/main/java/
           cp -a "$SDK_ROOT/res/." android/opencv-sdk/src/main/res/
           cp "$MARKER" android/opencv-sdk/src/main/.opencv-sdk-complete
@@ -391,8 +372,8 @@ jobs:
           test -s android/opencv-sdk/src/main/java/org/opencv/wechat_qrcode/WeChatQRCode.java
           test -s android/opencv-sdk/src/main/java/org/opencv/videoio/Videoio.java
           test -s android/opencv-sdk/src/main/res/values/attrs.xml
-          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
 
       - name: Build ARM64 native NCNN bridge
         working-directory: android
@@ -418,9 +399,93 @@ jobs:
       - name: Run complete Android unit test suite
         working-directory: android
         shell: bash
+        env:
+          VEILFRAME_AUDIT_OUTPUT_DIR: ${{ runner.temp }}/veilframe-audit-output
         run: |
           set -Eeuo pipefail
+          mkdir -p "$VEILFRAME_AUDIT_OUTPUT_DIR"
           ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Set up independent artifact verification Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify synthetic Android production-engine outputs independently
+        shell: bash
+        env:
+          VEILFRAME_AUDIT_OUTPUT_DIR: ${{ runner.temp }}/veilframe-audit-output
+        run: |
+          set -Eeuo pipefail
+          python -m pip install pypdf==7.3.1 tiktoken==0.14.0
+          python scripts/verify_pr47_android_outputs.py "$VEILFRAME_AUDIT_OUTPUT_DIR" | tee "$VEILFRAME_AUDIT_OUTPUT_DIR/report.json"
+
+      - name: Upload synthetic independent acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr47-synthetic-engine-output-${{ github.run_id }}
+          path: ${{ runner.temp }}/veilframe-audit-output/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Keep actionable JUnit assertions available after a failed test gate.
+      # This does not change Gradle's exit status or mark tests successful.
+      - name: Diagnose Android unit-test failures
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(glob.glob('android/app/build/test-results/testDebugUnitTest/**/TEST-*.xml', recursive=True))
+          if not reports:
+              print('No JUnit XML produced (the failure may precede unit tests)')
+          shown = 0
+          for file in reports:
+              try:
+                  suite = ET.parse(file).getroot()
+              except ET.ParseError as exc:
+                  print(f'Unreadable JUnit XML {os.path.basename(file)}: {exc}')
+                  continue
+              for case in suite.iter('testcase'):
+                  for failure in list(case.findall('failure')) + list(case.findall('error')):
+                      label = f"{case.get('classname', '?')}.{case.get('name', '?')}"
+                      detail = (failure.get('message', '') + '\\n' + (failure.text or ''))[:2400]
+                      print(f'FAILED {label}\\n{detail}')
+                      shown += 1
+                      if shown >= 40:
+                          break
+                  if shown >= 40:
+                      break
+              if shown >= 40:
+                  break
+          print(f'Shown failing test cases: {shown}')
+          PY
+
+      - name: Upload Android unit-test evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-unit-test-evidence-${{ github.run_id }}
+          path: |
+            android/app/build/test-results/testDebugUnitTest/**/*.xml
+            android/app/build/reports/tests/testDebugUnitTest/**
+            android/app/hs_err_pid*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Compile instrumented Office and native device regressions in PR CI.
+      # No emulator/hardware is available on this runner: this is compilation,
+      # never claim physical-device acceptance from this step.
+      - name: Compile Android device regression tests (no device execution)
+        working-directory: android
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ./gradlew :app:compileDebugAndroidTestKotlin --stacktrace
 
       - name: Assemble ARM64 debug APK
         working-directory: android
@@ -458,7 +523,8 @@ jobs:
               names = set(so_paths)
               required = {
                   "lib/arm64-v8a/libveilframe_ncnn.so",
-                  "lib/arm64-v8a/libopencv_java4.so",
+                  "lib/arm64-v8a/libopencv_java5.so",
+                  "lib/arm64-v8a/libveilframe_ocria_axial.so",
               }
               missing = sorted(required - names)
               if missing:
@@ -486,7 +552,8 @@ jobs:
                       # bless them, but also don't block this NCNN change on unrelated SDKs.
                       require_strict_alignment = name in {
                           "lib/arm64-v8a/libveilframe_ncnn.so",
-                          "lib/arm64-v8a/libopencv_java4.so",
+                          "lib/arm64-v8a/libopencv_java5.so",
+                          "lib/arm64-v8a/libveilframe_ocria_axial.so",
                       }
                       for fields in loads:
                           align = int(fields[-1], 0)
@@ -517,6 +584,44 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  motion-vfr-contract:
+    name: Independent Motion Lab MP4 timing
+    runs-on: ubuntu-24.04
+    needs: android-upscaler-verify
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install verified distribution FFmpeg
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" update -o Acquire::Retries=3
+          sudo apt-get "${apt_sources[@]}" install -y ffmpeg
+          ffmpeg -version
+      - uses: actions/download-artifact@v8
+        with:
+          name: pr47-synthetic-engine-output-${{ github.run_id }}
+          path: ${{ runner.temp }}/veilframe-audit-output
+      - name: Verify production VFR commands with independent ffprobe
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python scripts/verify_motion_vfr_commands.py "${{ runner.temp }}/veilframe-audit-output/motion-vfr" | tee "${{ runner.temp }}/veilframe-audit-output/motion-vfr-report.json"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: motion-vfr-independent-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/veilframe-audit-output/motion-vfr*
+          if-no-files-found: error
+          retention-days: 7
+
   release-contract-tests:
     name: Release artifact contract regression tests
     runs-on: ubuntu-24.04
@@ -531,13 +636,56 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
 
   # ------------------------------------------------------------------ #
+  # 2b. Desktop/macOS Change Gate (discontinued/paused unless changed) #
+  # ------------------------------------------------------------------ #
+  desktop-changes:
+    name: Detect desktop/macOS source changes
+    runs-on: ubuntu-24.04
+    outputs:
+      include_desktop: ${{ steps.check.outputs.include_desktop }}
+    steps:
+      - name: Checkout full history for desktop path comparison
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check desktop/macOS/Python source paths since pause baseline
+        id: check
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_desktop_build }}" = "true" ]; then
+            echo "force_desktop_build=true; enabling desktop/macOS/Python build jobs."
+            echo "include_desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASELINE="c6af4922"
+          if ! git merge-base --is-ancestor "$BASELINE" "$GITHUB_SHA" 2>/dev/null; then
+            echo "::notice::Pause baseline $BASELINE is not an ancestor of $GITHUB_SHA; keeping desktop/macOS/Python builds disabled (use force_desktop_build=true to override)."
+            echo "include_desktop=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only "$BASELINE" "$GITHUB_SHA" -- \
+            veilframe/ privacy_cleaner/ VeilFrame.spec requirements.txt run.py build.bat build.sh uv.lock)
+          if [ -n "$CHANGED" ]; then
+            echo "Desktop/macOS/Python source changes detected:"
+            echo "$CHANGED"
+            echo "include_desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No desktop/macOS/Python code changes since $BASELINE; skipping discontinued desktop/macOS/Python builds."
+            echo "include_desktop=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ------------------------------------------------------------------ #
   # 3a. Build Standalone Windows Executable (x86_64)                   #
   # ------------------------------------------------------------------ #
   build-windows:
     name: Build Standalone Windows (x86_64)
     runs-on: windows-latest
-    needs: [test, android-upscaler-verify, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -550,42 +698,15 @@ jobs:
           python-version: "3.12"
           cache: "pip"
 
-      - name: Install FFmpeg (Windows)
-        shell: bash
-        run: choco install ffmpeg --no-progress -y || true
+      - name: Restore pinned FFmpeg archive (Windows)
+        uses: actions/cache@v6.1.0
+        with:
+          path: .ci-cache/ffmpeg-9.1-essentials_build.zip
+          key: windows-ffmpeg-9.1-b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
 
-      - name: Stage Windows FFmpeg Binaries
+      - name: Install and stage pinned Windows FFmpeg binaries
         shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path resources/ffmpeg
-          New-Item -ItemType Directory -Force -Path veilframe/resources/ffmpeg
-          $realFfmpeg = Get-ChildItem -Path "C:\ProgramData\chocolatey", "C:\tools" -Recurse -Filter "ffmpeg.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 5MB } | Select-Object -First 1
-          $realFfprobe = Get-ChildItem -Path "C:\ProgramData\chocolatey", "C:\tools" -Recurse -Filter "ffprobe.exe" -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 5MB } | Select-Object -First 1
-          if ($realFfmpeg) {
-            Copy-Item $realFfmpeg.FullName -Destination resources/ffmpeg/ffmpeg.exe -Force
-            Copy-Item $realFfmpeg.FullName -Destination veilframe/resources/ffmpeg/ffmpeg.exe -Force
-          }
-          if ($realFfprobe) {
-            Copy-Item $realFfprobe.FullName -Destination resources/ffmpeg/ffprobe.exe -Force
-            Copy-Item $realFfprobe.FullName -Destination veilframe/resources/ffmpeg/ffprobe.exe -Force
-          }
-          $hasFfmpeg = (Test-Path resources/ffmpeg/ffmpeg.exe) -and ((Get-Item resources/ffmpeg/ffmpeg.exe).Length -gt 5MB)
-          $hasFfprobe = (Test-Path resources/ffmpeg/ffprobe.exe) -and ((Get-Item resources/ffmpeg/ffprobe.exe).Length -gt 5MB)
-          if (-not $hasFfmpeg -or -not $hasFfprobe) {
-            $zipPath = "$env:TEMP\ffmpeg_ci.zip"
-            Invoke-WebRequest -Uri "https://github.com/GyanD/codexffmpeg/releases/download/7.1/ffmpeg-7.1-essentials_build.zip" -OutFile $zipPath
-            Expand-Archive -Path $zipPath -DestinationPath "$env:TEMP\ffmpeg_extracted" -Force
-            $extractedFfmpeg = Get-ChildItem -Path "$env:TEMP\ffmpeg_extracted" -Recurse -Filter "ffmpeg.exe" | Where-Object { $_.Length -gt 5MB } | Select-Object -First 1
-            $extractedFfprobe = Get-ChildItem -Path "$env:TEMP\ffmpeg_extracted" -Recurse -Filter "ffprobe.exe" | Where-Object { $_.Length -gt 5MB } | Select-Object -First 1
-            if ($extractedFfmpeg) {
-              Copy-Item $extractedFfmpeg.FullName -Destination resources/ffmpeg/ffmpeg.exe -Force
-              Copy-Item $extractedFfmpeg.FullName -Destination veilframe/resources/ffmpeg/ffmpeg.exe -Force
-            }
-            if ($extractedFfprobe) {
-              Copy-Item $extractedFfprobe.FullName -Destination resources/ffmpeg/ffprobe.exe -Force
-              Copy-Item $extractedFfprobe.FullName -Destination veilframe/resources/ffmpeg/ffprobe.exe -Force
-            }
-          }
+        run: ./.github/scripts/install-windows-ffmpeg.ps1 -StageResources
 
       - name: Install Python Dependencies & PyInstaller
         run: |
@@ -639,8 +760,8 @@ jobs:
   build-linux:
     name: Build Linux (.deb & .tar.gz x86_64)
     runs-on: ubuntu-22.04
-    needs: [test, android-upscaler-verify, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -655,10 +776,13 @@ jobs:
 
       - name: Install System Dependencies & Graphics Libraries
         run: |
-          sudo sed -i 's|http://azure.archive.ubuntu.com|http://archive.ubuntu.com|g' /etc/apt/sources.list* /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          # Only Ubuntu packages are required here. Do not contact unrelated
+          # runner-installed third-party repositories or disable signature checks.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout="15" -o Acquire::https::Timeout="15"
-          sudo apt-get install -y ffmpeg libegl1 libgl1 libglx-mesa0 libxkbcommon-x11-0
+          sudo apt-get "${apt_sources[@]}" update -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15
+          sudo apt-get "${apt_sources[@]}" install -y ffmpeg libegl1 libgl1 libglx-mesa0 libxkbcommon-x11-0
 
       - name: Install Python Dependencies & PyInstaller
         run: |
@@ -758,8 +882,8 @@ jobs:
   build-macos:
     name: Build macOS (.dmg & .tar.gz ARM64)
     runs-on: macos-latest
-    needs: [test, android-upscaler-verify, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -923,8 +1047,8 @@ jobs:
   build-python:
     name: Build Universal Python Packages
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
@@ -959,7 +1083,7 @@ jobs:
   build-android:
     name: Build Android (APK)
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, release-contract-tests]
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
     if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout Code
@@ -990,8 +1114,8 @@ jobs:
             "platform-tools" \
             "platforms;android-37.0" \
             "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;27.2.12479018"
+            "cmake;3.22.1"
+          bash android/scripts/install_pinned_ndk.sh
 
       - name: Verify Android toolchain
         shell: bash
@@ -1000,7 +1124,7 @@ jobs:
           sdkmanager --version
           echo "$ANDROID_HOME"
           ls -la "$ANDROID_HOME/platforms/android-37.0"
-      - name: Stage verified OpenCV 4.14.0 SDK for signed release
+      - name: Stage verified OpenCV 5.1.0 SDK for signed release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1052,9 +1176,19 @@ jobs:
           CHANGED_INPUTS=$(git diff --name-only "$ARTIFACT_SHA" HEAD | \
             grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|\.github/workflows/build-opencv-sdk\.yml|android/opencv-sdk/)' || true)
           if [ -n "$CHANGED_INPUTS" ]; then
-            echo "::error::OpenCV SDK inputs changed after candidate artifact $ARTIFACT_SHA; refusing stale SDK."
+            # A recently changed SDK workflow invalidates the historical artifact.
+            # Do not fail immediately while a source-identical, exact-head SDK
+            # rebuild is still queued/running. Wait for that run to SUCCEED.
+            # This never authorizes using a stale or failed SDK artifact.
+            echo "::notice::OpenCV SDK inputs changed since $ARTIFACT_SHA; requiring an exact-head successful rebuild."
             echo "$CHANGED_INPUTS"
-            exit 1
+            RUN_ID=$(printf '%s' "$RUNS" | jq -r --arg sha "$REQUIRED_HEAD_SHA" \
+              '[.[] | select(.headSha == $sha and (.status != "completed" or .conclusion == "success"))] | first | .databaseId // empty')
+            if [ -z "$RUN_ID" ]; then
+              echo "::error::No pending or successful exact-head OpenCV build available for $REQUIRED_HEAD_SHA."
+              exit 1
+            fi
+            ARTIFACT_SHA="$REQUIRED_HEAD_SHA"
           fi
           echo "Verified OpenCV SDK build inputs are unchanged from artifact source $ARTIFACT_SHA."
           if [ "$ARTIFACT_SHA" != "$REQUIRED_HEAD_SHA" ]; then
@@ -1064,11 +1198,14 @@ jobs:
           echo "Waiting for verified OpenCV SDK build $RUN_ID at $ARTIFACT_SHA..."
           STATUS=""
           CONCLUSION=""
-          for i in $(seq 1 90); do
+          # The SDK is published after both ABI builds and connected tests.
+          # Cold runs can exceed 45 minutes even when the emulator passes.
+          MAX_POLLS=180
+          for i in $(seq 1 "$MAX_POLLS"); do
             RUN_INFO=$(gh run view "$RUN_ID" --repo "${{ github.repository }}" --json status,conclusion 2>/dev/null || true)
             STATUS=$(printf '%s' "$RUN_INFO" | jq -r '.status // empty' 2>/dev/null || true)
             CONCLUSION=$(printf '%s' "$RUN_INFO" | jq -r '.conclusion // empty' 2>/dev/null || true)
-            echo "[$i/90] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
+            echo "[$i/$MAX_POLLS] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
             if [ "$STATUS" = "completed" ]; then
               if [ "$CONCLUSION" != "success" ]; then
                 echo "::error::OpenCV SDK build $RUN_ID finished with conclusion: $CONCLUSION"
@@ -1088,8 +1225,8 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" \
             --name veilframe-custom-opencv-sdk --dir /tmp/opencv_artifact
 
-          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java4.so" -print -quit)
-          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java4.so" -print -quit)
+          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java5.so" -print -quit)
+          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java5.so" -print -quit)
           MAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/core/Mat.java" -print -quit)
           WECHAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/wechat_qrcode/WeChatQRCode.java" -print -quit)
           VIDEOIO_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/videoio/Videoio.java" -print -quit)
@@ -1109,8 +1246,8 @@ jobs:
           mkdir -p android/opencv-sdk/src/main/jniLibs/arm64-v8a
           mkdir -p android/opencv-sdk/src/main/jniLibs/x86_64
           mkdir -p android/opencv-sdk/src/main/java android/opencv-sdk/src/main/res
-          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
           cp -a "$SDK_ROOT/java/." android/opencv-sdk/src/main/java/
           cp -a "$SDK_ROOT/res/." android/opencv-sdk/src/main/res/
           cp "$MARKER" android/opencv-sdk/src/main/.opencv-sdk-complete
@@ -1119,8 +1256,8 @@ jobs:
           test -s android/opencv-sdk/src/main/java/org/opencv/wechat_qrcode/WeChatQRCode.java
           test -s android/opencv-sdk/src/main/java/org/opencv/videoio/Videoio.java
           test -s android/opencv-sdk/src/main/res/values/attrs.xml
-          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
 
       - name: Build Android Release Packages
         shell: bash
@@ -1171,7 +1308,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          APK="dist/VeilFrame-android-arm64.apk"
+          APK="dist/VeilFrame-android-arm64-v8a.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
           test -s "$APK"
@@ -1226,11 +1363,11 @@ jobs:
       - name: Stage Android Artifacts
         run: |
           mkdir -p android_artifacts
-          if [ ! -s dist/VeilFrame-android-arm64.apk ]; then
-            echo "ERROR: dist/VeilFrame-android-arm64.apk was not produced or is 0 bytes!"
+          if [ ! -s dist/VeilFrame-android-arm64-v8a.apk ]; then
+            echo "ERROR: dist/VeilFrame-android-arm64-v8a.apk was not produced or is 0 bytes!"
             exit 1
           fi
-          cp dist/VeilFrame-android-arm64.apk android_artifacts/
+          cp dist/VeilFrame-android-arm64-v8a.apk android_artifacts/
           ls -lh android_artifacts/
 
       - name: Upload Android Artifacts
@@ -1249,19 +1386,28 @@ jobs:
   publish-release:
     name: Aggregate & Publish Release
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, release-contract-tests, build-windows, build-linux, build-macos, build-python, build-android]
-    # A skipped release build is not a failure(). Explicitly require every production gate.
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes, build-windows, build-linux, build-macos, build-python, build-android]
+    # Require Android always; require desktop/mac/python only when desktop-changes enables them (otherwise skipped).
     if: >
       ${{
-        success() &&
+        !cancelled() &&
         needs.test.result == 'success' &&
         needs.android-upscaler-verify.result == 'success' &&
         needs.release-contract-tests.result == 'success' &&
-        needs.build-windows.result == 'success' &&
-        needs.build-linux.result == 'success' &&
-        needs.build-macos.result == 'success' &&
-        needs.build-python.result == 'success' &&
+        needs.desktop-changes.result == 'success' &&
         needs.build-android.result == 'success' &&
+        (
+          (needs.desktop-changes.outputs.include_desktop == 'true' &&
+           needs.build-windows.result == 'success' &&
+           needs.build-linux.result == 'success' &&
+           needs.build-macos.result == 'success' &&
+           needs.build-python.result == 'success') ||
+          (needs.desktop-changes.outputs.include_desktop != 'true' &&
+           needs.build-windows.result == 'skipped' &&
+           needs.build-linux.result == 'skipped' &&
+           needs.build-macos.result == 'skipped' &&
+           needs.build-python.result == 'skipped')
+        ) &&
         (
           github.event_name == 'release' ||
           github.event_name == 'workflow_dispatch' ||
@@ -1282,30 +1428,35 @@ jobs:
 
       # Download only the release build jobs, never the Android debug verification artifact.
       - name: Download Windows release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-windows-x86_64
           path: downloaded_artifacts/VeilFrame-windows-x86_64
 
       - name: Download Linux release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-linux-x86_64
           path: downloaded_artifacts/VeilFrame-linux-x86_64
 
       - name: Download macOS tar release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-macos-arm64-tar
           path: downloaded_artifacts/VeilFrame-macos-arm64-tar
 
       - name: Download macOS DMG release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-macos-arm64-dmg
           path: downloaded_artifacts/VeilFrame-macos-arm64-dmg
 
       - name: Download Python release distributions
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-python-dist
@@ -1319,13 +1470,24 @@ jobs:
 
       - name: Validate complete production artifacts and create checksums
         shell: bash
+        env:
+          UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
+          INCLUDE_DESKTOP: ${{ needs.desktop-changes.outputs.include_desktop }}
         run: |
           set -Eeuo pipefail
           python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
-          python3 scripts/assemble_release_assets.py \
-            --repo-root . \
-            --download-root downloaded_artifacts \
-            --output final_release
+          ASSEMBLE_ARGS=(--repo-root . --download-root downloaded_artifacts --output final_release)
+          if [ "$INCLUDE_DESKTOP" != "true" ]; then
+            ASSEMBLE_ARGS+=(--android-only)
+          fi
+          python3 scripts/assemble_release_assets.py "${ASSEMBLE_ARGS[@]}"
+          if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ] && [ -f final_release/update.json ]; then
+            PEM_TMP=$(mktemp)
+            printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$PEM_TMP"
+            python3 scripts/sign_update_manifest.py sign --manifest final_release/update.json --private-pem "$PEM_TMP" --out final_release/update.json
+            rm -f "$PEM_TMP"
+            echo "Signed final_release/update.json using repository Ed25519 secret."
+          fi
           ls -lah final_release
 
       - name: Upload Aggregate Workflow Artifact
@@ -1416,9 +1578,24 @@ jobs:
             --title "$RELEASE_TITLE" \
             --notes-file RELEASE_NOTES.md
 
+          # Vendor verified Lift & Shift model weights directly onto GitHub Release assets
+          # alongside pinned commit URLs without breaking assemble_release_assets.py installer gates.
+          MODEL_STAGE=$(mktemp -d)
+          if [ -f "models/lift_shift/image_matting_mobile.tflite" ]; then
+            cp "models/lift_shift/image_matting_mobile.tflite" "$MODEL_STAGE/image_matting_mobile.tflite"
+            assets+=("$MODEL_STAGE/image_matting_mobile.tflite")
+          fi
+          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.bin" -o "$MODEL_STAGE/modnet.ncnn.bin" && \
+            echo "519656a49f07f535fb3132d95cd80d5651a19821c70c07db7b7364805e6a762b  $MODEL_STAGE/modnet.ncnn.bin" | sha256sum -c - && \
+            assets+=("$MODEL_STAGE/modnet.ncnn.bin") || true
+          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.param" -o "$MODEL_STAGE/modnet.ncnn.param" && \
+            echo "6748834c44f53dce16a19f19bfcb55c21c823a49d0640e0ce0db5acf041c98d0  $MODEL_STAGE/modnet.ncnn.param" | sha256sum -c - && \
+            assets+=("$MODEL_STAGE/modnet.ncnn.param") || true
+
           gh release upload "$TAG" \
             --clobber \
             "${assets[@]}"
+          rm -rf "$MODEL_STAGE"
 
           echo "Release ${TAG} published successfully."
 
@@ -1438,6 +1615,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
         run: |
           set -Eeuo pipefail
           VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
@@ -1465,7 +1643,7 @@ jobs:
             [.id, .name] | @tsv
           ' "$TMP_DIR/release.json")
 
-          APK_DIGEST=$(jq -r '[.assets[] | select(.name == "VeilFrame-android-arm64.apk") | .digest] | first // empty' "$TMP_DIR/release.json")
+          APK_DIGEST=$(jq -r '[.assets[] | select(.name == "VeilFrame-android-arm64-v8a.apk") | .digest] | first // empty' "$TMP_DIR/release.json")
           UPDATE_ID=$(jq -r '[.assets[] | select(.name == "update.json") | .id] | first // empty' "$TMP_DIR/release.json")
           if [[ ! "$APK_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || [ -z "$UPDATE_ID" ]; then
             echo "::warning::No release APK digest or updater; cannot reconcile checksum."
@@ -1483,17 +1661,23 @@ jobs:
           data = json.loads(path.read_text(encoding="utf-8"))
           if data.get("versionName") != version or data.get("tag") != "v" + version:
               raise SystemExit("Published updater version does not match release; refusing repair")
-          if data.get("apk") != "VeilFrame-android-arm64.apk":
+          if data.get("apk") != "VeilFrame-android-arm64-v8a.apk":
               raise SystemExit("Published updater references an unexpected APK")
           if data.get("sha256") == digest:
               print("unchanged")
           else:
               data["sha256"] = digest
+              data.pop("signature", None)
               path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
               print("repaired")
           PY
           )
           if [ "$RESULT" = "repaired" ]; then
+            if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ]; then
+              printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/update_signing.pem"
+              python3 scripts/sign_update_manifest.py sign --manifest "$TMP_DIR/update.json" --private-pem "$TMP_DIR/update_signing.pem" --out "$TMP_DIR/update.json"
+              rm -f "$TMP_DIR/update_signing.pem"
+            fi
             gh release upload "$TAG" --clobber "$TMP_DIR/update.json"
             echo "::warning::Corrected old updater checksum to match published production APK."
           fi
@@ -1510,7 +1694,11 @@ jobs:
           out = Path(sys.argv[2])
           version = sys.argv[3]
           required = {
-              "VeilFrame-android-arm64.apk",
+              "VeilFrame-android-arm64-v8a.apk",
+              "update.json",
+          }
+          assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
+          optional_desktop = {
               "VeilFrame-windows-x86_64.exe",
               "VeilFrame-linux-x86_64.deb",
               "VeilFrame-linux-x86_64.tar.gz",
@@ -1518,9 +1706,8 @@ jobs:
               "VeilFrame-macos-arm64.tar.gz",
               f"veilframe-{version}-py3-none-any.whl",
               f"veilframe-{version}.tar.gz",
-              "update.json",
           }
-          assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
+          required |= (optional_desktop & assets.keys())
           if not required <= assets.keys():
               raise SystemExit(f"Release missing required files: {required - assets.keys()}")
           for name in required:

@@ -111,12 +111,32 @@ enum class WhatsappStatusResolution(
 
 /**
  * Common WhatsApp Status encoder specification constants.
- * Strictly adheres to reverse-engineered PureStatus findings.
+ *
+ * Classic mode follows PureStatus 2026.25 REA findings
+ * (`docs/reports/PURESTATUS_2026_25_REA_COMPARISON.md`).
+ * Pass-Through mode uses the empirically verified WhatsApp 2.26.49.97 HD raw-upload recipe
+ * (`docs/reports/WHATSAPP_2_26_49_97_TRANSCODE_REA.md`):
+ * 10/10 exact elementary-stream MD5 passthrough under ~2,950 kbps total (`<= 2,937k` passed,
+ * `>= 3,018k` re-encoded to 720p). B-frames ON + MB-tree ON + `1.5x bufsize` + CRF 18 +
+ * AQ mode 2 + full BT.709 VUI + `-use_editlist 0` + decimal 15.5 MB ceiling beat both the
+ * earlier `-bf 0 / no-mbtree` pass-through (+0.23..+4.37 VMAF) and PureStatus on v0/v1,
+ * while capping `maxrate` at 2400k / `bufsize` 3600k so even 3 s clips at `-threads 4`
+ * stay ~250-320 kbps below the cliff (2550k/5100k hit 3,031k on a 3 s clip).
  */
 object WhatsappStatusConstants {
     const val CRF = 23
     const val PRESET = "veryfast"
     const val X264_PARAMS = "no-mbtree=1"
+    const val PASSTHROUGH_CRF = 18
+    const val PASSTHROUGH_PRESET = "medium"
+    const val PASSTHROUGH_X264_PARAMS =
+        "colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=2"
+    const val PASSTHROUGH_HD_MAXRATE_KBPS = 1650
+    const val PASSTHROUGH_FHD_MAXRATE_KBPS = 2400
+    const val PASSTHROUGH_BITRATE_CLIFF_KBPS = 2900
+    const val PASSTHROUGH_PHOTO_MAXRATE_KBPS = 1500
+    const val PASSTHROUGH_PHOTO_BUFSIZE_KBPS = 2250
+    const val DECIMAL_MB_16_LIMIT_BYTES = 16_000_000L
     const val FPS = 29.97
     const val AUDIO_SAMPLE_RATE = 44100
     const val AUDIO_BITRATE_KBPS = 128

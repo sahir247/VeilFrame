@@ -159,6 +159,23 @@ class WorkspaceHostTest {
     }
 
     @Test
+    fun `visibility follows logical destination while preserving outgoing animation`() {
+        val first = host.activate(SecondaryWorkspace.MOTION_LAB)
+        first.visibility = View.VISIBLE
+        val second = host.activate(SecondaryWorkspace.PROVENANCE)
+        second.visibility = View.VISIBLE
+        host.hideInactive(second, first)
+        assertEquals(SecondaryWorkspace.PROVENANCE, host.activeWorkspace)
+        assertEquals(View.VISIBLE, first.visibility)
+        host.hideInactive(second)
+        assertEquals(View.GONE, first.visibility)
+        assertEquals(View.VISIBLE, second.visibility)
+        host.hideInactive(null)
+        assertNull(host.activeWorkspace)
+        assertEquals(View.GONE, second.visibility)
+    }
+
+    @Test
     fun `cached window insets are propagated upon lazy inflation`() {
         host.updateInsets(
             statusBarTop = 64,
@@ -169,11 +186,11 @@ class WorkspaceHostTest {
         )
 
         // Inflate after insets are set
-        val motionRoot = host.getOrInflateMotionLab().root
+        val motionRoot = host.getOrInflateMotionLab()
         assertTrue("Motion Lab should receive bottom insets", motionRoot.paddingBottom >= 48)
         assertTrue("Motion Lab should receive top insets", motionRoot.paddingTop >= 64)
 
-        val upscalerRoot = host.getOrInflateImageUpscaler().root
+        val upscalerRoot = host.getOrInflateImageUpscaler()
         // DEFAULT contract applies padTop = true to prevent header status bar clipping
         assertTrue("Image Upscaler should receive top insets to prevent header clipping", upscalerRoot.paddingTop >= 64)
         assertTrue("Image Upscaler should add bottom padding", upscalerRoot.paddingBottom >= 48)

@@ -44,7 +44,9 @@ class ScannerController(
     private val frameThrottleMs: Long = 100L, // ~10 processed FPS
     private val duplicateCooldownMs: Long = 2500L,
     private val requiredStableFrames: Int = 2,
-    private val analysisTimeoutMs: Long = 1500L
+    private val analysisTimeoutMs: Long = 1500L,
+    private val missGraceFrames: Int = 1,
+    private val candidateExpiryMs: Long = 1200L,
 ) {
     private val _state = MutableStateFlow(ScannerState.IDLE)
     val state: StateFlow<ScannerState> = _state.asStateFlow()
@@ -57,6 +59,8 @@ class ScannerController(
 
     private var lastCandidatePayload: String? = null
     private var candidateFrameCount = 0
+    private var lastCandidateTimeMs = 0L
+    private var consecutiveMisses = 0
 
     private var lastPresentedPayload: String? = null
     private var lastPresentedTimeMs = 0L
@@ -135,28 +139,40 @@ class ScannerController(
      * Evaluates a raw decoded payload from ML Kit or ZXing.
      * Returns true if the payload has reached stability and should be presented to the user.
      */
-    fun onPayloadDecoded(payload: String): Boolean {
+    @Synchronized
+    fun onPayloadDecoded(payload: String, token: FrameToken? = null): Boolean {
+        if (token != null && !isTokenActive(token)) return false
+        if (payload.isBlank()) {
+            onFrameMiss()
+            return false
+        }
         val now = System.currentTimeMillis()
+        consecutiveMisses = 0
 
         // Duplicate suppression window
         if (payload == lastPresentedPayload && now - lastPresentedTimeMs < duplicateCooldownMs) {
             _state.value = ScannerState.COOLDOWN
             candidateFrameCount = 0
             lastCandidatePayload = null
+            lastCandidateTimeMs = 0L
             return false
         }
 
-        if (payload == lastCandidatePayload) {
+        if (payload == lastCandidatePayload && (lastCandidateTimeMs == 0L || now - lastCandidateTimeMs <= candidateExpiryMs)) {
             candidateFrameCount++
         } else {
             lastCandidatePayload = payload
             candidateFrameCount = 1
             _state.value = ScannerState.DETECTED
         }
+        lastCandidateTimeMs = now
 
         if (candidateFrameCount >= requiredStableFrames) {
             lastPresentedPayload = payload
             lastPresentedTimeMs = now
+            candidateFrameCount = 0
+            lastCandidatePayload = null
+            lastCandidateTimeMs = 0L
             _state.value = ScannerState.STABLE
             return true
         }
@@ -168,24 +184,40 @@ class ScannerController(
         _state.value = ScannerState.PRESENTED
     }
 
-    fun onFrameMiss() {
-        // Reset transient candidate if miss occurs
-        candidateFrameCount = 0
-        lastCandidatePayload = null
-        if (_state.value != ScannerState.PRESENTED) {
-            _state.value = ScannerState.IDLE
+    @Synchronized
+    fun onFrameMiss(token: FrameToken? = null) {
+        if (token != null && !isTokenActive(token)) return
+        val now = System.currentTimeMillis()
+        consecutiveMisses++
+        val expired = lastCandidateTimeMs > 0L && now - lastCandidateTimeMs > candidateExpiryMs
+        if (consecutiveMisses >= missGraceFrames.coerceAtLeast(1) || expired) {
+            candidateFrameCount = 0
+            lastCandidatePayload = null
+            lastCandidateTimeMs = 0L
+            consecutiveMisses = 0
+            if (_state.value != ScannerState.PRESENTED) {
+                _state.value = ScannerState.IDLE
+            }
         }
     }
 
+    // Invalidate results across picker/result pauses. The decoder still owns
+    // its image until completion, and duplicate suppression survives the pause.
+    @Synchronized
+    internal fun discardPendingFrames() {
+        activeTokenId = 0L
+        lastAnalyzedTimeMs = 0L
+        candidateFrameCount = 0
+        lastCandidatePayload = null
+        lastCandidateTimeMs = 0L
+        consecutiveMisses = 0
+        _state.value = ScannerState.IDLE
+    }
+
+    @Synchronized
     fun reset() {
-        synchronized(this) {
-            activeTokenId = 0L
-            lastAnalyzedTimeMs = 0L
-            candidateFrameCount = 0
-            lastCandidatePayload = null
-            lastPresentedPayload = null
-            lastPresentedTimeMs = 0L
-            _state.value = ScannerState.IDLE
-        }
+        discardPendingFrames()
+        lastPresentedPayload = null
+        lastPresentedTimeMs = 0L
     }
 }

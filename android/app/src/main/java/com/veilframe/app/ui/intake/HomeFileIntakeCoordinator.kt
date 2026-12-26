@@ -1,341 +1,469 @@
 package com.veilframe.app.ui.intake
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.view.View
+import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.veilframe.app.navigation.ScreenState
+import com.veilframe.app.navigation.ToolDispatchTarget
+import com.veilframe.app.navigation.ToolOperationDispatcher
+import com.veilframe.app.navigation.ToolOperationRegistry
+import com.veilframe.app.navigation.WorkspaceRoute
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
-import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.*
-import com.veilframe.app.databinding.DialogPdfPasswordBinding
-import com.veilframe.app.databinding.DialogPdfQuickToolPickerBinding
-import com.veilframe.app.databinding.ItemPdfQuickToolOptionBinding
+import com.veilframe.app.ui.compose.pdf.PdfQuickToolOptionItem
+import com.veilframe.app.ui.compose.pdf.showPdfPasswordComposeDialog
+import com.veilframe.app.ui.compose.pdf.showFileActionsComposeSheet
 import com.veilframe.app.markdown.MarkdownDocxExporter
+import com.veilframe.app.markdown.MarkdownTextInput
+import com.veilframe.app.markdown.deliverMarkdownAttachment
 import com.veilframe.app.markdown.MarkdownTheme
+import com.veilframe.app.pdf.PdfFileExport
 import com.veilframe.app.pdf.PdfInitialCheck
 import com.veilframe.app.pdf.PdfQuickToolController
 import com.veilframe.app.pdf.PdfUnlockEngine
+import com.veilframe.app.storage.SafStorageManager
 import com.veilframe.app.tools.ToolMode
+import com.veilframe.app.ui.compose.home.HomeIntakeKind
+import com.veilframe.app.ui.compose.home.HomeIntakeUiState
+import com.veilframe.app.ui.compose.home.HomeSuggestedAction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
-import java.io.File
 import java.util.Locale
 
 /**
- * Coordinator for Universal File Intake on VeilFrame's Home Dashboard.
- * Handles instant mounting, intelligent MIME type detection, cryptographic signature
- * inspection, password-protected PDF unlocking, quick tool picker modal, and markdown conversion.
+ * State-driven coordinator for Universal File Intake on VeilFrame's Compose Home dashboard.
+ * Runs SAF metadata resolution and PDF inspection off the main thread with monotonic token
+ * cancellation (`#17`), keeps selected files persistent across Tools/Back (`#06`), and preserves
+ * PDF password, signature, quick-tool, and Markdown conversion dialogs.
  */
 class HomeFileIntakeCoordinator(
     private val activity: MainActivity,
-    private val binding: ActivityMainBinding
+    private val onLaunchPicker: (HomeIntakeSource) -> Unit = {},
 ) {
+    var uiState by mutableStateOf(HomeIntakeUiState())
+        private set
+
     var currentHomeIntakeUri: Uri? = null
         private set
     var currentHomeIntakePdfBytes: ByteArray? = null
         private set
     var currentHomeIntakePdfPassword: String? = null
         private set
+    var lastSourceType: HomeIntakeSource = HomeIntakeSource.ANY
+        private set
+
+    private val tokenGate = HomeIntakeTokenGate()
     private var activeIntakeJob: Job? = null
 
-    fun handleHomeFileIntake(uri: Uri) {
+    fun changeSource() {
+        onLaunchPicker(lastSourceType)
+    }
+
+    fun handleHomeFileIntake(uri: Uri, source: HomeIntakeSource = HomeIntakeSource.ANY) {
         activeIntakeJob?.cancel()
+        conversionJob?.cancel()
+        val token = tokenGate.begin()
         currentHomeIntakeUri = uri
         currentHomeIntakePdfBytes = null
         currentHomeIntakePdfPassword = null
-        try {
-            activity.safStorageManager.persistReadPermission(uri)
-        } catch (_: Exception) {}
-        var mimeType = activity.contentResolver.getType(uri) ?: ""
-        val displayName = activity.safStorageManager.getDisplayName(uri)
-        val sizeBytes = activity.safStorageManager.queryFileSize(uri)
-        val sizeStr = activity.safStorageManager.formatBytes(sizeBytes)
+        lastSourceType = source
 
-        val candidateName = (displayName + " " + (uri.lastPathSegment ?: "") + " " + (uri.path ?: "")).lowercase(Locale.ROOT)
-        if (mimeType.isEmpty()) {
-            val ext = android.webkit.MimeTypeMap.getFileExtensionFromUrl(uri.toString()).ifEmpty {
-                candidateName.substringAfterLast('.', "")
-            }
-            if (ext.isNotEmpty()) {
-                mimeType = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.lowercase(Locale.ROOT)) ?: ""
-            }
-        }
+        val preliminaryName = uri.lastPathSegment?.substringAfterLast('/').orEmpty().ifBlank { "Selected file" }
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = true,
+            kind = HomeIntakeKind.OTHER,
+            displayName = preliminaryName,
+            metaLine = "Loading file info…",
+            iconRes = R.drawable.ic_file_pick,
+            actions = emptyList(),
+        )
 
-        binding.layoutHomeIntakePickers.visibility = View.GONE
-        binding.layoutHomeIntakeMounted.visibility = View.VISIBLE
-        binding.tvHomeIntakeFileName.text = displayName
-        binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • ${mimeType.ifEmpty { "File" }}" else mimeType.ifEmpty { "Selected File" }
+        activeIntakeJob = activity.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                try {
+                    activity.safStorageManager.persistReadPermission(uri)
+                } catch (_: Exception) {}
 
-        val isImage = mimeType.startsWith("image/") ||
-                candidateName.contains(".jpg") || candidateName.contains(".jpeg") || candidateName.contains(".png") ||
-                candidateName.contains(".webp") || candidateName.contains(".heic") || candidateName.contains(".heif") ||
-                candidateName.contains(".avif") || candidateName.contains(".bmp") || candidateName.contains(".gif")
-        val isVideo = mimeType.startsWith("video/") ||
-                candidateName.contains(".mp4") || candidateName.contains(".mkv") || candidateName.contains(".mov") ||
-                candidateName.contains(".avi") || candidateName.contains(".webm") || candidateName.contains(".3gp")
-        val isMarkdown = mimeType == "text/markdown" || mimeType == "text/x-markdown" ||
-                candidateName.endsWith(".md") || candidateName.endsWith(".markdown") || candidateName.contains(".md ")
-        val isPdf = mimeType == "application/pdf" || candidateName.contains(".pdf")
-        val isDoc = mimeType.contains("word") || mimeType.contains("officedocument") ||
-                mimeType.contains("excel") || mimeType.contains("spreadsheet") ||
-                mimeType.contains("powerpoint") || mimeType.contains("presentation") ||
-                mimeType.contains("opendocument") || mimeType == "text/plain" ||
-                candidateName.endsWith(".docx") || candidateName.endsWith(".doc") ||
-                candidateName.endsWith(".xlsx") || candidateName.endsWith(".xls") ||
-                candidateName.endsWith(".pptx") || candidateName.endsWith(".ppt") ||
-                candidateName.endsWith(".odt") || candidateName.endsWith(".rtf") ||
-                candidateName.endsWith(".txt")
+                var mimeType = runCatching { activity.contentResolver.getType(uri) }.getOrNull().orEmpty()
+                val displayName = runCatching { activity.safStorageManager.getDisplayName(uri) }.getOrNull()
+                    ?.takeIf { it.isNotBlank() } ?: preliminaryName
+                val sizeBytes = runCatching { activity.safStorageManager.queryFileSize(uri) }.getOrDefault(0L)
+                val sizeStr = activity.safStorageManager.formatBytes(sizeBytes)
+                val candidateName = (displayName + " " + (uri.lastPathSegment ?: "") + " " + (uri.path ?: "")).lowercase(Locale.ROOT)
+                if (mimeType.isEmpty()) {
+                    val ext = MimeTypeMap.getFileExtensionFromUrl(uri.toString()).ifEmpty {
+                        candidateName.substringAfterLast('.', "")
+                    }
+                    if (ext.isNotEmpty()) {
+                        mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.lowercase(Locale.ROOT)).orEmpty()
+                    }
+                }
 
-        if (isImage) {
-            binding.ivHomeIntakeIcon.setImageResource(R.drawable.ic_tab_image)
-            binding.btnSuggestEngine1.apply {
-                text = "Open in Image Studio"
-                setIconResource(R.drawable.ic_tab_image)
-                setOnClickListener {
-                    activity.openImageStudio()
-                    activity.imageStudioController.handleImagesSelected(listOf(uri))
+                val kind = resolveHomeIntakeKind(mimeType, candidateName)
+                if (!tokenGate.isCurrent(token)) return@launch
+
+                withContext(Dispatchers.Main) {
+                    if (!tokenGate.isCurrent(token) || activity.isFinishing || activity.isDestroyed) return@withContext
+                    when (kind) {
+                        HomeIntakeKind.PHOTO -> bindPhotoState(uri, displayName, sizeBytes, sizeStr, mimeType)
+                        HomeIntakeKind.VIDEO -> bindVideoState(uri, displayName, sizeBytes, sizeStr, mimeType)
+                        HomeIntakeKind.MARKDOWN -> bindMarkdownState(uri, displayName, sizeBytes, sizeStr)
+                        HomeIntakeKind.PDF -> {
+                            uiState = HomeIntakeUiState(
+                                hasFile = true,
+                                isLoadingMetadata = true,
+                                kind = HomeIntakeKind.PDF,
+                                displayName = displayName,
+                                metaLine = if (sizeBytes > 0) "$sizeStr · Analyzing PDF…" else "Analyzing PDF…",
+                                iconRes = R.drawable.ic_pdf_file,
+                                actions = buildPdfActions(uri, displayName, hasSignatures = false, isEncrypted = false, password = null, bytes = null, sizeStr = sizeStr),
+                            )
+                        }
+                        HomeIntakeKind.DOCUMENT -> bindDocumentState(uri, displayName, sizeBytes, sizeStr)
+                        HomeIntakeKind.OTHER -> bindOtherState(uri, displayName, sizeBytes, sizeStr, mimeType)
+                    }
+                }
+
+                if (kind == HomeIntakeKind.PDF) {
+                    inspectPdfAsync(token, uri, displayName, sizeBytes, sizeStr)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (!tokenGate.isCurrent(token) || activity.isFinishing || activity.isDestroyed) return@withContext
+                    uiState = HomeIntakeUiState(
+                        hasFile = true,
+                        isLoadingMetadata = false,
+                        kind = HomeIntakeKind.OTHER,
+                        displayName = preliminaryName,
+                        metaLine = "Unable to read file details",
+                        iconRes = R.drawable.ic_file_pick,
+                        actions = buildOtherActions(uri),
+                    )
                 }
             }
-            binding.btnSuggestEngine2.apply {
-                text = "AI Upscale"
-                setIconResource(R.drawable.ic_resize)
-                setOnClickListener {
+        }
+    }
+
+    private suspend fun inspectPdfAsync(
+        token: Long,
+        uri: Uri,
+        displayName: String,
+        sizeBytes: Long,
+        sizeStr: String,
+    ) {
+        val readResult = PdfFileExport.readUriBytesBounded(activity, uri)
+        if (!tokenGate.isCurrent(token)) return
+        val bytes = (readResult as? PdfFileExport.BoundedBytesResult.Success)?.bytes
+
+        if (bytes == null || bytes.isEmpty()) {
+            val suffix = when (readResult) {
+                is PdfFileExport.BoundedBytesResult.TooLarge -> "Large PDF (>128 MB)"
+                else -> "PDF Document"
+            }
+            withContext(Dispatchers.Main) {
+                if (!tokenGate.isCurrent(token) || activity.isFinishing || activity.isDestroyed) return@withContext
+                uiState = uiState.copy(
+                    isLoadingMetadata = false,
+                    metaLine = if (sizeBytes > 0) "$sizeStr · $suffix" else suffix,
+                )
+            }
+            return
+        }
+
+        currentHomeIntakePdfBytes = bytes
+        val isEncrypted = PdfUnlockEngine.checkEncryption(bytes) is PdfInitialCheck.PasswordRequired
+        if (!tokenGate.isCurrent(token)) return
+
+        if (isEncrypted) {
+            withContext(Dispatchers.Main) {
+                if (!tokenGate.isCurrent(token) || activity.isFinishing || activity.isDestroyed) return@withContext
+                applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = false, isEncrypted = true, password = null, bytes = bytes)
+                showPdfPasswordDialog(uri, displayName, sizeStr, bytes)
+            }
+        } else {
+            var hasSignatures = false
+            try {
+                PDDocument.load(ByteArrayInputStream(bytes)).use { doc ->
+                    hasSignatures = !doc.signatureDictionaries.isNullOrEmpty()
+                }
+            } catch (_: Exception) {}
+            if (!tokenGate.isCurrent(token)) return
+            withContext(Dispatchers.Main) {
+                if (!tokenGate.isCurrent(token) || activity.isFinishing || activity.isDestroyed) return@withContext
+                applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = hasSignatures, isEncrypted = false, password = null, bytes = bytes)
+            }
+        }
+    }
+
+    private fun bindPhotoState(uri: Uri, displayName: String, sizeBytes: Long, sizeStr: String, mimeType: String) {
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = false,
+            kind = HomeIntakeKind.PHOTO,
+            displayName = displayName,
+            metaLine = if (sizeBytes > 0) "$sizeStr · ${mimeType.ifEmpty { "Image" }}" else mimeType.ifEmpty { "Image" },
+            iconRes = R.drawable.ic_tab_image,
+            actions = listOf(
+                HomeSuggestedAction("Open in Image Studio", R.drawable.ic_tab_image, isPrimary = true) {
+                    activity.openImageStudio()
+                    activity.imageStudioController.handleImagesSelected(listOf(uri))
+                },
+                HomeSuggestedAction("Remove location data", R.drawable.ic_shield_image) {
+                    activity.openTool(ToolMode.IMAGE_CLEANER)
+                    activity.handleSingleFileSelected(uri)
+                },
+                HomeSuggestedAction("AI Upscale", R.drawable.ic_resize) {
                     activity.openImageUpscaler()
                     activity.workspaceHost.getOrInflateImageUpscaler()
                     activity.imageUpscalerController.handleImageSelected(uri)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "BG Remover"
-                setIconResource(R.drawable.ic_eraser)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("BG Remover", R.drawable.ic_eraser) {
                     activity.openBackgroundRemover()
                     activity.workspaceHost.getOrInflateBackgroundRemover()
                     activity.backgroundRemoverController.handleImageSelected(uri)
-                }
-            }
-        } else if (isVideo) {
-            binding.ivHomeIntakeIcon.setImageResource(R.drawable.ic_tab_video)
-            binding.btnSuggestEngine1.apply {
-                text = "Open in Video Studio"
-                setIconResource(R.drawable.ic_tab_video)
-                setOnClickListener {
+                },
+            ),
+        )
+    }
+
+    private fun bindVideoState(uri: Uri, displayName: String, sizeBytes: Long, sizeStr: String, mimeType: String) {
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = false,
+            kind = HomeIntakeKind.VIDEO,
+            displayName = displayName,
+            metaLine = if (sizeBytes > 0) "$sizeStr · ${mimeType.ifEmpty { "Video" }}" else mimeType.ifEmpty { "Video" },
+            iconRes = R.drawable.ic_tab_video,
+            actions = listOf(
+                HomeSuggestedAction("Open in Video Studio", R.drawable.ic_tab_video, isPrimary = true) {
                     activity.openVideoStudio()
                     activity.videoStudioController.handleVideosSelected(listOf(uri))
-                }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "Remove Metadata"
-                setIconResource(R.drawable.ic_shield_video)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("Remove Metadata", R.drawable.ic_shield_video) {
                     activity.openTool(ToolMode.VIDEO_CLEANER)
                     activity.handleSingleFileSelected(uri)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "Motion Lab"
-                setIconResource(R.drawable.ic_speed)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("Motion Lab", R.drawable.ic_speed) {
                     activity.openMotionLab()
                     activity.workspaceHost.getOrInflateMotionLab()
                     activity.motionLabController.setSource(uri)
-                }
-            }
-        } else if (isMarkdown) {
-            binding.ivHomeIntakeIcon.setImageResource(R.drawable.ic_tab_bundle)
-            binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • Markdown Document" else "Markdown Document"
-            binding.btnSuggestEngine1.apply {
-                text = "View Markdown"
-                setIconResource(R.drawable.ic_tab_bundle)
-                setOnClickListener {
+                },
+            ),
+        )
+    }
+
+    private fun bindMarkdownState(uri: Uri, displayName: String, sizeBytes: Long, sizeStr: String) {
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = false,
+            kind = HomeIntakeKind.MARKDOWN,
+            displayName = displayName,
+            metaLine = if (sizeBytes > 0) "$sizeStr · Markdown Document" else "Markdown Document",
+            iconRes = R.drawable.ic_tab_bundle,
+            actions = listOf(
+                HomeSuggestedAction("View Markdown", R.drawable.ic_tab_bundle, isPrimary = true) {
                     activity.openMarkdownViewer(uri, displayName)
-                }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "Save as PDF"
-                setIconResource(R.drawable.ic_pdf_file)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("Save as PDF", R.drawable.ic_pdf_file) {
                     showMarkdownPdfThemePopup(uri, displayName)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "Save as DOCX"
-                setIconResource(R.drawable.ic_file_download)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("Save as DOCX", R.drawable.ic_file_download) {
                     exportMarkdownToDocx(uri, displayName)
-                }
-            }
-        } else if (isPdf) {
-            binding.ivHomeIntakeIcon.setImageResource(R.drawable.ic_pdf_file)
-            binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • Analyzing PDF..." else "Analyzing PDF..."
+                },
+            ),
+        )
+    }
 
-            // Preliminary fallback options while async analysis runs
-            applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = false, isEncrypted = false, password = null, bytes = null)
-
-            activeIntakeJob = activity.lifecycleScope.launch(Dispatchers.IO) {
-                val bytes = try {
-                    activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } catch (_: Exception) {
-                    null
-                }
-
-                if (bytes == null || bytes.isEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • PDF Document" else "PDF Document"
-                    }
-                    return@launch
-                }
-
-                currentHomeIntakePdfBytes = bytes
-                val check = PdfUnlockEngine.checkEncryption(bytes)
-                val isEncrypted = check is PdfInitialCheck.PasswordRequired
-
-                if (isEncrypted) {
-                    withContext(Dispatchers.Main) {
-                        binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • Protected PDF" else "Protected PDF"
-                        applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = false, isEncrypted = true, password = null, bytes = bytes)
-                        showPdfPasswordDialog(uri, displayName, sizeStr, bytes)
-                    }
-                } else {
-                    var hasSignatures = false
-                    try {
-                        com.tom_roush.pdfbox.pdmodel.PDDocument.load(ByteArrayInputStream(bytes)).use { doc ->
-                            val sigs = doc.signatureDictionaries
-                            hasSignatures = !sigs.isNullOrEmpty()
-                        }
-                    } catch (_: Exception) {}
-
-                    withContext(Dispatchers.Main) {
-                        applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = hasSignatures, isEncrypted = false, password = null, bytes = bytes)
-                    }
-                }
-            }
-        } else if (isDoc) {
-            binding.ivHomeIntakeIcon.setImageResource(R.drawable.ic_pdf_file)
-            binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • Office Document" else "Office Document"
-            binding.btnSuggestEngine1.apply {
-                text = "Doc to PDF"
-                setIconResource(R.drawable.ic_pdf_file)
-                setOnClickListener {
-                    activity.pdfSuiteCoordinator.openQuickTool(com.veilframe.app.pdf.PdfQuickToolController.QuickMode.DOC_TO_PDF)
+    private fun bindDocumentState(uri: Uri, displayName: String, sizeBytes: Long, sizeStr: String) {
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = false,
+            kind = HomeIntakeKind.DOCUMENT,
+            displayName = displayName,
+            metaLine = if (sizeBytes > 0) "$sizeStr · Office Document" else "Office Document",
+            iconRes = R.drawable.ic_pdf_file,
+            actions = listOf(
+                HomeSuggestedAction("Doc to PDF", R.drawable.ic_pdf_file, isPrimary = true) {
+                    activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.DOC_TO_PDF)
                     activity.workspaceHost.getOrInflatePdfQuickTool()
                     activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-                }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "Provenance"
-                setIconResource(R.drawable.ic_certificate)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("Provenance", R.drawable.ic_certificate) {
                     activity.openProvenance()
                     activity.workspaceHost.getOrInflateProvenance()
                     activity.provenanceController.handleFileSelected(uri)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "Code Bundler"
-                setIconResource(R.drawable.ic_tab_bundle)
-                setOnClickListener {
+                },
+                HomeSuggestedAction("Code Bundler", R.drawable.ic_tab_bundle) {
                     activity.openTool(ToolMode.AI_BUNDLE)
                     activity.handleSingleFileSelected(uri)
+                },
+            ),
+        )
+    }
+
+    private fun bindOtherState(uri: Uri, displayName: String, sizeBytes: Long, sizeStr: String, mimeType: String) {
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = false,
+            kind = HomeIntakeKind.OTHER,
+            displayName = displayName,
+            metaLine = if (sizeBytes > 0) "$sizeStr · ${mimeType.ifEmpty { "File" }}" else mimeType.ifEmpty { "Selected File" },
+            iconRes = R.drawable.ic_certificate,
+            actions = buildOtherActions(uri),
+        )
+    }
+
+    private fun buildOtherActions(uri: Uri): List<HomeSuggestedAction> = listOf(
+        HomeSuggestedAction("Provenance", R.drawable.ic_certificate, isPrimary = true) {
+            activity.openProvenance()
+            activity.workspaceHost.getOrInflateProvenance()
+            activity.provenanceController.handleFileSelected(uri)
+        },
+        HomeSuggestedAction("Code Bundler", R.drawable.ic_tab_bundle) {
+            activity.openTool(ToolMode.AI_BUNDLE)
+            activity.handleSingleFileSelected(uri)
+        },
+    )
+
+    private fun buildPdfActions(
+        uri: Uri,
+        displayName: String,
+        hasSignatures: Boolean,
+        isEncrypted: Boolean,
+        password: String?,
+        bytes: ByteArray?,
+        sizeStr: String,
+    ): List<HomeSuggestedAction> = when {
+        hasSignatures -> listOf(
+            HomeSuggestedAction("Verify Signature", R.drawable.ic_signature_valid, isPrimary = true) {
+                activity.openPdfSignature()
+                activity.workspaceHost.getOrInflatePdfSignature()
+                if (bytes != null) {
+                    activity.pdfSignatureController.loadPdfBytes(bytes, displayName, password ?: "")
+                } else {
+                    activity.pdfSignatureController.handlePdfSelected(uri)
                 }
-            }
-        } else {
-            binding.ivHomeIntakeIcon.setImageResource(R.drawable.ic_certificate)
-            binding.btnSuggestEngine1.apply {
-                text = "Provenance"
-                setIconResource(R.drawable.ic_certificate)
-                setOnClickListener {
-                    activity.openProvenance()
-                    activity.workspaceHost.getOrInflateProvenance()
-                    activity.provenanceController.handleFileSelected(uri)
+            },
+            HomeSuggestedAction("PDF Quick Tool", R.drawable.ic_pdf_file) {
+                showPdfQuickToolPopup(uri, displayName, password, bytes)
+            },
+            HomeSuggestedAction("Extract Text", R.drawable.ic_tab_bundle) {
+                activity.pdfSuiteCoordinator.openExtractText()
+                activity.workspaceHost.getOrInflatePdfExtractText()
+                activity.pdfSuiteCoordinator.extractTextController.handlePdfSelected(uri)
+            },
+        )
+        isEncrypted && password.isNullOrEmpty() -> listOf(
+            HomeSuggestedAction("Unlock PDF", R.drawable.ic_lock_open, isPrimary = true) {
+                if (bytes != null) {
+                    showPdfPasswordDialog(uri, displayName, sizeStr, bytes)
+                } else {
+                    activity.openPdfUnlock()
+                    activity.workspaceHost.getOrInflatePdfUnlock()
+                    activity.pdfUnlockController.handlePdfSelected(uri)
                 }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "Code Bundler"
-                setIconResource(R.drawable.ic_tab_bundle)
-                setOnClickListener {
-                    activity.openTool(ToolMode.AI_BUNDLE)
-                    activity.handleSingleFileSelected(uri)
+            },
+            HomeSuggestedAction("PDF Quick Tool", R.drawable.ic_pdf_file) {
+                showPdfQuickToolPopup(uri, displayName, null, bytes)
+            },
+            HomeSuggestedAction("Verify Signature", R.drawable.ic_signature_valid) {
+                activity.openPdfSignature()
+                activity.workspaceHost.getOrInflatePdfSignature()
+                if (bytes != null) {
+                    activity.pdfSignatureController.loadPdfBytes(bytes, displayName, "")
+                } else {
+                    activity.pdfSignatureController.handlePdfSelected(uri)
                 }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "Scan Folder"
-                setIconResource(R.drawable.ic_tab_folder)
-                setOnClickListener {
-                    activity.openTool(ToolMode.FOLDER_SCANNER)
+            },
+        )
+        else -> listOf(
+            HomeSuggestedAction("PDF Quick Tool", R.drawable.ic_pdf_file, isPrimary = true) {
+                showPdfQuickToolPopup(uri, displayName, password, bytes)
+            },
+            HomeSuggestedAction("Extract Text", R.drawable.ic_tab_bundle) {
+                activity.pdfSuiteCoordinator.openExtractText()
+                activity.workspaceHost.getOrInflatePdfExtractText()
+                activity.pdfSuiteCoordinator.extractTextController.handlePdfSelected(uri)
+            },
+            HomeSuggestedAction(
+                if (isEncrypted) "Unlock PDF" else "Verify Signature",
+                if (isEncrypted) R.drawable.ic_lock_open else R.drawable.ic_signature_valid,
+            ) {
+                if (isEncrypted) {
+                    activity.openPdfUnlock()
+                    activity.workspaceHost.getOrInflatePdfUnlock()
+                    activity.pdfUnlockController.handlePdfSelected(uri)
+                } else {
+                    activity.openPdfSignature()
+                    activity.workspaceHost.getOrInflatePdfSignature()
+                    if (bytes != null) {
+                        activity.pdfSignatureController.loadPdfBytes(bytes, displayName, "")
+                    } else {
+                        activity.pdfSignatureController.handlePdfSelected(uri)
+                    }
                 }
-            }
-        }
+            },
+        )
     }
 
     fun showPdfPasswordDialog(
         uri: Uri,
         displayName: String,
         sizeStr: String,
-        bytes: ByteArray
+        bytes: ByteArray,
     ) {
-        val dialogBinding = DialogPdfPasswordBinding.inflate(activity.layoutInflater)
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .create()
-        dialog.setCancelable(true)
-
-        dialogBinding.tvPasswordDialogTitle.text = "Protected PDF Document"
-        dialogBinding.tvPasswordDialogSubtitle.text = "Cryptographic Verification & Quick Tools"
-        dialogBinding.tvPasswordDialogPrompt.text = "This document is password protected. Enter the document password to verify cryptographic signatures and access PDF tools."
-        dialogBinding.btnPasswordUnlock.text = "Verify & Unlock"
-
-        dialogBinding.btnPasswordDialogClose.setOnClickListener {
-            dialog.dismiss()
-        }
-        dialogBinding.btnPasswordCancel.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        dialogBinding.btnPasswordUnlock.setOnClickListener {
-            val pwd = dialogBinding.etPdfPassword.text?.toString().orEmpty()
-            dialogBinding.tvPasswordError.visibility = View.GONE
-
+        showPdfPasswordComposeDialog(
+            activity = activity,
+            title = "Protected PDF Document",
+            subtitle = "Signature Verification & Quick Tools",
+            prompt = "This document is password protected. Enter the password to inspect signatures and access PDF tools.",
+            confirmLabel = "Verify & Unlock",
+        ) { pwd, handle ->
+            handle.setError(null)
+            handle.setBusy(true)
             activity.lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    com.tom_roush.pdfbox.pdmodel.PDDocument.load(ByteArrayInputStream(bytes), pwd).use { doc ->
-                        val sigs = doc.signatureDictionaries
-                        val hasSigs = !sigs.isNullOrEmpty()
+                    PDDocument.load(ByteArrayInputStream(bytes), pwd).use { doc ->
+                        val hasSigs = !doc.signatureDictionaries.isNullOrEmpty()
                         withContext(Dispatchers.Main) {
+                            handle.setBusy(false)
                             currentHomeIntakePdfPassword = pwd
-                            dialog.dismiss()
-                            applyPdfRecommendations(
-                                uri = uri,
-                                displayName = displayName,
-                                sizeStr = sizeStr,
-                                hasSignatures = hasSigs,
-                                isEncrypted = true,
-                                password = pwd,
-                                bytes = bytes
-                            )
+                            handle.dialog.dismiss()
+                            applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = hasSigs, isEncrypted = true, password = pwd, bytes = bytes)
                         }
                     }
-                } catch (e: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) {
+                } catch (_: InvalidPasswordException) {
                     withContext(Dispatchers.Main) {
-                        dialogBinding.tvPasswordError.text = "Incorrect password. Please try again."
-                        dialogBinding.tvPasswordError.visibility = View.VISIBLE
+                        handle.setBusy(false)
+                        handle.setError("Incorrect password. Please try again.")
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
-                        dialogBinding.tvPasswordError.text = "Failed to load document: ${e.message}"
-                        dialogBinding.tvPasswordError.visibility = View.VISIBLE
+                        handle.setBusy(false)
+                        handle.setError("Failed to load document: ${e.message}")
                     }
                 }
             }
         }
-
-        dialog.show()
     }
 
     fun applyPdfRecommendations(
@@ -345,363 +473,172 @@ class HomeFileIntakeCoordinator(
         hasSignatures: Boolean,
         isEncrypted: Boolean,
         password: String?,
-        bytes: ByteArray?
+        bytes: ByteArray?,
     ) {
-        if (hasSignatures) {
-            binding.tvHomeIntakeMeta.text = if (isEncrypted) "$sizeStr • Unlocked • Digitally Signed" else "$sizeStr • Digitally Signed PDF"
-            binding.btnSuggestEngine1.apply {
-                text = "Verify Signature"
-                setIconResource(R.drawable.ic_signature_valid)
-                setOnClickListener {
-                    clearHomeFileIntake()
-                    activity.openPdfSignature()
-                    activity.workspaceHost.getOrInflatePdfSignature()
-                    if (bytes != null) {
-                        activity.pdfSignatureController.loadPdfBytes(bytes, displayName, password ?: "")
-                    } else {
-                        activity.pdfSignatureController.handlePdfSelected(uri)
-                    }
-                }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "PDF Quick Tool"
-                setIconResource(R.drawable.ic_pdf_file)
-                setOnClickListener {
-                    showPdfQuickToolPopup(uri, displayName, password, bytes)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "Extract Text"
-                setIconResource(R.drawable.ic_tab_bundle)
-                setOnClickListener {
-                    clearHomeFileIntake()
-                    activity.pdfSuiteCoordinator.openExtractText()
-                    activity.workspaceHost.getOrInflatePdfExtractText()
-                    activity.pdfSuiteCoordinator.extractTextController.handlePdfSelected(uri)
-                }
-            }
-        } else if (isEncrypted && password.isNullOrEmpty()) {
-            binding.tvHomeIntakeMeta.text = "$sizeStr • Protected PDF (Locked)"
-            binding.btnSuggestEngine1.apply {
-                text = "Unlock PDF"
-                setIconResource(R.drawable.ic_lock_open)
-                setOnClickListener {
-                    if (bytes != null) {
-                        showPdfPasswordDialog(uri, displayName, sizeStr, bytes)
-                    } else {
-                        clearHomeFileIntake()
-                        activity.openPdfUnlock()
-                        activity.workspaceHost.getOrInflatePdfUnlock()
-                        activity.pdfUnlockController.handlePdfSelected(uri)
-                    }
-                }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "PDF Quick Tool"
-                setIconResource(R.drawable.ic_pdf_file)
-                setOnClickListener {
-                    showPdfQuickToolPopup(uri, displayName, null, bytes)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = "Verify Signature"
-                setIconResource(R.drawable.ic_signature_valid)
-                setOnClickListener {
-                    clearHomeFileIntake()
-                    activity.openPdfSignature()
-                    activity.workspaceHost.getOrInflatePdfSignature()
-                    if (bytes != null) {
-                        activity.pdfSignatureController.loadPdfBytes(bytes, displayName, "")
-                    } else {
-                        activity.pdfSignatureController.handlePdfSelected(uri)
-                    }
-                }
-            }
-        } else {
-            binding.tvHomeIntakeMeta.text = if (isEncrypted) "$sizeStr • Unlocked PDF" else "$sizeStr • PDF Document"
-            binding.btnSuggestEngine1.apply {
-                text = "PDF Quick Tool"
-                setIconResource(R.drawable.ic_pdf_file)
-                setOnClickListener {
-                    showPdfQuickToolPopup(uri, displayName, password, bytes)
-                }
-            }
-            binding.btnSuggestEngine2.apply {
-                text = "Extract Text"
-                setIconResource(R.drawable.ic_tab_bundle)
-                setOnClickListener {
-                    activity.pdfSuiteCoordinator.openExtractText()
-                    activity.workspaceHost.getOrInflatePdfExtractText()
-                    activity.pdfSuiteCoordinator.extractTextController.handlePdfSelected(uri)
-                }
-            }
-            binding.btnSuggestEngine3.apply {
-                text = if (isEncrypted) "Unlock PDF" else "Verify Signature"
-                setIconResource(if (isEncrypted) R.drawable.ic_lock_open else R.drawable.ic_signature_valid)
-                setOnClickListener {
-                    if (isEncrypted) {
-                        activity.openPdfUnlock()
-                        activity.workspaceHost.getOrInflatePdfUnlock()
-                        activity.pdfUnlockController.handlePdfSelected(uri)
-                    } else {
-                        activity.openPdfSignature()
-                        activity.workspaceHost.getOrInflatePdfSignature()
-                        if (bytes != null) {
-                            activity.pdfSignatureController.loadPdfBytes(bytes, displayName, "")
-                        } else {
-                            activity.pdfSignatureController.handlePdfSelected(uri)
-                        }
-                    }
-                }
-            }
+        val meta = when {
+            hasSignatures -> if (isEncrypted) "$sizeStr · Unlocked · Digitally Signed" else "$sizeStr · Digitally Signed PDF"
+            isEncrypted && password.isNullOrEmpty() -> "$sizeStr · Protected PDF (Locked)"
+            isEncrypted -> "$sizeStr · Unlocked PDF"
+            else -> "$sizeStr · PDF Document"
         }
+        uiState = HomeIntakeUiState(
+            hasFile = true,
+            isLoadingMetadata = false,
+            kind = HomeIntakeKind.PDF,
+            displayName = displayName,
+            metaLine = meta,
+            iconRes = R.drawable.ic_pdf_file,
+            actions = buildPdfActions(uri, displayName, hasSignatures, isEncrypted, password, bytes, sizeStr),
+        )
     }
 
-    fun showPdfQuickToolPopup(
+    /** Capture one selection for this sheet only. Opening Tools normally never inherits it. */
+    fun showFileActions() {
+        val uri = currentHomeIntakeUri ?: return
+        val selection = uiState
+        if (selection.isLoadingMetadata || !selection.hasFile) return
+        if (selection.kind == HomeIntakeKind.PDF) {
+            showPdfQuickToolPopup(uri, selection.displayName, currentHomeIntakePdfPassword, currentHomeIntakePdfBytes)
+            return
+        }
+        val actions = buildList<PdfQuickToolOptionItem> {
+            selection.actions.forEach { action ->
+                add(PdfQuickToolOptionItem(action.label, selection.displayName, action.iconRes, action.onClick))
+            }
+            if (selection.kind == HomeIntakeKind.PHOTO) {
+                val quality = WorkspaceRoute.IMAGE_QUALITY
+                add(PdfQuickToolOptionItem(quality.title, quality.description, quality.iconRes) {
+                    activity.openImageQuality()
+                    if (onScreen(ScreenState.IMAGE_QUALITY)) activity.imageQualityController.handleImageSelected(uri)
+                })
+                val redact = ToolOperationRegistry.nestedUtilityOperations.first { it.id == "image_redact_pii" }
+                add(PdfQuickToolOptionItem(redact.title, redact.description, redact.iconRes) {
+                    activity.openImageStudio()
+                    if (onScreen(ScreenState.IMAGE_STUDIO)) activity.imageStudioController.openForRedaction(uri)
+                })
+                addAll(documentActions(uri, selection.displayName, image = true))
+            }
+            if (selection.kind != HomeIntakeKind.DOCUMENT && selection.kind != HomeIntakeKind.OTHER) {
+                val verify = WorkspaceRoute.PROVENANCE
+                add(PdfQuickToolOptionItem(verify.title, verify.description, verify.iconRes) {
+                    activity.openProvenance()
+                    if (onScreen(ScreenState.PROVENANCE)) activity.provenanceController.handleFileSelected(uri)
+                })
+            }
+        }
+        showActions(uri, selection.displayName, actions)
+    }
+
+    private fun onScreen(screen: ScreenState) = activity.navigationController.currentScreen == screen
+
+    private fun showActions(uri: Uri, name: String, tools: List<PdfQuickToolOptionItem>) {
+        showFileActionsComposeSheet(activity, name, tools.map { item ->
+            item.copy(onSelect = {
+                if (uri == currentHomeIntakeUri && !activity.isDestroyed && !activity.isFinishing) item.onSelect()
+            })
+        })
+    }
+
+    private fun showPdfQuickToolPopup(uri: Uri, displayName: String, password: String?, bytes: ByteArray?) {
+        showActions(uri, displayName, documentActions(uri, displayName, image = false, password = password, bytes = bytes))
+    }
+
+    private fun documentActions(
         uri: Uri,
         displayName: String,
-        password: String?,
-        bytes: ByteArray?
-    ) {
-        val dialogBinding = DialogPdfQuickToolPickerBinding.inflate(activity.layoutInflater)
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .create()
-        dialog.setCancelable(true)
-
-        dialogBinding.tvPdfToolPickerSubtitle.text = "Select a tool to apply to $displayName"
-        dialogBinding.btnPdfToolPickerClose.setOnClickListener { dialog.dismiss() }
-
-        data class ToolOption(
-            val title: String,
-            val subtitle: String,
-            val iconRes: Int,
-            val onSelect: () -> Unit
-        )
-
-        val tools = listOf(
-            ToolOption(
-                title = "Organize & Split",
-                subtitle = "Extract pages, split chapters, or reorder sheets",
-                iconRes = R.drawable.ic_crop
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.SPLIT)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Merge Documents",
-                subtitle = "Combine multiple PDF documents into one",
-                iconRes = R.drawable.ic_tab_bundle
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.MERGE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Compress PDF",
-                subtitle = "Dual-engine smart size reduction",
-                iconRes = R.drawable.ic_compress
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.COMPRESS)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Rotate Pages",
-                subtitle = "Orientation fix (90°, 180°, 270° clockwise)",
-                iconRes = R.drawable.ic_rotate
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.ROTATE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Reorder Pages",
-                subtitle = "Rearrange page sequence order with drag & drop",
-                iconRes = R.drawable.ic_drag_handle
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.REORDER)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Delete Pages",
-                subtitle = "Purge unwanted sheets from document",
-                iconRes = R.drawable.ic_delete
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.DELETE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Watermark",
-                subtitle = "Add text or image watermarks with angle & opacity",
-                iconRes = R.drawable.ic_color_filter
-            ) {
-                activity.pdfSuiteCoordinator.openWatermark()
-                activity.workspaceHost.getOrInflatePdfWatermark()
-                activity.pdfSuiteCoordinator.watermarkController.onPdfSelected(uri)
-            },
-            ToolOption(
-                title = "Lock & Encrypt",
-                subtitle = "Password protection & 256-bit AES permission encryption",
-                iconRes = R.drawable.ic_lock
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.LOCK)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Unlock / Decrypt",
-                subtitle = "Remove document protection passwords offline",
-                iconRes = R.drawable.ic_lock_open
-            ) {
-                activity.openPdfUnlock()
-                activity.workspaceHost.getOrInflatePdfUnlock()
-                activity.pdfUnlockController.handlePdfSelected(uri)
-            },
-            ToolOption(
-                title = "Sign PDF",
-                subtitle = "Touch Bézier canvas signature stamping",
-                iconRes = R.drawable.ic_sign_pdf
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.SIGN)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Fill Forms",
-                subtitle = "Interactive AcroForm values editing",
-                iconRes = R.drawable.ic_fill_form
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.FILL_FORMS)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Images to PDF",
-                subtitle = "Compile camera photos & images into PDF",
-                iconRes = R.drawable.ic_tab_image
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.IMAGE_TO_PDF)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "PDF to Images",
-                subtitle = "Batch export pages to WebP, PNG, or JPG",
-                iconRes = R.drawable.ic_tab_image
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.PDF_TO_IMAGE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Sanitize Metadata",
-                subtitle = "Audit & scrub hidden XMP, author & creator metadata",
-                iconRes = R.drawable.ic_exif
-            ) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.METADATA)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            ToolOption(
-                title = "Extract Text",
-                subtitle = "Extract searchable plain text from pages",
-                iconRes = R.drawable.ic_text
-            ) {
-                activity.pdfSuiteCoordinator.openExtractText()
-                activity.workspaceHost.getOrInflatePdfExtractText()
-                activity.pdfSuiteCoordinator.extractTextController.handlePdfSelected(uri)
-            },
-            ToolOption(
-                title = "Verify Signature",
-                subtitle = "Verify cryptographic signatures and certificate chain",
-                iconRes = R.drawable.ic_signature_valid
-            ) {
-                activity.openPdfSignature()
-                activity.workspaceHost.getOrInflatePdfSignature()
-                if (bytes != null) {
-                    activity.pdfSignatureController.loadPdfBytes(bytes, displayName, password ?: "")
-                } else {
-                    activity.pdfSignatureController.handlePdfSelected(uri)
+        image: Boolean,
+        password: String? = null,
+        bytes: ByteArray? = null,
+    ): List<PdfQuickToolOptionItem> {
+        val suite = activity.pdfSuiteCoordinator
+        return ToolOperationRegistry.pdfActionsFor(if (image) "image/" else "application/pdf").map { op ->
+            PdfQuickToolOptionItem(op.title, op.description, op.iconRes) {
+                val target = ToolOperationDispatcher.resolve(op)
+                activity.openToolOperation(op)
+                when (target) {
+                    is ToolDispatchTarget.PdfQuick -> if (onScreen(ScreenState.PDF_QUICK_TOOL) &&
+                        suite.quickToolController.currentMode == target.mode
+                    ) suite.quickToolController.handleFilesSelected(listOf(uri))
+                    is ToolDispatchTarget.PdfExtractText -> if (onScreen(ScreenState.PDF_EXTRACT_TEXT)) {
+                        if (image) suite.extractTextController.handleImagesSelected(listOf(uri))
+                        else suite.extractTextController.handlePdfSelected(uri)
+                    }
+                    ToolDispatchTarget.PdfExtractPages -> if (onScreen(ScreenState.PDF_EXTRACT_PAGES)) suite.extractPagesController.handlePdfSelected(uri)
+                    ToolDispatchTarget.PdfWatermark -> if (onScreen(ScreenState.PDF_WATERMARK)) suite.watermarkController.onPdfSelected(uri)
+                    ToolDispatchTarget.PdfFlatten -> if (onScreen(ScreenState.PDF_FLATTEN)) suite.flattenController.onPdfSelected(uri)
+                    ToolDispatchTarget.PdfImposition -> if (onScreen(ScreenState.PDF_IMPOSITION)) suite.impositionController.onPdfSelected(uri)
+                    ToolDispatchTarget.PdfUnlock -> if (onScreen(ScreenState.PDF_UNLOCK)) activity.pdfUnlockController.handlePdfSelected(uri)
+                    ToolDispatchTarget.PdfSignature -> if (onScreen(ScreenState.PDF_SIGNATURE)) {
+                        if (bytes != null) activity.pdfSignatureController.loadPdfBytes(bytes, displayName, password.orEmpty())
+                        else activity.pdfSignatureController.handlePdfSelected(uri)
+                    }
+                    is ToolDispatchTarget.Workspace -> Unit
                 }
             }
-        )
-
-        for (tool in tools) {
-            val itemBinding = ItemPdfQuickToolOptionBinding.inflate(activity.layoutInflater, dialogBinding.containerPdfToolsList, false)
-            itemBinding.ivToolOptionIcon.setImageResource(tool.iconRes)
-            itemBinding.tvToolOptionTitle.text = tool.title
-            itemBinding.tvToolOptionSubtitle.text = tool.subtitle
-            itemBinding.cardToolOption.setOnClickListener {
-                dialog.dismiss()
-                clearHomeFileIntake()
-                tool.onSelect()
-            }
-            dialogBinding.containerPdfToolsList.addView(itemBinding.root)
         }
-
-        dialog.show()
     }
 
     fun showMarkdownPdfThemePopup(uri: Uri, displayName: String) {
-        val themeOptions = arrayOf(
-            "Dark Theme PDF",
-            "Light Theme (White Background) PDF"
+        showVfChoiceDialog(
+            activity = activity,
+            title = "PDF appearance",
+            options = listOf(
+                VfDialogOption("Dark theme PDF", "Dark background and light text") {
+                    if (uri == currentHomeIntakeUri) activity.openMarkdownViewer(uri, displayName, MarkdownTheme.DARK)
+                },
+                VfDialogOption("Light theme PDF", "White background for printing") {
+                    if (uri == currentHomeIntakeUri) activity.openMarkdownViewer(uri, displayName, MarkdownTheme.LIGHT)
+                },
+            ),
         )
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Select PDF Appearance")
-            .setItems(themeOptions) { dialog, which ->
-                dialog.dismiss()
-                val targetTheme = if (which == 0) MarkdownTheme.DARK else MarkdownTheme.LIGHT
-                activity.openMarkdownViewer(uri, displayName)
-                activity.markdownViewerController.exportToPdfWithTheme(targetTheme)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
     }
 
     fun exportMarkdownToDocx(uri: Uri, displayName: String) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
+        if (uri != currentHomeIntakeUri || conversionJob?.isActive == true) return
+        val baseName = SafStorageManager.sanitizeLeafFilename(displayName.substringBeforeLast("."), "document")
+        conversionJob = activity.lifecycleScope.launch {
             try {
-                val content = activity.contentResolver.openInputStream(uri)?.use {
-                    it.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
-                val baseName = displayName.substringBeforeLast(".")
-                val docxFile = File(activity.cacheDir, "$baseName.docx")
-                MarkdownDocxExporter.exportToDocx(content, docxFile, baseName)
-                withContext(Dispatchers.Main) {
-                    val shareUri = androidx.core.content.FileProvider.getUriForFile(
+                deliverMarkdownAttachment(activity.cacheDir, "$baseName.docx", { file, checkpoint ->
+                    val content = activity.contentResolver.openInputStream(uri)?.use {
+                        MarkdownTextInput.read(it, checkpoint)
+                    } ?: throw java.io.IOException("No document stream available")
+                    MarkdownDocxExporter.exportToDocx(content, file, baseName, checkpoint)
+                }) { docxFile ->
+                    if (uri != currentHomeIntakeUri || activity.isFinishing || activity.isDestroyed ||
+                        !onScreen(ScreenState.HOME)) return@deliverMarkdownAttachment false
+                    val shareUri = FileProvider.getUriForFile(
                         activity,
                         "${activity.packageName}.provider",
-                        docxFile
+                        docxFile,
                     )
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                         putExtra(Intent.EXTRA_STREAM, shareUri)
                         putExtra(Intent.EXTRA_SUBJECT, docxFile.name)
-                        clipData = android.content.ClipData.newUri(activity.contentResolver, docxFile.name, shareUri)
+                        clipData = ClipData.newUri(activity.contentResolver, docxFile.name, shareUri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     activity.startActivity(Intent.createChooser(intent, "Save or Share DOCX"))
-                    Toast.makeText(activity, "DOCX created: ${docxFile.name}", Toast.LENGTH_SHORT).show()
+                    true
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Failed to export DOCX: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(activity, "Failed to export DOCX: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    private var conversionJob: Job? = null
+
     fun clearHomeFileIntake() {
+        conversionJob?.cancel()
+        tokenGate.invalidate()
         activeIntakeJob?.cancel()
+        activeIntakeJob = null
         currentHomeIntakeUri = null
         currentHomeIntakePdfBytes = null
         currentHomeIntakePdfPassword = null
-        binding.layoutHomeIntakeMounted.visibility = View.GONE
-        binding.layoutHomeIntakePickers.visibility = View.VISIBLE
+        uiState = HomeIntakeUiState()
     }
 }

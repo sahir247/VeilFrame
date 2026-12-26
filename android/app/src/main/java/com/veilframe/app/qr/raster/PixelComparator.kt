@@ -27,7 +27,7 @@ data class MismatchBounds(
 
 /**
  * Precise differential comparison engine between raster buffers.
- * Implements the verification tiering specified in DISCOVERY.txt:
+ * Implements the verification tiering specified in docs/audits/DISCOVERY.txt:
  * - Exact gate: mismatchCount == 0
  * - Diagnostic metrics: PSNR, channel deltas, spatial distribution
  */

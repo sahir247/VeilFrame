@@ -1,0 +1,138 @@
+package com.veilframe.app.ui.compose.scanner
+
+import android.graphics.Bitmap
+import android.widget.ImageView
+import androidx.camera.view.PreviewView
+import com.veilframe.app.ui.views.DocumentQuadOverlayView
+
+enum class ScannerFilterOption(
+    val id: String,
+    val label: String,
+    val preset: String = "None",
+) {
+    ORIGINAL("original", "Original"),
+    CRISP("crisp", "Crisp"),
+    SHARP_TEXT("sharp_text", "Sharp"),
+    INK_SAVING("ink_saving", "Ink Saver"),
+    ENHANCED("enhanced", "Enhanced"),
+    BW("bw", "B&W"),
+    GRAYSCALE("grayscale", "Grayscale"),
+    RECEIPT("receipt", "Receipt"),
+    ID_DOC("id_doc", "ID Doc"),
+    SEPIA("sepia", "Sepia", "Sepia"),
+    VINTAGE("vintage", "Vintage", "Vintage"),
+    COOL("cool", "Cool", "Cool"),
+    WARM("warm", "Warm", "Warm"),
+}
+
+enum class ScannerTrackingState(val label: String) {
+    SEARCHING("Align document inside frame"),
+    TRACKING("Document detected — hold still"),
+    STABLE("Ready — tap shutter"),
+}
+
+enum class ScannerWmPosition(val id: String, val label: String) {
+    BOTTOM_RIGHT("bottom-right", "Bottom right"),
+    CENTER("center", "Center"),
+    TOP_RIGHT("top-right", "Top right"),
+    TOP_LEFT("top-left", "Top left"),
+    BOTTOM_LEFT("bottom-left", "Bottom left"),
+    ;
+
+    companion object {
+        fun fromValue(value: String): ScannerWmPosition =
+            entries.firstOrNull { it.id.equals(value, ignoreCase = true) } ?: BOTTOM_RIGHT
+    }
+}
+
+data class ScannerThumbnailUiItem(
+    val sessionId: String,
+    val pageId: String,
+    val index: Int,
+    val selected: Boolean,
+    val renderedVersion: Long,
+    val persistedVersion: Long,
+    val cachedBitmap: Bitmap?,
+    val path: String?,
+)
+
+data class FocusRingEvent(
+    val id: Long,
+    val xPx: Float,
+    val yPx: Float,
+)
+
+data class DocumentScannerUiState(
+    val isCameraOpen: Boolean = false,
+    val pageCount: Int = 0,
+    val activePageIndex: Int = 0,
+    val pageIndicator: String = "",
+    val showingBefore: Boolean = false,
+    val canMoveLeft: Boolean = false,
+    val canMoveRight: Boolean = false,
+    val isBusy: Boolean = false,
+    val thumbnails: List<ScannerThumbnailUiItem> = emptyList(),
+    val filterOption: ScannerFilterOption = ScannerFilterOption.ENHANCED,
+    val exposureStops: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
+    val warmth: Float = 0f,
+    val sharpen: Float = 0f,
+    val denoise: Float = 0f,
+    val deepUnblurApplied: Boolean = false,
+    val isDeepUnblurRunning: Boolean = false,
+    val watermarkText: String = "",
+    val watermarkPosition: ScannerWmPosition = ScannerWmPosition.BOTTOM_RIGHT,
+    val watermarkSize: Float = 28f,
+    val watermarkOpacity: Float = 60f,
+    // Camera overlay state
+    val shutterEnabled: Boolean = false,
+    val isFlashOn: Boolean = false,
+    val zoomRatio: Float = 1f,
+    val stabilizerState: ScannerTrackingState = ScannerTrackingState.SEARCHING,
+    val focusRing: FocusRingEvent? = null,
+)
+
+class DocumentScannerCallbacks(
+    val onBack: () -> Unit,
+    val onExport: () -> Unit,
+    val onOpenCamera: () -> Unit,
+    val onImportPhotos: () -> Unit,
+    val onAutoCrop: () -> Unit,
+    val onSelectPage: (Int) -> Unit,
+    val onMoveLeft: () -> Unit,
+    val onMoveRight: () -> Unit,
+    val onRotate: () -> Unit,
+    val onOpenCropEditor: () -> Unit,
+    val onResetCrop: () -> Unit,
+    val onDuplicatePage: () -> Unit,
+    val onDeletePage: () -> Unit,
+    val onPreviewCompare: (Boolean) -> Unit,
+    val onSelectFilter: (ScannerFilterOption) -> Unit,
+    val onCommitAdjustments: (
+        exposure: Float,
+        contrast: Float,
+        saturation: Float,
+        warmth: Float,
+        sharpen: Float,
+        denoise: Float,
+    ) -> Unit,
+    val onWatermarkTextChange: (String) -> Unit,
+    val onCommitWatermark: (
+        text: String,
+        position: ScannerWmPosition,
+        size: Float,
+        opacityPercent: Float,
+    ) -> Unit,
+    val onResetAdjustments: () -> Unit,
+    val onToggleDeepUnblur: () -> Unit = {},
+    val onPreviewImageReady: (ImageView) -> Unit,
+    // Camera callbacks
+    val onCloseCamera: () -> Unit,
+    val onToggleFlash: () -> Unit,
+    val onFlipCamera: () -> Unit,
+    val onShutter: () -> Unit,
+    val onSetZoom: (Float) -> Unit,
+    val onCameraPreviewReady: (PreviewView) -> Unit,
+    val onQuadOverlayReady: (DocumentQuadOverlayView) -> Unit,
+)

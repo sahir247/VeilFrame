@@ -217,6 +217,15 @@ class AIProgramListerPanel(QWidget):
 
         lay.addWidget(bot_bar)
 
+    def clear_scan_result(self) -> None:
+        self.scan_result = None
+        self._pinned_files.clear()
+        self._excluded_files.clear()
+        self.lbl_intel_details.setText("Scan a folder to select files.")
+        self.sec_banner.hide()
+        self.tree.clear()
+        self._update_token_gauge()
+
     def set_scan_result(self, result: ScanResult) -> None:
         """Update view with new scan result and populate tree."""
         self.scan_result = result
