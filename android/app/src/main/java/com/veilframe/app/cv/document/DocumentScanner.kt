@@ -40,8 +40,21 @@ object DocumentScanner {
         /** Soft white-clipped scan: pure-white paper, no bleed-through, subtle ink color retained. */
         CLEAN_SCAN,
 
-        /** Auto color mode: CIELab chroma detection to pick between COLOR and GRAYSCALE. */
+        /** Crisp scan plus edge-gated unsharp sharpening (zero halos on white paper). */
+        SHARP_TEXT,
+
+        /** Pure-white scan with gamma-lifted strokes to minimize printer toner usage. */
+        INK_SAVING,
+
+        /** 3-tier auto content classification: COLOR_FIGURE, COLOR_TEXT, or MONOCHROME_TEXT. */
         AUTO,
+    }
+
+    /** Authoritative 3-tier mapping from content class to enhancement mode. */
+    fun autoModeFor(contentClass: DocumentContentClass): DocumentMode = when (contentClass) {
+        DocumentContentClass.COLOR_FIGURE -> DocumentMode.ENHANCED
+        DocumentContentClass.COLOR_TEXT -> DocumentMode.CLEAN_SCAN
+        DocumentContentClass.MONOCHROME_TEXT -> DocumentMode.GRAYSCALE
     }
 
     data class ScanResult(
@@ -194,23 +207,30 @@ object DocumentScanner {
             image
         }
 
-        DocumentMode.AUTO -> {
+        DocumentMode.SHARP_TEXT -> {
             context?.ensureActive()
-            val detected = ColorDetector.autoColorMode(image, emptyList())
-            if (detected == DocumentColorMode.COLOR) {
-                val enhanced = DocumentPostProcessor.multiScaleRetinexOnL(image)
-                if (enhanced !== image) {
-                    enhanced.copyTo(image)
-                    enhanced.release()
-                }
-            } else {
-                val enhanced = DocumentPostProcessor.enhanceCrispDocument(image, preserveInkColor = true)
-                if (enhanced !== image) {
-                    enhanced.copyTo(image)
-                    enhanced.release()
-                }
+            val sharp = DocumentPostProcessor.enhanceSharpText(image, preserveInkColor = true)
+            if (sharp !== image) {
+                sharp.copyTo(image)
+                sharp.release()
             }
             image
+        }
+
+        DocumentMode.INK_SAVING -> {
+            context?.ensureActive()
+            val saved = DocumentPostProcessor.enhanceInkSaving(image)
+            if (saved !== image) {
+                saved.copyTo(image)
+                saved.release()
+            }
+            image
+        }
+
+        DocumentMode.AUTO -> {
+            context?.ensureActive()
+            val detected = ColorDetector.classifyDocumentContent(image, emptyList())
+            enhance(image, autoModeFor(detected), context)
         }
     }
 

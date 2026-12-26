@@ -26,11 +26,111 @@ enum class DocumentColorMode {
 }
 
 /**
- * ColorDetector — ports FairScan's CIELab chroma & Gray World automatic color detection.
+ * Three-tier document content classification for automatic scan enhancement:
+ * - [MONOCHROME_TEXT]: nearly neutral text/lines (e.g., B&W printouts, receipts).
+ * - [COLOR_TEXT]: mostly white paper with colored ink, highlights, or stamps.
+ * - [COLOR_FIGURE]: photos, brochures, IDs, or colored backgrounds where white-clipping
+ *   could wash out pastel regions.
+ */
+enum class DocumentContentClass {
+    MONOCHROME_TEXT,
+    COLOR_TEXT,
+    COLOR_FIGURE,
+}
+
+/**
+ * ColorDetector — CIELab/HSV chroma & Gray World automatic color detection.
  * Determines whether a document contains colored elements (e.g., logos, stamps, signatures, photos)
  * or is pure monochrome/grayscale text.
  */
 object ColorDetector {
+
+    /** Pure-Kotlin 3-tier classification from measured saturated-pixel proportion. */
+    internal fun classifyColorProportion(
+        proportion: Double,
+        monochromeThreshold: Double = 0.008,
+        colorFigureThreshold: Double = 0.10,
+    ): DocumentContentClass = when {
+        proportion >= colorFigureThreshold -> DocumentContentClass.COLOR_FIGURE
+        proportion > monochromeThreshold -> DocumentContentClass.COLOR_TEXT
+        else -> DocumentContentClass.MONOCHROME_TEXT
+    }
+
+    /**
+     * Classifies a document image into [DocumentContentClass] at <= 400 px working size
+     * using Gray World white balance inside an eroded document mask (6% inset when full-frame)
+     * and HSV saturation/value gating (`S > 45 && V > 40`).
+     *
+     * Avoids falsely classifying blue-ink lined notebooks or minor border strips as full
+     * color figures while preserving rich color processing for brochures, photos, and IDs.
+     */
+    fun classifyDocumentContent(
+        img: Mat,
+        quad: List<Point> = emptyList(),
+        saturationThreshold: Int = 45,
+        valueThreshold: Int = 40,
+        monochromeThreshold: Double = 0.008,
+        colorFigureThreshold: Double = 0.10,
+    ): DocumentContentClass {
+        if (!CvRuntime.isNativeAvailable || img.nativeObj == 0L || img.empty() || img.channels() < 3) {
+            return DocumentContentClass.MONOCHROME_TEXT
+        }
+        val effectiveQuad = when {
+            quad.size == 4 -> quad
+            quad.isEmpty() -> listOf(
+                Point(0.0, 0.0),
+                Point(img.cols().toDouble(), 0.0),
+                Point(img.cols().toDouble(), img.rows().toDouble()),
+                Point(0.0, img.rows().toDouble()),
+            )
+            else -> return DocumentContentClass.COLOR_FIGURE
+        }
+        val maxDim = maxOf(img.cols(), img.rows()).toDouble()
+        val scale = minOf(1.0, 400.0 / maxOf(1.0, maxDim))
+        val workSize = Size(
+            (img.cols() * scale).roundToInt().coerceAtLeast(1).toDouble(),
+            (img.rows() * scale).roundToInt().coerceAtLeast(1).toDouble(),
+        )
+        var resized: Mat? = null
+        var docMask: Mat? = null
+        var wb: Mat? = null
+        var bgr: Mat? = null
+        var hsv: Mat? = null
+        var colorMask: Mat? = null
+        var restricted: Mat? = null
+        return try {
+            resized = Mat()
+            Imgproc.resize(img, resized, workSize, 0.0, 0.0, Imgproc.INTER_AREA)
+            docMask = createDocumentMask(
+                workSize = workSize,
+                quad = effectiveQuad,
+                scale = scale,
+                segmentation = null,
+                borderInsetFraction = if (quad.isEmpty()) 0.06 else 0.04,
+            )
+            val totalPixels = Core.countNonZero(docMask)
+            if (totalPixels == 0) return DocumentContentClass.MONOCHROME_TEXT
+
+            wb = applyGrayWorldToDocument(resized, docMask)
+            bgr = Mat()
+            if (wb.channels() == 4) Imgproc.cvtColor(wb, bgr, Imgproc.COLOR_BGRA2BGR) else wb.copyTo(bgr)
+            hsv = Mat()
+            Imgproc.cvtColor(bgr, hsv, Imgproc.COLOR_BGR2HSV)
+            colorMask = Mat()
+            Core.inRange(
+                hsv,
+                Scalar(0.0, saturationThreshold.toDouble(), valueThreshold.toDouble()),
+                Scalar(180.0, 255.0, 255.0),
+                colorMask,
+            )
+            restricted = Mat()
+            Core.bitwise_and(colorMask, docMask, restricted)
+            val proportion = Core.countNonZero(restricted).toDouble() / totalPixels.toDouble()
+            classifyColorProportion(proportion, monochromeThreshold, colorFigureThreshold)
+        } finally {
+            releaseMats(resized, docMask, wb, bgr, hsv, colorMask, restricted)
+        }
+    }
 
     /**
      * Determines whether the document inside [quad] contains color.
@@ -202,7 +302,8 @@ object ColorDetector {
         quad: List<Point>,
         scale: Double,
         segmentation: DocumentSegmentation?,
-        externalMask: Mat? = null
+        externalMask: Mat? = null,
+        borderInsetFraction: Double = 0.02,
     ): Mat {
         var quadMask: Mat? = null
         var pts: MatOfPoint? = null
@@ -226,7 +327,7 @@ object ColorDetector {
                 kotlin.math.hypot(scaledPoints[3].x - scaledPoints[0].x, scaledPoints[3].y - scaledPoints[0].y)
             )
             val minDim = edgeLengths.minOrNull() ?: 100.0
-            var k = (minDim * 0.02).roundToInt().coerceIn(3, 15)
+            var k = (minDim * borderInsetFraction).roundToInt().coerceIn(3, 31)
             if (k % 2 == 0) k += 1
 
             kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(k.toDouble(), k.toDouble()))

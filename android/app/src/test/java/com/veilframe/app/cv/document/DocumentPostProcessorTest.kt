@@ -82,4 +82,21 @@ class DocumentPostProcessorTest {
         assertNotNull(DocumentPostProcessor.enhanceCrispDocument(dummy, preserveInkColor = false))
         assertEquals(-1.0, DocumentPostProcessor.estimateSharpness(dummy), 0.001)
     }
+
+    @Test
+    fun testInkSavingLutMonotonicAndPaperPreserved() {
+        val lut = DocumentPostProcessor.buildInkSavingLut(inkFloor = 58, gamma = 0.65)
+        assertEquals(256, lut.size)
+        assertEquals(58, lut[0].toInt() and 0xFF)
+        assertEquals(255, lut[255].toInt() and 0xFF)
+        var prev = 0
+        for (i in 0 until 256) {
+            val v = lut[i].toInt() and 0xFF
+            org.junit.Assert.assertTrue("Ink-saving LUT must be monotonic at $i ($prev -> $v)", v >= prev)
+            prev = v
+        }
+        val dummy = allocateDummyMat()
+        assertNotNull(DocumentPostProcessor.enhanceInkSaving(dummy))
+        assertNotNull(DocumentPostProcessor.enhanceSharpText(dummy, preserveInkColor = true))
+    }
 }

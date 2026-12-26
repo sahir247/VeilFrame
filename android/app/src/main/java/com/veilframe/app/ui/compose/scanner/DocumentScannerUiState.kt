@@ -12,6 +12,8 @@ enum class ScannerFilterOption(
 ) {
     ORIGINAL("original", "Original"),
     CRISP("crisp", "Crisp"),
+    SHARP_TEXT("sharp_text", "Sharp"),
+    INK_SAVING("ink_saving", "Ink Saver"),
     ENHANCED("enhanced", "Enhanced"),
     BW("bw", "B&W"),
     GRAYSCALE("grayscale", "Grayscale"),

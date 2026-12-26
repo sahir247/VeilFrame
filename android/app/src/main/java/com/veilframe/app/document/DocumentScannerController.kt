@@ -111,6 +111,8 @@ data class ScanResult(
 internal val ScannerFilterOption.documentMode: DocumentScanner.DocumentMode
     get() = when (this) {
         ScannerFilterOption.CRISP -> DocumentScanner.DocumentMode.CLEAN_SCAN
+        ScannerFilterOption.SHARP_TEXT -> DocumentScanner.DocumentMode.SHARP_TEXT
+        ScannerFilterOption.INK_SAVING -> DocumentScanner.DocumentMode.INK_SAVING
         ScannerFilterOption.ENHANCED -> DocumentScanner.DocumentMode.ENHANCED
         ScannerFilterOption.BW -> DocumentScanner.DocumentMode.BLACK_AND_WHITE
         ScannerFilterOption.GRAYSCALE -> DocumentScanner.DocumentMode.GRAYSCALE
@@ -949,8 +951,8 @@ class DocumentScannerController(
                         com.veilframe.app.cv.geometry.QuadDetector.detect(srcMat, context = ctx)?.corners
                     }
                     if (resolvedCorners != null && resolvedCorners.size == 4) {
-                        // Step 3: CIELab Chroma Auto Color Mode Detection
-                        val colorMode = com.veilframe.app.cv.document.ColorDetector.autoColorMode(srcMat, resolvedCorners)
+                        // Step 3: 3-tier HSV/Gray-World content classification
+                        val contentClass = com.veilframe.app.cv.document.ColorDetector.classifyDocumentContent(srcMat, resolvedCorners)
                         ctx.ensureActive()
 
                         // Step 4: Single-View Metrology & Perspective Rectification
@@ -962,9 +964,7 @@ class DocumentScannerController(
 
                         try {
                             ctx.ensureActive()
-                            val docMode = if (colorMode == com.veilframe.app.cv.document.DocumentColorMode.COLOR) {
-                                DocumentScanner.DocumentMode.ENHANCED
-                            } else DocumentScanner.DocumentMode.GRAYSCALE
+                            val docMode = DocumentScanner.autoModeFor(contentClass)
                             val enhancedMat = DocumentScanner.enhance(warpedMat, docMode, ctx)
                             try {
                                 Triple(resolvedCorners, docMode, BitmapBridge.toBitmap(enhancedMat).also(produced::record))
@@ -1268,8 +1268,8 @@ class DocumentScannerController(
                         com.veilframe.app.cv.geometry.QuadDetector.detect(srcMat, context = ctx)?.corners
                     }
                     if (resolvedCorners != null && resolvedCorners.size == 4) {
-                        val autoColor = com.veilframe.app.cv.document.ColorDetector.autoColorMode(srcMat, resolvedCorners)
-                        Pair(resolvedCorners, autoColor)
+                        val contentClass = com.veilframe.app.cv.document.ColorDetector.classifyDocumentContent(srcMat, resolvedCorners)
+                        Pair(resolvedCorners, contentClass)
                     } else {
                         null
                     }
@@ -1284,11 +1284,7 @@ class DocumentScannerController(
                         if (result != null) {
                             page.corners = result.first
                             if (page.mode == DocumentScanner.DocumentMode.AUTO) {
-                                page.mode = if (result.second == com.veilframe.app.cv.document.DocumentColorMode.COLOR) {
-                                    DocumentScanner.DocumentMode.ENHANCED
-                                } else {
-                                    DocumentScanner.DocumentMode.GRAYSCALE
-                                }
+                                page.mode = DocumentScanner.autoModeFor(result.second)
                             }
                         } else if (session.currentPage?.id == pageId) {
                             Toast.makeText(activity, "No reliable automatic crop detected; existing crop retained", Toast.LENGTH_SHORT).show()
