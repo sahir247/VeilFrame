@@ -60,8 +60,8 @@ internal object DocxStyledRunHelper {
         for (run in runs) {
             val clean = normalizeOfficeText(run.text)
             val preferred = when {
-                (run.isBold || isHeading) && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
-                run.isBold || isHeading -> fontBold
+                run.isBold && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                run.isBold -> fontBold
                 run.isItalic -> PDType1Font.HELVETICA_OBLIQUE
                 else -> fontNormal
             }

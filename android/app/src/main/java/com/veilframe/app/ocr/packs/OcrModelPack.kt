@@ -69,9 +69,9 @@ data class OcrPackArtifact(
 /**
  * Versioned manifest for one modular OCR pack.
  *
- * Notice [licenseDistributionCleared] stays `false` until upstream Attachment A §2(c) + GPL-3.0
- * licensing is resolved; [downloadSource] records the pinned upstream provenance without
- * activating automatic downloads of restricted weights.
+ * [licenseDistributionCleared] reflects the owner-confirmed clearance status matching
+ * [com.veilframe.app.ocr.OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED]. Production OCR
+ * backend switching remains gated behind `MIGRATION_GATES_PASSED = false`.
  */
 data class OcrPackManifest(
     val packId: OcrPackId,

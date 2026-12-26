@@ -241,8 +241,12 @@ class OpenXmlDocumentParserTest {
         assertEquals("-$25.50", formatter.format("-25.5", "n", 0))
 
         val stylesXml = """<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-            <w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:color w:val="2F5496"/></w:rPr></w:style>
-            <w:style w:type="paragraph" w:styleId="Heading2"><w:rPr><w:color w:val="2F5496"/></w:rPr></w:style>
+            <w:docDefaults>
+                <w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault>
+                <w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="278" w:lineRule="auto"/></w:pPr></w:pPrDefault>
+            </w:docDefaults>
+            <w:style w:type="paragraph" w:styleId="Heading1"><w:pPr><w:spacing w:before="360" w:after="80"/></w:pPr><w:rPr><w:color w:val="2F5496"/><w:sz w:val="40"/></w:rPr></w:style>
+            <w:style w:type="paragraph" w:styleId="Heading2"><w:pPr><w:spacing w:before="160" w:after="80"/></w:pPr><w:rPr><w:color w:val="2F5496"/><w:sz w:val="32"/></w:rPr></w:style>
             <w:style w:type="paragraph" w:styleId="Subtitle"><w:rPr><w:color w:val="595959"/></w:rPr></w:style>
         </w:styles>"""
         val docXml = """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
@@ -258,9 +262,20 @@ class OpenXmlDocumentParserTest {
             assertEquals(612f, parsed.pageWidthPt ?: -1f, 0.01f)
             assertEquals(792f, parsed.pageHeightPt ?: -1f, 0.01f)
             assertEquals(54f, parsed.marginLeftPt ?: -1f, 0.01f)
+            assertEquals(8f, parsed.defaultTableCellSpaceAfterPt, 0.01f)
+            assertEquals(278f / 240f, parsed.defaultLineSpacingMult, 0.001f)
             assertEquals("2F5496", parsed.paragraphs[0].runs.single().colorHex)
+            assertEquals(20f, parsed.paragraphs[0].runs.single().fontSizePt, 0.01f)
+            assertEquals(false, parsed.paragraphs[0].runs.single().isBold)
+            assertEquals(18f, parsed.paragraphs[0].spaceBeforePt, 0.01f)
+            assertEquals(4f, parsed.paragraphs[0].spaceAfterPt, 0.01f)
             assertEquals("2F5496", parsed.paragraphs[1].runs.single().colorHex)
+            assertEquals(16f, parsed.paragraphs[1].runs.single().fontSizePt, 0.01f)
+            assertEquals(false, parsed.paragraphs[1].runs.single().isBold)
+            assertEquals(8f, parsed.paragraphs[1].spaceBeforePt, 0.01f)
+            assertEquals(4f, parsed.paragraphs[1].spaceAfterPt, 0.01f)
             assertEquals("C00000", parsed.paragraphs[2].runs.single().colorHex)
+            assertEquals(12f, parsed.paragraphs[2].runs.single().fontSizePt, 0.01f)
             assertTrue(parsed.paragraphs[2].runs.single().isUnderline)
             val tbl = parsed.tables.single()
             assertEquals("000000", tbl.borderColorHex)

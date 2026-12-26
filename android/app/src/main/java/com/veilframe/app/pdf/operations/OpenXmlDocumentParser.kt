@@ -80,6 +80,8 @@ object OpenXmlDocumentParser {
         val marginRightPt: Float? = null,
         val marginTopPt: Float? = null,
         val marginBottomPt: Float? = null,
+        val defaultTableCellSpaceAfterPt: Float = 0f,
+        val defaultLineSpacingMult: Float = 1.25f,
     ) {
         val paragraphs: List<DocxParagraph>
             get() = nodes.filterIsInstance<DocxNode.ParagraphNode>().map { it.paragraph }
@@ -298,43 +300,110 @@ object OpenXmlDocumentParser {
         return if (v.matches(Regex("[0-9A-F]{6}"))) v else null
     }
 
-    private fun parseDocxStyleColors(stylesXml: String): Map<Int, String> {
-        val map = mutableMapOf<Int, String>()
-        val aliasColors = mutableMapOf<Int, String>()
+    private data class DocxHeadingStyle(
+        val colorHex: String? = null,
+        val fontSizePt: Float? = null,
+        val isBold: Boolean? = null,
+        val spaceBeforePt: Float? = null,
+        val spaceAfterPt: Float? = null,
+    )
+
+    private data class DocxStyleSheet(
+        val headings: Map<Int, DocxHeadingStyle> = emptyMap(),
+        val defaultFontSizePt: Float? = null,
+        val defaultSpaceAfterPt: Float? = null,
+        val defaultLineSpacingMult: Float? = null,
+    )
+
+    private fun parseDocxStyles(stylesXml: String): DocxStyleSheet {
+        val explicit = mutableMapOf<Int, DocxHeadingStyle>()
+        val aliases = mutableMapOf<Int, DocxHeadingStyle>()
+        var defaultFontSizePt: Float? = null
+        var defaultSpaceAfterPt: Float? = null
+        var defaultLineSpacingMult: Float? = null
         runCatching {
             val doc = parseXml(stylesXml)
+            val docDefaults = doc.documentElement.childElements("docDefaults").firstOrNull()
+            defaultFontSizePt = docDefaults
+                ?.childElements("rPrDefault")?.firstOrNull()
+                ?.childElements("rPr")?.firstOrNull()
+                ?.childElements("sz")?.firstOrNull()
+                ?.localAttribute("val")?.toFloatOrNull()
+                ?.let { (it / 2f).coerceIn(8f, 72f) }
+            val defaultSpacing = docDefaults
+                ?.childElements("pPrDefault")?.firstOrNull()
+                ?.childElements("pPr")?.firstOrNull()
+                ?.childElements("spacing")?.firstOrNull()
+            defaultSpaceAfterPt = defaultSpacing
+                ?.localAttribute("after")?.toFloatOrNull()
+                ?.let { (it / 20f).coerceIn(0f, 40f) }
+            val lineRule = defaultSpacing?.localAttribute("lineRule").orEmpty()
+            if (lineRule.isEmpty() || lineRule.equals("auto", ignoreCase = true)) {
+                defaultLineSpacingMult = defaultSpacing
+                    ?.localAttribute("line")?.toFloatOrNull()
+                    ?.let { (it / 240f).coerceIn(1.0f, 2.0f) }
+            }
+
             for (style in doc.documentElement.childElements("style")) {
                 val sid = style.localAttribute("styleId").lowercase(Locale.ROOT)
-                val rPr = style.childElements("rPr").firstOrNull() ?: continue
-                val color = rPr.childElements("color").firstOrNull() ?: continue
-                val hex = parseDocxHex(color.localAttribute("val")) ?: continue
-                when (sid) {
-                    "heading1", "heading 1" -> map[1] = hex
-                    "heading2", "heading 2" -> map[2] = hex
-                    "heading3", "heading 3" -> map[3] = hex
-                    "title" -> aliasColors[1] = hex
-                    "subtitle" -> aliasColors[2] = hex
+                val targetLevel = when (sid) {
+                    "heading1", "heading 1" -> 1 to true
+                    "heading2", "heading 2" -> 2 to true
+                    "heading3", "heading 3" -> 3 to true
+                    "title" -> 1 to false
+                    "subtitle" -> 2 to false
+                    else -> continue
+                }
+                val rPr = style.childElements("rPr").firstOrNull()
+                val pPr = style.childElements("pPr").firstOrNull()
+                val spacing = pPr?.childElements("spacing")?.firstOrNull()
+                val boldElem = rPr?.childElements("b")?.firstOrNull()
+                val bold = if (boldElem != null) {
+                    val v = boldElem.localAttribute("val")
+                    v.isEmpty() || v == "1" || v.equals("true", ignoreCase = true)
+                } else {
+                    // Word 16.0 Heading1/2/3 styles omit <w:b/> and render regular weight.
+                    false
+                }
+                val parsed = DocxHeadingStyle(
+                    colorHex = rPr?.childElements("color")?.firstOrNull()?.localAttribute("val")?.let(::parseDocxHex),
+                    fontSizePt = rPr?.childElements("sz")?.firstOrNull()?.localAttribute("val")?.toFloatOrNull()
+                        ?.let { (it / 2f).coerceIn(8f, 72f) },
+                    isBold = bold,
+                    spaceBeforePt = spacing?.localAttribute("before")?.toFloatOrNull()?.let { (it / 20f).coerceIn(0f, 40f) },
+                    spaceAfterPt = spacing?.localAttribute("after")?.toFloatOrNull()?.let { (it / 20f).coerceIn(0f, 40f) },
+                )
+                if (targetLevel.second) {
+                    explicit[targetLevel.first] = parsed
+                } else {
+                    aliases[targetLevel.first] = parsed
                 }
             }
         }
-        // Only fall back to Title/Subtitle when explicit Heading1/2 colors are absent,
+        // Only fall back to Title/Subtitle when explicit Heading1/2 definitions are absent,
         // so Word's built-in Subtitle (#595959) never clobbers Heading2 (#2F5496).
-        for ((level, hex) in aliasColors) {
-            map.putIfAbsent(level, hex)
+        for ((level, style) in aliases) {
+            explicit.putIfAbsent(level, style)
         }
-        return map
+        return DocxStyleSheet(
+            headings = explicit,
+            defaultFontSizePt = defaultFontSizePt,
+            defaultSpaceAfterPt = defaultSpaceAfterPt,
+            defaultLineSpacingMult = defaultLineSpacingMult,
+        )
     }
 
     fun parseDocx(file: File): DocxDocument {
         val nodes = mutableListOf<DocxNode>()
         var geom = DocxPageGeometry()
+        var styles = DocxStyleSheet()
         ZipFile(file).use { zip ->
             val budget = XmlReadBudget()
-            val headingColors = zip.getEntry("word/styles.xml")?.let {
-                parseDocxStyleColors(budget.read(zip, it))
-            }.orEmpty()
+            styles = zip.getEntry("word/styles.xml")?.let {
+                parseDocxStyles(budget.read(zip, it))
+            } ?: DocxStyleSheet()
             val entry = zip.getEntry("word/document.xml") ?: throw java.io.IOException("Word document XML missing")
-            geom = parseDocxStream(budget.read(zip, entry), nodes, headingColors)
+            geom = parseDocxStream(budget.read(zip, entry), nodes, styles)
         }
         return DocxDocument(
             nodes = nodes,
@@ -344,13 +413,15 @@ object OpenXmlDocumentParser {
             marginRightPt = geom.marginRightPt,
             marginTopPt = geom.marginTopPt,
             marginBottomPt = geom.marginBottomPt,
+            defaultTableCellSpaceAfterPt = styles.defaultSpaceAfterPt ?: 0f,
+            defaultLineSpacingMult = styles.defaultLineSpacingMult ?: 1.25f,
         )
     }
 
     private fun parseDocxStream(
         xml: String,
         outNodes: MutableList<DocxNode>,
-        headingColors: Map<Int, String> = emptyMap(),
+        styles: DocxStyleSheet = DocxStyleSheet(),
     ): DocxPageGeometry {
         val doc = parseXml(xml)
         require(doc.documentElement.localName() == "document") { "Invalid Word document XML root" }
@@ -363,13 +434,13 @@ object OpenXmlDocumentParser {
             if (child.nodeType == Node.ELEMENT_NODE) {
                 when (child.localName()) {
                     "p" -> {
-                        val p = parseParagraph(child as Element, headingColors)
+                        val p = parseParagraph(child as Element, styles)
                         if (p != null && (p.runs.isNotEmpty() || p.spaceBeforePt > 0)) {
                             outNodes.add(DocxNode.ParagraphNode(p))
                         }
                     }
                     "tbl" -> {
-                        val t = parseTable(child as Element, headingColors)
+                        val t = parseTable(child as Element, styles)
                         if (t != null && t.rows.isNotEmpty()) {
                             outNodes.add(DocxNode.TableNode(t))
                         }
@@ -397,12 +468,12 @@ object OpenXmlDocumentParser {
         return geom
     }
 
-    private fun parseParagraph(pElem: Element, headingColors: Map<Int, String> = emptyMap()): DocxParagraph? {
+    private fun parseParagraph(pElem: Element, styles: DocxStyleSheet = DocxStyleSheet()): DocxParagraph? {
         var isHeading = false
         var headingLevel = 0
         var alignment = "left"
-        var spaceBeforePt = 4f
-        var spaceAfterPt = 6f
+        var spaceBeforePt = 0f
+        var spaceAfterPt = styles.defaultSpaceAfterPt ?: 6f
         var isBullet = false
         val runs = mutableListOf<DocxRun>()
 
@@ -412,7 +483,7 @@ object OpenXmlDocumentParser {
         fun appendVisibleRuns(element: Element, depth: Int) {
             require(depth <= 64) { "Word inline nesting limit exceeded" }
             when (element.localName()) {
-                "r" -> parseRun(element, isHeading, headingLevel, headingColors)?.let {
+                "r" -> parseRun(element, isHeading, headingLevel, styles)?.let {
                     if (it.text.isNotEmpty()) runs.add(it)
                 }
                 "hyperlink", "smartTag", "ins", "moveTo", "fldSimple", "customXml", "sdtContent", "sdt" -> {
@@ -441,18 +512,21 @@ object OpenXmlDocumentParser {
                                         if (styleVal.contains("heading 1") || styleVal.contains("heading1") || styleVal.contains("title")) {
                                             isHeading = true
                                             headingLevel = 1
-                                            spaceBeforePt = 16f
-                                            spaceAfterPt = 8f
+                                            val st = styles.headings[1]
+                                            spaceBeforePt = st?.spaceBeforePt ?: 16f
+                                            spaceAfterPt = st?.spaceAfterPt ?: 8f
                                         } else if (styleVal.contains("heading 2") || styleVal.contains("heading2") || styleVal.contains("subtitle")) {
                                             isHeading = true
                                             headingLevel = 2
-                                            spaceBeforePt = 12f
-                                            spaceAfterPt = 6f
+                                            val st = styles.headings[2]
+                                            spaceBeforePt = st?.spaceBeforePt ?: 12f
+                                            spaceAfterPt = st?.spaceAfterPt ?: 6f
                                         } else if (styleVal.contains("heading 3") || styleVal.contains("heading3")) {
                                             isHeading = true
                                             headingLevel = 3
-                                            spaceBeforePt = 8f
-                                            spaceAfterPt = 4f
+                                            val st = styles.headings[3]
+                                            spaceBeforePt = st?.spaceBeforePt ?: 8f
+                                            spaceAfterPt = st?.spaceAfterPt ?: 4f
                                         }
                                     }
                                     "jc" -> {
@@ -497,13 +571,14 @@ object OpenXmlDocumentParser {
         rElem: Element,
         parentHeading: Boolean,
         headingLevel: Int,
-        headingColors: Map<Int, String> = emptyMap(),
+        styles: DocxStyleSheet = DocxStyleSheet(),
     ): DocxRun? {
-        var isBold = parentHeading
+        val headingStyle = if (parentHeading) styles.headings[headingLevel] else null
+        var isBold = if (parentHeading) headingStyle?.isBold ?: true else false
         var isItalic = false
         var isUnderline = false
-        var colorHex: String? = if (parentHeading) headingColors[headingLevel] else null
-        var fontSizePt = when (headingLevel) {
+        var colorHex: String? = headingStyle?.colorHex
+        var fontSizePt = headingStyle?.fontSizePt ?: styles.defaultFontSizePt ?: when (headingLevel) {
             1 -> 18f
             2 -> 15f
             3 -> 13f
@@ -540,7 +615,7 @@ object OpenXmlDocumentParser {
                                     "sz" -> {
                                         val v = rPrElem.localAttribute("val")
                                         v.toFloatOrNull()?.let {
-                                            if (!parentHeading) fontSizePt = (it / 2f).coerceIn(8f, 32f)
+                                            fontSizePt = (it / 2f).coerceIn(8f, 72f)
                                         }
                                     }
                                 }
@@ -570,7 +645,7 @@ object OpenXmlDocumentParser {
         )
     }
 
-    private fun parseTable(tblElem: Element, headingColors: Map<Int, String> = emptyMap()): DocxTable? {
+    private fun parseTable(tblElem: Element, styles: DocxStyleSheet = DocxStyleSheet()): DocxTable? {
         val rows = mutableListOf<List<String>>()
         val cellGrid = mutableListOf<List<DocxTableCell>>()
         val gridColWidthsDxa = mutableListOf<Int>()
@@ -666,7 +741,7 @@ object OpenXmlDocumentParser {
                                                 }
                                             }
                                             "p" -> {
-                                                val p = parseParagraph(tcChild as Element, headingColors)
+                                                val p = parseParagraph(tcChild as Element, styles)
                                                 if (p != null) {
                                                     if (tcText.isNotEmpty()) tcText.append("\n")
                                                     tcText.append(p.fullText)

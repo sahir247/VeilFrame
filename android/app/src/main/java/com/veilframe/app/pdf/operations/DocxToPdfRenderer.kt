@@ -111,13 +111,13 @@ internal object DocxToPdfRenderer {
                     is OpenXmlDocumentParser.DocxNode.ParagraphNode -> {
                         val p = node.paragraph
                         val isHeading = p.isHeading
-                        val fontSize = when (p.headingLevel) {
+                        val fontSize = p.runs.firstOrNull { it.text.isNotBlank() }?.fontSizePt ?: when (p.headingLevel) {
                             1 -> 18f
                             2 -> 15f
                             3 -> 13f
                             else -> 10.5f
                         }
-                        val leading = fontSize * 1.35f
+                        val leading = fontSize * doc.defaultLineSpacingMult.coerceIn(1.0f, 2.0f)
 
                         // Paragraph spacing before
                         yPosition -= p.spaceBeforePt
@@ -169,17 +169,18 @@ internal object DocxToPdfRenderer {
                                     "right" -> margin + (printableWidth - line.totalWidth).coerceAtLeast(0f)
                                     else -> margin
                                 }
+                                val baselineY = yPosition - fontSize
 
                                 var segX = xOffset
                                 for (seg in line.segments) {
                                     contentStream?.beginText()
                                     DocxStyledRunHelper.setRgbOrBlack(contentStream, seg.colorHex)
                                     contentStream?.setFont(seg.font, fontSize)
-                                    contentStream?.newLineAtOffset(segX, yPosition)
+                                    contentStream?.newLineAtOffset(segX, baselineY)
                                     OfficePdfSharedHelpers.safeShowText(contentStream, seg.text, seg.font)
                                     contentStream?.endText()
                                     if (seg.isUnderline && seg.text.isNotBlank()) {
-                                        val uy = yPosition - fontSize * 0.14f
+                                        val uy = baselineY - fontSize * 0.14f
                                         DocxStyledRunHelper.setStrokeRgbOrBlack(contentStream, seg.colorHex)
                                         contentStream?.setLineWidth((fontSize * 0.055f).coerceAtLeast(0.5f))
                                         contentStream?.moveTo(segX, uy)
@@ -293,9 +294,10 @@ internal object DocxToPdfRenderer {
                                 }
                             }
                             val maxLines = rowLines.maxOfOrNull { it.size } ?: 1
+                            val cellParaPad = doc.defaultTableCellSpaceAfterPt.coerceIn(0f, 8f)
                             val dynamicRowHeight = maxOf(
-                                20f,
-                                maxLines * 12f + 8f,
+                                (11f + 6f + cellParaPad).coerceAtLeast(20f),
+                                maxLines * 12f + 8f + (if (maxLines == 1) cellParaPad * 0.5f else 0f),
                                 (rowShaped.maxOfOrNull { it?.height ?: 0f } ?: 0f) + 8f,
                             )
                             require(dynamicRowHeight <= pageBounds.height - marginTop - marginBottom) { "Table row exceeds printable page height" }
