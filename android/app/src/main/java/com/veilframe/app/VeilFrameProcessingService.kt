@@ -652,8 +652,8 @@ class VeilFrameProcessingService : Service() {
             var plan = sourceGeometry.plan(useRife)
             var geometry = plan.geometry
             val estimatedJobBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
-                width = geometry.width,
-                height = geometry.height,
+                width = plan.paddedWidth,
+                height = plan.paddedHeight,
                 outputFps = timing.outputFps,
                 durationMs = videoDurationMs,
                 sourceFileBytes = inFile.length(),

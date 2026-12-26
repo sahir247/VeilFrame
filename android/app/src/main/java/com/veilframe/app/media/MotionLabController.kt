@@ -93,8 +93,9 @@ class MotionLabController(
     private var sourceGeneration = 0L
     val currentSourceUri: Uri? get() = sourceUri
     private var videoDurationMs: Long = 0L
-    private var sourceWidth: Int = 1280
-    private var sourceHeight: Int = 720
+    private var sourceRawWidth: Int = 1280
+    private var sourceRawHeight: Int = 720
+    private var sourceRotation: Int = 0
     private var sourceFileBytes: Long = 0L
     private var sourceHasAudio: Boolean = false
     private var sourceFps: Double? = null
@@ -354,14 +355,12 @@ class MotionLabController(
                 runCatching { retriever.release() }
             }
 
-            val orientedW = if (rot == 90 || rot == 270) rawH else rawW
-            val orientedH = if (rot == 90 || rot == 270) rawW else rawH
-            val (cappedW, cappedH) = com.veilframe.app.cv.motion.MotionLabFrameSampling.fitWithinMaxEdge(
-                width = orientedW.coerceAtLeast(16),
-                height = orientedH.coerceAtLeast(16)
-            )
-            sourceWidth = cappedW
-            sourceHeight = cappedH
+            sourceRawWidth = rawW.coerceAtLeast(16)
+            sourceRawHeight = rawH.coerceAtLeast(16)
+            sourceRotation = when (((rot % 360) + 360) % 360) {
+                90, 180, 270 -> ((rot % 360) + 360) % 360
+                else -> 0
+            }
             sourceHasAudio = hasAudioMeta.equals("yes", ignoreCase = true)
             sourceFileBytes = querySourceSizeBytes(uri)
             videoDurationMs = durationMs
@@ -678,9 +677,14 @@ class MotionLabController(
         } else {
             (sourceFps ?: 30.0) * multiplier
         }
+        val plan = com.veilframe.app.cv.motion.MotionLabSourceGeometry(
+            width = sourceRawWidth,
+            height = sourceRawHeight,
+            rotation = sourceRotation,
+        ).plan(rife = method == MotionMethod.RIFE)
         val estimatedJobBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
-            width = sourceWidth,
-            height = sourceHeight,
+            width = plan.paddedWidth,
+            height = plan.paddedHeight,
             outputFps = estimatedOutFps,
             durationMs = videoDurationMs,
             sourceFileBytes = sourceFileBytes,

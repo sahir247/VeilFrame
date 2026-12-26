@@ -20,7 +20,13 @@ import kotlin.math.roundToLong
 object MotionLabDiskBudget {
     const val RESERVED_FREE_BYTES: Long = VideoSourceStaging.RESERVED_FREE_BYTES
 
-    /** Matches MotionLabHardwareEncoder bitrate calculation (`0.14 bpp`, `[2..28] Mbps`). */
+    /**
+     * Matches MotionLabHardwareEncoder bitrate calculation (`0.14 bpp`, `[2..28] Mbps`).
+     * Callers must pass post-scale encoded dimensions (`MotionLabSourceGeometry.Plan.paddedWidth/Height`),
+     * not raw source dimensions (e.g. 4K clips are scaled to a 1920 px long edge before encoding).
+     * Software `libx264` CRF 21 on noisy 1080p sources can exceed this nominal 28 Mbps cap, so the
+     * 250 ms [monitor] free-space poll remains the hard runtime backstop.
+     */
     fun estimateTargetBitrateBps(width: Int, height: Int, outputFps: Double): Long {
         val safeW = width.coerceAtLeast(16)
         val safeH = height.coerceAtLeast(16)

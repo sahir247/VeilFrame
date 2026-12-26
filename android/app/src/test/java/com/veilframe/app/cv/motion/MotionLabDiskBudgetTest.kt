@@ -141,4 +141,33 @@ class MotionLabDiskBudgetTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun fourKClipUsesPostScaleGeometryInsteadOf28MbpsCeiling() {
+        val rawEstimate = MotionLabDiskBudget.estimateJobWorkspaceBytes(
+            width = 3840,
+            height = 2160,
+            outputFps = 30.0,
+            durationMs = 60_000L,
+            sourceFileBytes = 50L * 1024L * 1024L,
+            hasAudio = true,
+            includesInputStage = false,
+        )
+        val plan = MotionLabSourceGeometry(3840, 2160, rotation = 0).plan(rife = false)
+        org.junit.Assert.assertEquals(1920, plan.paddedWidth)
+        org.junit.Assert.assertEquals(1080, plan.paddedHeight)
+        val postScaleEstimate = MotionLabDiskBudget.estimateJobWorkspaceBytes(
+            width = plan.paddedWidth,
+            height = plan.paddedHeight,
+            outputFps = 30.0,
+            durationMs = 60_000L,
+            sourceFileBytes = 50L * 1024L * 1024L,
+            hasAudio = true,
+            includesInputStage = false,
+        )
+        // 1080p30 nominal (~8.7 Mbps) must be less than half the 4K clamped 28 Mbps estimate.
+        assertTrue(
+            "Expected postScale ($postScaleEstimate) < raw/2 (${rawEstimate / 2})",
+            postScaleEstimate < rawEstimate / 2,
+        )
+    }
 }
