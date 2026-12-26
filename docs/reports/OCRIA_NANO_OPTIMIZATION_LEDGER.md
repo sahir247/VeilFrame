@@ -855,9 +855,11 @@ Report: `scratch/ocria_eval/opencv51_ocria_v152_full_report.json` (zero ORT sess
   - `CvAuditRegressionTest`: **`7/7`**.
   - `WeChatQrRoundTripTest`: **`5/5`**.
 
-### 5. Remaining Gaps (Reported Honestly)
+### 5. Remaining Gaps & Wave 24 Sync Status (Reported Honestly)
 
-- `MIGRATION_GATES_PASSED = false`, `LEGAL_DISTRIBUTION_CLEARED = false` (Google ML Kit remains default).
-- Real photographed multilingual document corpus (`OCRia` vs `ML Kit` side-by-side on identical real photos) remains **`NOT VERIFIED`** — no real photographed multilingual corpus exists in the workspace.
+- **Code vs historical flag alignment (`SOURCE VERIFIED` on `ebea5f15` + Wave 24):** `OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED = true` and `OcrModelPack.kt` `licenseDistributionCleared = true` on all 5 pack entries (updated previously per owner confirmation; historical `P8`/Closure lines above reflect the state prior to that flip). **`OcrBackendCoordinator.MIGRATION_GATES_PASSED` remains `false`**, so **Google ML Kit remains the production default backend** (`defaultBackend() == ML_KIT_ACTIVE`).
+- **Per-page digital PDF text identity fix (`CODE VERIFIED` / `UNIT TEST VERIFIED` / Wave 24):** `TextExtractor.kt` now records exact per-page strings via `PDFTextStripper.writePageEnd()` and `PdfExtractTextController.kt` builds one `StructuredPage` per digital page instead of flattening all pages into `pageNumber = 1`.
+- **`1cfc9a20` audit status cross-check (`SOURCE VERIFIED`):** Core asset materialization before read lease (`OcrPackRepository.acquireGenerationSnapshots`), safe `recoverInterruptedUpdates()` (never wipes generations on missing/corrupt pointer), strict 4-group routing (`OcriaEndToEndPipeline`), honest `PiiMultiModalDetector` backend reporting (`ML_KIT_ACTIVE`), and redacted `RealDocumentConversionDeviceTest` logs are all verified present in current `HEAD`.
+- Real photographed multilingual document corpus (`OCRia` vs `ML Kit` side-by-side on identical real photos with ground truth) remains **`NOT VERIFIED`** — no real photographed multilingual corpus exists in the workspace, blocking `MIGRATION_GATES_PASSED = true`.
 - Release APK size/signing remains unverified (keystore credentials absent).
-- Remote CI for `72379e50` is actively running; modular pack integration commit is pending push after checking the active CI run.
+- Remote CI for `ebea5f15` (`Wave 23`) passed all 4 workflows (`51839475002`, `51839474916`, `51839474961`, `51839465163`); Wave 24 commit CI pending push.

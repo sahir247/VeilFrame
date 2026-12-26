@@ -240,11 +240,16 @@ class OpenXmlDocumentParserTest {
         assertEquals("$1,507.00", formatter.format("1507", "n", 0))
         assertEquals("-$25.50", formatter.format("-25.5", "n", 0))
 
-        val stylesXml = """<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:color w:val="2F5496"/></w:rPr></w:style></w:styles>"""
+        val stylesXml = """<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+            <w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:color w:val="2F5496"/></w:rPr></w:style>
+            <w:style w:type="paragraph" w:styleId="Heading2"><w:rPr><w:color w:val="2F5496"/></w:rPr></w:style>
+            <w:style w:type="paragraph" w:styleId="Subtitle"><w:rPr><w:color w:val="595959"/></w:rPr></w:style>
+        </w:styles>"""
         val docXml = """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
             <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Title</w:t></w:r></w:p>
+            <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>Subheading</w:t></w:r></w:p>
             <w:p><w:r><w:rPr><w:u w:val="single"/><w:color w:val="C00000"/></w:rPr><w:t>Red</w:t></w:r></w:p>
-            <w:tbl><w:tr><w:tc><w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Header</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            <w:tbl><w:tblPr><w:tblBorders><w:top w:val="single" w:sz="4" w:color="auto"/></w:tblBorders></w:tblPr><w:tr><w:tc><w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Header</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
             <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>
         </w:body></w:document>"""
         val docx = createZipFile(mapOf("word/styles.xml" to stylesXml, "word/document.xml" to docXml))
@@ -254,13 +259,43 @@ class OpenXmlDocumentParserTest {
             assertEquals(792f, parsed.pageHeightPt ?: -1f, 0.01f)
             assertEquals(54f, parsed.marginLeftPt ?: -1f, 0.01f)
             assertEquals("2F5496", parsed.paragraphs[0].runs.single().colorHex)
-            assertEquals("C00000", parsed.paragraphs[1].runs.single().colorHex)
-            assertTrue(parsed.paragraphs[1].runs.single().isUnderline)
-            val cell = parsed.tables.single().cellGrid.single().single()
+            assertEquals("2F5496", parsed.paragraphs[1].runs.single().colorHex)
+            assertEquals("C00000", parsed.paragraphs[2].runs.single().colorHex)
+            assertTrue(parsed.paragraphs[2].runs.single().isUnderline)
+            val tbl = parsed.tables.single()
+            assertEquals("000000", tbl.borderColorHex)
+            assertEquals(0.5f, tbl.borderWidthPt ?: -1f, 0.01f)
+            val cell = tbl.cellGrid.single().single()
             assertEquals("4472C4", cell.fillHex)
             assertEquals("FFFFFF", cell.textColorHex)
             assertTrue(cell.isBold)
         } finally { docx.delete() }
+    }
+
+    @Test
+    fun xlsxGeneralAlignmentRightAlignsNumbersAndCentersBooleans() {
+        val workbook = """<workbook><sheets><sheet name="Align" sheetId="1"/></sheets></workbook>"""
+        val styles = """<styleSheet><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="0" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs></styleSheet>"""
+        val sheet = """<worksheet><sheetData>
+            <row r="1">
+                <c r="A1" t="inlineStr"><is><t>Label</t></is></c>
+                <c r="B1"><v>42</v></c>
+                <c r="C1" s="1"><v>1507</v></c>
+                <c r="D1" s="2"><v>99</v></c>
+                <c r="E1" t="b"><v>1</v></c>
+            </row>
+        </sheetData></worksheet>"""
+        val input = createZipFile(mapOf("xl/workbook.xml" to workbook, "xl/styles.xml" to styles,
+            "xl/worksheets/sheet1.xml" to sheet))
+        try {
+            val parsed = OpenXmlDocumentParser.parseXlsx(input).sheets.single()
+            assertEquals("left", parsed.styles.at(0, 0).horizontal)
+            assertEquals("right", parsed.styles.at(0, 1).horizontal)
+            assertEquals("right", parsed.styles.at(0, 2).horizontal)
+            assertEquals("$1,507.00", parsed.rows[0][2])
+            assertEquals("left", parsed.styles.at(0, 3).horizontal)
+            assertEquals("center", parsed.styles.at(0, 4).horizontal)
+        } finally { input.delete() }
     }
 
     @Test

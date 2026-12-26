@@ -324,9 +324,14 @@ internal object DocxToPdfRenderer {
                                     contentStream?.setNonStrokingColor(0, 0, 0)
                                 }
 
-                                // Cell grid border honoring gridSpan and vMerge continuation edges.
-                                contentStream?.setStrokingColor(200, 200, 200)
-                                contentStream?.setLineWidth(0.5f)
+                                // Cell grid border honoring tblBorders, gridSpan, and vMerge continuation edges.
+                                val bRgb = DocxStyledRunHelper.parseRgbHex(table.borderColorHex)
+                                if (bRgb != null) {
+                                    contentStream?.setStrokingColor(bRgb.first, bRgb.second, bRgb.third)
+                                } else {
+                                    contentStream?.setStrokingColor(200, 200, 200)
+                                }
+                                contentStream?.setLineWidth(table.borderWidthPt ?: 0.5f)
                                 if (drawTop) {
                                     contentStream?.moveTo(cellX, yPosition)
                                     contentStream?.lineTo(cellX + cw, yPosition)

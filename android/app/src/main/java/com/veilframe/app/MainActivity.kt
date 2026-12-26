@@ -560,10 +560,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun showImageQualitySourcePicker() {
         SharedSourcePickerSheet.newInstance(
-            title = "Quality Inspector Source",
+            title = getString(R.string.vf_iq_source_title),
             mediaType = SharedSourcePickerSheet.MediaType.IMAGE_ONLY,
             isCameraEnabled = false,
-            cameraDisabledReason = "Select an existing image from Photos or Files to inspect quality"
+            cameraDisabledReason = getString(R.string.vf_iq_camera_disabled)
         ) { source ->
             openImageQuality()
             if (navigationController.currentScreen == ScreenState.IMAGE_QUALITY) {

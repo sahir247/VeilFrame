@@ -63,6 +63,8 @@ object OpenXmlDocumentParser {
         val rows: List<List<String>>,
         val gridColWidthsDxa: List<Int> = emptyList(),
         val cellGrid: List<List<DocxTableCell>> = emptyList(),
+        val borderColorHex: String? = null,
+        val borderWidthPt: Float? = null,
     )
 
     sealed class DocxNode {
@@ -298,20 +300,27 @@ object OpenXmlDocumentParser {
 
     private fun parseDocxStyleColors(stylesXml: String): Map<Int, String> {
         val map = mutableMapOf<Int, String>()
+        val aliasColors = mutableMapOf<Int, String>()
         runCatching {
             val doc = parseXml(stylesXml)
             for (style in doc.documentElement.childElements("style")) {
                 val sid = style.localAttribute("styleId").lowercase(Locale.ROOT)
-                val level = when (sid) {
-                    "heading1", "heading 1", "title" -> 1
-                    "heading2", "heading 2", "subtitle" -> 2
-                    "heading3", "heading 3" -> 3
-                    else -> continue
-                }
                 val rPr = style.childElements("rPr").firstOrNull() ?: continue
                 val color = rPr.childElements("color").firstOrNull() ?: continue
-                parseDocxHex(color.localAttribute("val"))?.let { map[level] = it }
+                val hex = parseDocxHex(color.localAttribute("val")) ?: continue
+                when (sid) {
+                    "heading1", "heading 1" -> map[1] = hex
+                    "heading2", "heading 2" -> map[2] = hex
+                    "heading3", "heading 3" -> map[3] = hex
+                    "title" -> aliasColors[1] = hex
+                    "subtitle" -> aliasColors[2] = hex
+                }
             }
+        }
+        // Only fall back to Title/Subtitle when explicit Heading1/2 colors are absent,
+        // so Word's built-in Subtitle (#595959) never clobbers Heading2 (#2F5496).
+        for ((level, hex) in aliasColors) {
+            map.putIfAbsent(level, hex)
         }
         return map
     }
@@ -565,10 +574,37 @@ object OpenXmlDocumentParser {
         val rows = mutableListOf<List<String>>()
         val cellGrid = mutableListOf<List<DocxTableCell>>()
         val gridColWidthsDxa = mutableListOf<Int>()
+        var borderColorHex: String? = null
+        var borderWidthPt: Float? = null
         var child = tblElem.firstChild
         while (child != null) {
             if (child.nodeType == Node.ELEMENT_NODE) {
                 when (child.localName()) {
+                    "tblPr" -> {
+                        val tblBorders = (child as Element).childElements("tblBorders").firstOrNull()
+                        if (tblBorders != null) {
+                            for (sideName in listOf("top", "left", "bottom", "right", "insideH", "insideV")) {
+                                val side = tblBorders.childElements(sideName).firstOrNull() ?: continue
+                                val styleVal = side.localAttribute("val").lowercase(Locale.ROOT)
+                                if (styleVal.isNotEmpty() && styleVal != "none" && styleVal != "nil") {
+                                    val rawColor = side.localAttribute("color").trim()
+                                    if (borderColorHex == null) {
+                                        borderColorHex = if (rawColor.equals("auto", ignoreCase = true) || rawColor.isEmpty()) {
+                                            "000000"
+                                        } else {
+                                            parseDocxHex(rawColor)
+                                        }
+                                    }
+                                    if (borderWidthPt == null) {
+                                        side.localAttribute("sz").toFloatOrNull()?.let { sz ->
+                                            if (sz > 0f) borderWidthPt = (sz / 8f).coerceIn(0.25f, 6f)
+                                        }
+                                    }
+                                    if (borderColorHex != null && borderWidthPt != null) break
+                                }
+                            }
+                        }
+                    }
                     "tblGrid" -> {
                         var gChild = child.firstChild
                         while (gChild != null) {
@@ -669,7 +705,7 @@ object OpenXmlDocumentParser {
             }
             child = child.nextSibling
         }
-        return if (rows.isEmpty()) null else DocxTable(rows, gridColWidthsDxa, cellGrid)
+        return if (rows.isEmpty()) null else DocxTable(rows, gridColWidthsDxa, cellGrid, borderColorHex, borderWidthPt)
     }
 
     // -------------------------------------------------------------------------
@@ -1727,7 +1763,8 @@ object OpenXmlDocumentParser {
         val formatter: XlsxValueFormatter, val visuals: List<XlsxCellStyle>,
         val differential: List<XlsxConditionalFormatting.Delta?> = emptyList(),
         val theme: Map<String, Int> = emptyMap(),
-        val indexed: List<Int>? = null
+        val indexed: List<Int>? = null,
+        val rawHorizontal: List<String> = visuals.map { it.horizontal },
     )
 
     private fun parseXlsxTheme(xml: String): Map<String, Int> {
@@ -1841,7 +1878,7 @@ object OpenXmlDocumentParser {
             XlsxCellBorders(side("left"), side("right"), side("top"), side("bottom"))
         }.ifEmpty { listOf(XlsxCellBorders()) }
         data class Xf(val number: Int = 0, val font: Int = 0, val fill: Int = 0,
-                      val align: String = "left", val border: Int = 0, val vertical: String = "top",
+                      val align: String = "general", val border: Int = 0, val vertical: String = "top",
                       val rotation: Int = 0, val wrapText: Boolean = false)
         fun resolve(xf: Element, base: Xf): Xf {
             fun selected(attribute: String, apply: String, inherited: Int): Int =
@@ -1910,7 +1947,14 @@ object OpenXmlDocumentParser {
                 fillRgb = pattern?.let { rgb(one(it, "fgColor")) ?: rgb(one(it, "bgColor")) }
             )
         }
-        return ParsedXlsxStyles(XlsxValueFormatter(date1904, cells.map { it.number }, custom), visuals, differential,theme,indexed)
+        return ParsedXlsxStyles(
+            XlsxValueFormatter(date1904, cells.map { it.number }, custom),
+            visuals,
+            differential,
+            theme,
+            indexed,
+            rawHorizontal = cells.map { it.align },
+        )
     }
 
     private fun parseSharedStrings(
@@ -2465,7 +2509,7 @@ object OpenXmlDocumentParser {
         val numericValues=mutableMapOf<Long,java.math.BigDecimal>()
         fun coordinate(r: Int,c: Int)=r.toLong()*16384+c
         fun lookup(r: Int,c: Int)=numericValues[coordinate(r,c)]
-        data class DeferredNumeric(val row: Int, val col: Int, val style: Int, val raw: java.math.BigDecimal?,val text: String?)
+        data class DeferredNumeric(val row: Int, val col: Int, val style: Int, val raw: java.math.BigDecimal?, val text: String?, val baseStyle: XlsxCellStyle)
         val deferredNumeric = mutableListOf<DeferredNumeric>()
         fun internStyle(baseIndex: Int, applied: XlsxCellStyle): Int {
             if (applied == styleTable.visuals[baseIndex]) return baseIndex
@@ -2597,11 +2641,29 @@ object OpenXmlDocumentParser {
                         cellVal = sharedStrings[idx]
                         inlineRichRuns = sharedStringRuns?.getOrNull(idx)
                     }
+                    val rawCellText = cellVal
                     val rawNumeric = if (conditional.isNotEmpty() && (cellType.isEmpty() || cellType == "n"))
-                        XlsxConditionalFormatting.number(cellVal) else null
+                        XlsxConditionalFormatting.number(rawCellText) else null
                     val rawText = if (conditional.isNotEmpty() && cellType in setOf("s", "str", "inlineStr"))
-                        cellVal else null
+                        rawCellText else null
                     cellVal = styleTable.formatter.format(cellVal, cellType, style)
+                    // ECMA-376 Excel "general" (or omitted) alignment: numbers align right,
+                    // booleans/errors align center, and text/blanks stay left.
+                    // Resolved after formatter.format so invalid style indices fail with IllegalArgumentException.
+                    val rawAlign = styleTable.rawHorizontal.getOrElse(style) { "left" }
+                    val resolvedBase = if (rawAlign == "general") {
+                        when {
+                            (cellType.isEmpty() || cellType == "n") &&
+                                rawCellText.isNotEmpty() &&
+                                (rawNumeric ?: XlsxConditionalFormatting.number(rawCellText)) != null ->
+                                styleTable.visuals[style].copy(horizontal = "right")
+                            cellType == "b" || cellType == "e" ->
+                                styleTable.visuals[style].copy(horizontal = "center")
+                            else -> styleTable.visuals[style]
+                        }
+                    } else {
+                        styleTable.visuals[style]
+                    }
                     expandedTextChars += cellVal.length
                     require(expandedTextChars <= SpreadsheetGeometry.MAX_TEXT_CHARS) {
                         "Worksheet expanded text exceeds layout budget"
@@ -2631,7 +2693,7 @@ object OpenXmlDocumentParser {
                     ) {
                         outRichCells[(targetRow - 1).toLong() shl 32 or (targetCol.toLong() and 0xffffffffL)] = inlineRichRuns
                     }
-                    var visualIndex = style
+                    var visualIndex = internStyle(style, resolvedBase)
                     val r = targetRow - 1
                     if(referenceRules.isNotEmpty() && rawNumeric!=null) {
                         require(numericValues.size<200_000) { "Conditional reference cache exceeds budget" }
@@ -2647,7 +2709,7 @@ object OpenXmlDocumentParser {
                             require(conditionalChecks <= 8_000_000L && deferredNumeric.size < 200_000) {
                                 "Conditional visual evaluation exceeds budget"
                             }
-                            deferredNumeric.add(DeferredNumeric(r, targetCol, style, rawNumeric,rawText))
+                            deferredNumeric.add(DeferredNumeric(r, targetCol, style, rawNumeric, rawText, resolvedBase))
                             if(rawNumeric!=null) for (rule in scaleRules) if (rule.ranges.any { it.contains(r, targetCol) }) {
                                 scaleExtents[rule.priority] = scaleExtents[rule.priority]?.include(rawNumeric)
                                     ?: XlsxConditionalFormatting.NumericExtent(rawNumeric, rawNumeric)
@@ -2659,8 +2721,7 @@ object OpenXmlDocumentParser {
                                 }
                             }
                         } else {
-                            val base = styleTable.visuals[style]
-                            val applied = XlsxConditionalFormatting.apply(base, r, targetCol, rawNumeric, conditional, rawText)
+                            val applied = XlsxConditionalFormatting.apply(resolvedBase, r, targetCol, rawNumeric, conditional, rawText)
                             visualIndex = internStyle(style, applied)
                         }
                     }
@@ -2689,8 +2750,7 @@ object OpenXmlDocumentParser {
             }
         }
         for (cell in deferredNumeric) {
-            val base = styleTable.visuals[cell.style]
-            val applied = XlsxConditionalFormatting.apply(base, cell.row, cell.col, cell.raw, conditional,
+            val applied = XlsxConditionalFormatting.apply(cell.baseStyle, cell.row, cell.col, cell.raw, conditional,
                 textValue=cell.text,scaleExtents = scaleExtents,lookup=::lookup)
             val code = internStyle(cell.style, applied)
             if (code == 0 && cell.row !in styledRows) continue

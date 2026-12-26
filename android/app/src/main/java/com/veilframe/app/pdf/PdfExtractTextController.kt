@@ -273,10 +273,18 @@ class PdfExtractTextController(
                             if (activePreset == DocumentExportPreset.EXCEL || activePreset == DocumentExportPreset.WORD) {
                                 runStructuredExtraction(forceOcr = false)
                             } else {
-                                val allText = textExtractor.extractText(activity, uri).getOrNull()?.text?.trim().orEmpty().ifEmpty { text }
+                                val extracted = textExtractor.extractText(activity, uri).getOrNull()
+                                val allText = extracted?.text?.trim().orEmpty().ifEmpty { text }
+                                val pages = if (extracted != null && extracted.pageTexts.isNotEmpty()) {
+                                    extracted.pageTexts.mapIndexed { idx, pText ->
+                                        StructuredDocumentLayout.buildNativePage(idx + 1, pText)
+                                    }
+                                } else {
+                                    listOf(StructuredDocumentLayout.buildNativePage(1, allText))
+                                }
                                 val doc = StructuredDocument(
                                     sourceTitle = activeSourceName,
-                                    pages = listOf(StructuredDocumentLayout.buildNativePage(1, allText)),
+                                    pages = pages,
                                     sourceIsImages = false,
                                     residualPiiGuaranteedAbsent = false,
                                 )

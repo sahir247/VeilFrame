@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.veilframe.app.R
 import com.veilframe.app.cv.analysis.ImageQualityAnalyzer
 import com.veilframe.app.cv.core.BitmapBridge
 import com.veilframe.app.cv.core.CvJob
@@ -109,10 +110,10 @@ class ImageQualityController(
 
     private fun showSourcePicker() {
         SharedSourcePickerSheet.newInstance(
-            title = "Quality Inspector Source",
+            title = activity.getString(R.string.vf_iq_source_title),
             mediaType = SharedSourcePickerSheet.MediaType.IMAGE_ONLY,
             isCameraEnabled = false,
-            cameraDisabledReason = "Select an existing image from Photos or Files to inspect quality",
+            cameraDisabledReason = activity.getString(R.string.vf_iq_camera_disabled),
         ) { source ->
             when (source) {
                 SharedSourcePickerSheet.SourceType.FILES -> onPickFilesRequest()

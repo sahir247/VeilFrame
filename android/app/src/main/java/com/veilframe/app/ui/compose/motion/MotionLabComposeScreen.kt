@@ -75,7 +75,7 @@ data class MotionRateChipUi(
 
 data class MotionLabUiState(
     val hasSource: Boolean = false,
-    val sourceSummary: String = "No video selected",
+    val sourceSummary: String = "",
     val method: MotionMethod = MotionMethod.RIFE,
     val isTargetCfr: Boolean = true,
     val multiplier: Int = 2,
@@ -398,7 +398,7 @@ private fun SourceVideoSection(
                         style = MaterialTheme.typography.titleSmallEmphasized,
                     )
                     Text(
-                        text = state.sourceSummary,
+                        text = state.sourceSummary.ifBlank { stringResource(R.string.vf_ml_no_video_selected) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,

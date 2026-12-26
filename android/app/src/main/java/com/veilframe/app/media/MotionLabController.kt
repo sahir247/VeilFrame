@@ -232,7 +232,7 @@ class MotionLabController(
         method = MotionMethod.RIFE
         uiState = uiState.copy(
             hasSource = false,
-            sourceSummary = "No video selected",
+            sourceSummary = activity.getString(R.string.vf_ml_no_video_selected),
             showProgress = false,
             hasResult = false,
             resultInfo = "",
@@ -858,7 +858,11 @@ class MotionLabController(
                             return@launch
                         }
                         val mb = out.length() / (1024.0 * 1024.0)
-                        val targetFpsStr = if (isTarget60fps) "${dynamicCfrTargetFps.roundToInt()} fps (CFR)" else "${multiplier}× frames · source cadence"
+                        val targetFpsStr = if (isTarget60fps) {
+                            activity.getString(R.string.vf_ml_target_fps_cfr, dynamicCfrTargetFps.roundToInt())
+                        } else {
+                            activity.getString(R.string.vf_ml_target_multiplier_cadence, multiplier)
+                        }
                         val outResolution = MotionLabCadencePlanner.readOutputResolution(out)
                         val resSuffix = if (outResolution != null) " · $outResolution" else ""
                         uiState = uiState.copy(

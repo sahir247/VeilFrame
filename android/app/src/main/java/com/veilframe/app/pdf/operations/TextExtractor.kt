@@ -20,7 +20,8 @@ data class TextExtractionResult(
     val characterCount: Int,
     val wordCount: Int,
     val pageCount: Int,
-    val hasText: Boolean
+    val hasText: Boolean,
+    val pageTexts: List<String> = emptyList(),
 )
 
 /**
@@ -62,7 +63,17 @@ class TextExtractor {
             }
             
             onProgress(0.3f)
-            val stripper = PDFTextStripper().apply {
+            val pageTexts = ArrayList<String>(minOf(totalPages, 256))
+            val sw = java.io.StringWriter()
+            val stripper = object : PDFTextStripper() {
+                private var lastOffset = 0
+                override fun writePageEnd() {
+                    val buf = sw.buffer
+                    pageTexts += buf.substring(lastOffset.coerceAtMost(buf.length)).trim()
+                    super.writePageEnd()
+                    lastOffset = buf.length
+                }
+            }.apply {
                 startPage = options.startPage
                 endPage = minOf(options.endPage, totalPages)
                 sortByPosition = options.sortByPosition
@@ -72,7 +83,8 @@ class TextExtractor {
             }
             
             onProgress(0.6f)
-            val extractedText = stripper.getText(document)
+            stripper.writeText(document, sw)
+            val extractedText = sw.toString()
             onProgress(0.9f)
             
             val trimmed = extractedText.trim()
@@ -86,7 +98,8 @@ class TextExtractor {
                     characterCount = trimmed.length,
                     wordCount = wordCount,
                     pageCount = totalPages,
-                    hasText = hasText
+                    hasText = hasText,
+                    pageTexts = pageTexts,
                 )
             )
         } catch (e: Exception) {

@@ -1251,4 +1251,9 @@
     <string name="vf_qr_lbl_frequency">Frequency</string>
     <string name="vf_qr_lbl_amplitude">Amplitude</string>
     <string name="vf_qr_lbl_line_thickness">Line thickness</string>
+    <string name="vf_iq_source_title">Quality Inspector Source</string>
+    <string name="vf_iq_camera_disabled">Select an existing image from Photos or Files to inspect quality</string>
+    <string name="vf_ml_no_video_selected">No video selected</string>
+    <string name="vf_ml_target_fps_cfr">%1$d fps (CFR)</string>
+    <string name="vf_ml_target_multiplier_cadence">%1$d× frames · source cadence</string>
 </resources>
