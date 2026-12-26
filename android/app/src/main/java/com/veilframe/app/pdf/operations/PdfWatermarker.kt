@@ -128,7 +128,8 @@ class PdfWatermarker {
         when (pattern) {
             WatermarkFillPattern.SINGLE_CENTER -> {
                 canvas.withTranslation(width / 2f, height / 2f) {
-                    rotate(customAngle)
+                    // Negate angle to match PDF Y-up CCW rotation on Y-down Android Canvas.
+                    rotate(-customAngle)
                     drawText(text, 0f, textHeight / 2f, paint)
                 }
             }
@@ -149,7 +150,7 @@ class PdfWatermarker {
                 var x = stepX / 2f
                 while (x < width) {
                     canvas.withTranslation(x, 0f) {
-                        rotate(90f)
+                        rotate(-90f)
                         var y = textHeight * 2f
                         while (y < height + textWidth) {
                             drawText(text, y, 0f, paint)
@@ -160,14 +161,17 @@ class PdfWatermarker {
                 }
             }
             WatermarkFillPattern.FILL_DIAGONAL_LTR -> {
-                drawDiagonalGrid(canvas, width, height, text, paint, 45f, textWidth, textHeight)
+                val deg = resolveDiagonalAngle(pattern, customAngle)
+                drawDiagonalGrid(canvas, width, height, text, paint, -deg, textWidth, textHeight)
             }
             WatermarkFillPattern.FILL_DIAGONAL_RTL -> {
-                drawDiagonalGrid(canvas, width, height, text, paint, -45f, textWidth, textHeight)
+                val deg = resolveDiagonalAngle(pattern, customAngle)
+                drawDiagonalGrid(canvas, width, height, text, paint, -deg, textWidth, textHeight)
             }
             WatermarkFillPattern.FILL_CROSS_HATCH -> {
-                drawDiagonalGrid(canvas, width, height, text, paint, 45f, textWidth, textHeight)
-                drawDiagonalGrid(canvas, width, height, text, paint, -45f, textWidth, textHeight)
+                val mag = resolveCrossHatchMagnitude(customAngle)
+                drawDiagonalGrid(canvas, width, height, text, paint, -mag, textWidth, textHeight)
+                drawDiagonalGrid(canvas, width, height, text, paint, mag, textWidth, textHeight)
             }
         }
     }
@@ -182,20 +186,26 @@ class PdfWatermarker {
         textWidth: Float,
         textHeight: Float
     ) {
-        val spacingX = (textWidth * 1.6f).coerceAtLeast(120f)
-        val spacingY = (textHeight * 5.0f).coerceAtLeast(80f)
+        val cx = width / 2f
+        val cy = height / 2f
+        val diag = kotlin.math.hypot(width.toDouble(), height.toDouble()).toFloat() * 0.65f
+        val stepX = (textWidth * 1.55f).coerceAtLeast(textHeight * 4f).coerceAtLeast(80f)
+        val stepY = (textHeight * 4.8f).coerceAtLeast(56f)
 
-        var y = -height * 0.5f
-        while (y < height * 1.5f) {
-            var x = -width * 0.5f
-            while (x < width * 1.5f) {
-                canvas.withTranslation(x, y) {
-                    rotate(angle)
-                    drawText(text, 0f, 0f, paint)
+        canvas.withTranslation(cx, cy) {
+            rotate(angle)
+            var row = 0
+            var y = -diag
+            while (y <= diag) {
+                val rowOffset = if (row % 2 == 1) stepX / 2f else 0f
+                var x = -diag + rowOffset
+                while (x <= diag) {
+                    drawText(text, x, y, paint)
+                    x += stepX
                 }
-                x += spacingX
+                row++
+                y += stepY
             }
-            y += spacingY
         }
     }
 
@@ -233,6 +243,7 @@ class PdfWatermarker {
             if (totalPages == 0) {
                 return@withContext WatermarkResult(false, 0, "PDF has no pages")
             }
+            requirePdfRewriteAllowed(document)
 
             val pagesToProcess = if (config.applyToAllPages) {
                 (0 until totalPages).toList()
@@ -294,14 +305,22 @@ class PdfWatermarker {
             when (val type = config.type) {
                 is WatermarkType.Text -> {
                     val font = PDType1Font.HELVETICA_BOLD
+                    val safeText = sanitizeWinAnsiText(type.content)
+                    val measuredWidth = try {
+                        font.getStringWidth(safeText)
+                    } catch (e: IllegalArgumentException) {
+                        throw IllegalArgumentException(
+                            "Watermark text contains characters not supported by Helvetica font (use Latin characters)."
+                        )
+                    }
                     contentStream.setFont(font, type.fontSize)
                     contentStream.setNonStrokingColor(
-                        Color.red(type.colorHex),
-                        Color.green(type.colorHex),
-                        Color.blue(type.colorHex),
+                        Color.red(type.colorHex) / 255f,
+                        Color.green(type.colorHex) / 255f,
+                        Color.blue(type.colorHex) / 255f,
                     )
 
-                    val textWidth = (font.getStringWidth(type.content) / 1000f * type.fontSize).coerceAtLeast(type.fontSize)
+                    val textWidth = (measuredWidth / 1000f * type.fontSize).coerceAtLeast(type.fontSize)
                     val textHeight = type.fontSize.coerceAtLeast(8f)
                     val stepX = (textWidth * 1.5f).coerceAtLeast(48f)
                     val stepY = (textHeight * 4f).coerceAtLeast(36f)
@@ -310,16 +329,16 @@ class PdfWatermarker {
 
                     when (config.pattern) {
                         WatermarkFillPattern.SINGLE_CENTER -> {
-                            val x = pageRect.lowerLeftX + (pageWidth - textWidth) / 2f
-                            val y = pageRect.lowerLeftY + (pageHeight - textHeight) / 2f
-                            drawRotatedText(contentStream, type.content, x, y, type.rotation)
+                            val cx = pageRect.lowerLeftX + pageWidth / 2f
+                            val cy = pageRect.lowerLeftY + pageHeight / 2f
+                            drawCenteredRotatedText(contentStream, safeText, cx, cy, textWidth, textHeight, type.rotation)
                         }
                         WatermarkFillPattern.FILL_HORIZONTAL -> {
                             var y = pageRect.lowerLeftY + textHeight * 3
                             while (y < pageRect.upperRightY) {
                                 var x = pageRect.lowerLeftX + 40f
                                 while (x < pageRect.upperRightX) {
-                                    drawRotatedText(contentStream, type.content, x, y, 0f)
+                                    drawRotatedText(contentStream, safeText, x, y, 0f)
                                     x += stepX
                                 }
                                 y += stepY
@@ -330,21 +349,24 @@ class PdfWatermarker {
                             while (x < pageRect.upperRightX) {
                                 var y = pageRect.lowerLeftY + 40f
                                 while (y < pageRect.upperRightY) {
-                                    drawRotatedText(contentStream, type.content, x, y, 90f)
+                                    drawRotatedText(contentStream, safeText, x, y, 90f)
                                     y += vStepY
                                 }
                                 x += vStepX
                             }
                         }
                         WatermarkFillPattern.FILL_DIAGONAL_LTR -> {
-                            drawPdfDiagonalGrid(contentStream, pageWidth, pageHeight, type.content, textWidth, textHeight, 45f)
+                            val deg = resolveDiagonalAngle(config.pattern, type.rotation)
+                            drawPdfDiagonalGrid(contentStream, pageRect, safeText, textWidth, textHeight, deg)
                         }
                         WatermarkFillPattern.FILL_DIAGONAL_RTL -> {
-                            drawPdfDiagonalGrid(contentStream, pageWidth, pageHeight, type.content, textWidth, textHeight, -45f)
+                            val deg = resolveDiagonalAngle(config.pattern, type.rotation)
+                            drawPdfDiagonalGrid(contentStream, pageRect, safeText, textWidth, textHeight, deg)
                         }
                         WatermarkFillPattern.FILL_CROSS_HATCH -> {
-                            drawPdfDiagonalGrid(contentStream, pageWidth, pageHeight, type.content, textWidth, textHeight, 45f)
-                            drawPdfDiagonalGrid(contentStream, pageWidth, pageHeight, type.content, textWidth, textHeight, -45f)
+                            val mag = resolveCrossHatchMagnitude(type.rotation)
+                            drawPdfDiagonalGrid(contentStream, pageRect, safeText, textWidth, textHeight, mag)
+                            drawPdfDiagonalGrid(contentStream, pageRect, safeText, textWidth, textHeight, -mag)
                         }
                     }
                 }
@@ -374,26 +396,88 @@ class PdfWatermarker {
         stream.endText()
     }
 
+    private fun drawCenteredRotatedText(
+        stream: PDPageContentStream,
+        text: String,
+        centerX: Float,
+        centerY: Float,
+        textWidth: Float,
+        textHeight: Float,
+        degrees: Float,
+    ) {
+        stream.beginText()
+        val radians = Math.toRadians(degrees.toDouble())
+        val matrix = Matrix()
+        matrix.translate(centerX, centerY)
+        matrix.rotate(radians)
+        matrix.translate(-textWidth / 2f, -textHeight / 3f)
+        stream.setTextMatrix(matrix)
+        stream.showText(text)
+        stream.endText()
+    }
+
     private fun drawPdfDiagonalGrid(
         stream: PDPageContentStream,
-        pageWidth: Float,
-        pageHeight: Float,
+        pageRect: PDRectangle,
         text: String,
         textWidth: Float,
         textHeight: Float,
         angle: Float
     ) {
-        val spacingX = (textWidth * 1.6f).coerceAtLeast(140f)
-        val spacingY = (textHeight * 5.0f).coerceAtLeast(90f)
+        val pageWidth = pageRect.width.coerceAtLeast(1f)
+        val pageHeight = pageRect.height.coerceAtLeast(1f)
+        val cx = pageRect.lowerLeftX + pageWidth / 2f
+        val cy = pageRect.lowerLeftY + pageHeight / 2f
+        val diag = kotlin.math.hypot(pageWidth.toDouble(), pageHeight.toDouble()).toFloat() * 0.65f
+        val stepX = (textWidth * 1.55f).coerceAtLeast(textHeight * 4f).coerceAtLeast(80f)
+        val stepY = (textHeight * 4.8f).coerceAtLeast(56f)
+        val radians = Math.toRadians(angle.toDouble())
 
-        var y = -pageHeight * 0.4f
-        while (y < pageHeight * 1.4f) {
-            var x = -pageWidth * 0.4f
-            while (x < pageWidth * 1.4f) {
-                drawRotatedText(stream, text, x, y, angle)
-                x += spacingX
+        var row = 0
+        var y = -diag
+        while (y <= diag) {
+            val rowOffset = if (row % 2 == 1) stepX / 2f else 0f
+            var x = -diag + rowOffset
+            while (x <= diag) {
+                stream.beginText()
+                val matrix = Matrix()
+                matrix.translate(cx, cy)
+                matrix.rotate(radians)
+                matrix.translate(x - textWidth / 2f, y - textHeight / 3f)
+                stream.setTextMatrix(matrix)
+                stream.showText(text)
+                stream.endText()
+                x += stepX
             }
-            y += spacingY
+            row++
+            y += stepY
         }
+    }
+
+    companion object {
+        internal fun resolveCrossHatchMagnitude(customAngle: Float): Float {
+            val mag = kotlin.math.abs(if (customAngle.isFinite()) customAngle else 45f)
+            return if (mag < 1f) 45f else mag.coerceAtMost(89f)
+        }
+
+        internal fun resolveDiagonalAngle(pattern: WatermarkFillPattern, customAngle: Float): Float {
+            val mag = resolveCrossHatchMagnitude(customAngle)
+            return when (pattern) {
+                WatermarkFillPattern.FILL_DIAGONAL_LTR -> mag
+                WatermarkFillPattern.FILL_DIAGONAL_RTL -> -mag
+                else -> customAngle
+            }
+        }
+
+        internal fun sanitizeWinAnsiText(input: String): String =
+            input
+                .replace('\u2014', '-')
+                .replace('\u2013', '-')
+                .replace('\u2018', '\'')
+                .replace('\u2019', '\'')
+                .replace('\u201C', '"')
+                .replace('\u201D', '"')
+                .replace("\u2026", "...")
+                .replace('\u2022', '*')
     }
 }

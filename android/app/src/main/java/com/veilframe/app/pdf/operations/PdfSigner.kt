@@ -279,10 +279,11 @@ class PdfSigner(private val context: Context) {
 
     /** Reject oversized images before decode; list thumbnails have a separate small budget. */
     fun loadSavedSignatureBitmap(path: String, thumbnail: Boolean = false): Bitmap? = synchronized(libraryLock) {
-        val file = File(path)
-        if (file.parentFile != signaturesDir || !file.isFile) return@synchronized null
+        val file = try { File(path).canonicalFile } catch (_: IOException) { return@synchronized null }
+        val allowedDir = try { signaturesDir.canonicalFile } catch (_: IOException) { return@synchronized null }
+        if (file.parentFile != allowedDir || !file.isFile) return@synchronized null
         val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeFile(path, bounds)
+        android.graphics.BitmapFactory.decodeFile(file.path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0 ||
             bounds.outWidth.toLong() * bounds.outHeight > MAX_SIGNATURE_PIXELS) return@synchronized null
         val options = android.graphics.BitmapFactory.Options()
@@ -291,7 +292,7 @@ class PdfSigner(private val context: Context) {
                 options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
             }
         }
-        android.graphics.BitmapFactory.decodeFile(path, options)
+        android.graphics.BitmapFactory.decodeFile(file.path, options)
     }
 
     fun deleteSignature(signature: SavedSignature): Boolean = deleteSignatureById(signature.id)
@@ -465,7 +466,7 @@ class PdfSigner(private val context: Context) {
         val fonts = OfficeVisibleFonts(context,document)
         val selected = lines.map { text -> text to fonts.select(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,text) }
         PDPageContentStream(document,page,PDPageContentStream.AppendMode.APPEND,true,true).use { stream ->
-            stream.setNonStrokingColor(0,0,0)
+            stream.setNonStrokingColor(0f,0f,0f)
             var y = placement.y - 15f
             for ((text,font) in selected) {
                 stream.beginText()

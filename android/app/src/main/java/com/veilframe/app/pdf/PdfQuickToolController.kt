@@ -379,10 +379,13 @@ class PdfQuickToolController(
                 uiState = uiState.copy(pageOrder = even, manualOrderText = even.joinToString(" > "))
             },
             onLockPasswordChange = { uiState = uiState.copy(lockPassword = it) },
+            onLockOwnerPasswordChange = { uiState = uiState.copy(lockOwnerPassword = it) },
             onLockAllowPrintChange = { uiState = uiState.copy(lockAllowPrint = it) },
             onLockAllowCopyChange = { uiState = uiState.copy(lockAllowCopy = it) },
             onLockAllowFillFormsChange = { uiState = uiState.copy(lockAllowFillForms = it) },
+            onLockAllowModifyChange = { uiState = uiState.copy(lockAllowModify = it) },
             onLockAllowAnnotateChange = { uiState = uiState.copy(lockAllowAnnotate = it) },
+            onLockKeyLengthChange = { uiState = uiState.copy(lockKeyLength = it) },
             onMetaTitleChange = { uiState = uiState.copy(metaTitle = it) },
             onMetaAuthorChange = { uiState = uiState.copy(metaAuthor = it) },
             onMetaSubjectChange = { uiState = uiState.copy(metaSubject = it) },
@@ -1255,8 +1258,11 @@ class PdfQuickToolController(
                             password = uiState.lockPassword,
                             allowPrinting = uiState.lockAllowPrint,
                             allowCopying = uiState.lockAllowCopy,
-                            allowModifying = uiState.lockAllowFillForms,
+                            allowModifying = uiState.lockAllowModify,
+                            allowFillForms = uiState.lockAllowFillForms,
                             allowAnnotations = uiState.lockAllowAnnotate,
+                            keyLength = uiState.lockKeyLength,
+                            ownerPasswordOverride = uiState.lockOwnerPassword.takeIf { it.isNotEmpty() },
                         ),
                     )
                 }

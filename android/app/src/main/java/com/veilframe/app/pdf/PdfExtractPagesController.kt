@@ -57,6 +57,12 @@ class PdfExtractPagesController(
     override fun hasUnsavedWork(): Boolean = activePdfUri != null && !isSaved
     override val isProcessing: Boolean get() = isExtracting
 
+    fun onSaveResult(success: Boolean) {
+        if (success) {
+            isSaved = true
+        }
+    }
+
     override fun discardAndReleaseAllResources() {
         taskTracker.cancelAll()
         activeJob?.cancel()
@@ -211,7 +217,13 @@ class PdfExtractPagesController(
                             format = format,
                             dpi = dpi,
                             outputCallback = { pageNum, bmp ->
-                                check(bmp.compress(compressFormat, 90, stream)) { "Unable to compress extracted page $pageNum" }
+                                check(
+                                    bmp.compress(
+                                        compressFormat,
+                                        90,
+                                        stream
+                                    )
+                                ) { "Unable to compress extracted page $pageNum" }
                             },
                         ).isSuccess
                     }
@@ -231,8 +243,18 @@ class PdfExtractPagesController(
                             dpi = dpi,
                             outputCallback = { pageNum, bmp ->
                                 val raw = java.io.ByteArrayOutputStream()
-                                check(bmp.compress(compressFormat, 90, raw)) { "Unable to compress extracted page $pageNum" }
-                                val patched = com.veilframe.app.media.metadata.ImageDpiMetadata.applyDpiToBytes(raw.toByteArray(), extension, dpi)
+                                check(
+                                    bmp.compress(
+                                        compressFormat,
+                                        90,
+                                        raw
+                                    )
+                                ) { "Unable to compress extracted page $pageNum" }
+                                val patched = com.veilframe.app.media.metadata.ImageDpiMetadata.applyDpiToBytes(
+                                    raw.toByteArray(),
+                                    extension,
+                                    dpi
+                                )
                                 zip.putNextEntry(ZipEntry("${base}_page_$pageNum.$extension"))
                                 zip.write(patched)
                                 zip.closeEntry()
@@ -256,7 +278,6 @@ class PdfExtractPagesController(
                         } else {
                             onSaveFileRequest(requireNotNull(legacyBytes), exportName)
                         }
-                        isSaved = true
                     } else {
                         Toast.makeText(activity, "Unable to extract pages", Toast.LENGTH_LONG).show()
                     }
@@ -322,7 +343,8 @@ class PdfExtractPagesController(
                 val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (idx != -1 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         return name
     }
 }

@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
-import android.print.PrintAttributes
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -46,6 +45,7 @@ enum class SourceType {
 class HtmlToPdfConverter {
 
     companion object {
+        internal const val MAX_HTML_PDF_PAGES = 50
         internal fun isPrivateOrLocalAddress(addr: InetAddress): Boolean {
             if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
                 addr.isSiteLocalAddress || addr.isMulticastAddress
@@ -67,7 +67,17 @@ class HtmlToPdfConverter {
             return false
         }
 
-        internal fun validatePublicWebUrl(urlString: String): URI {
+        private val IPV4_LITERAL_REGEX = Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""")
+
+        internal fun isNumericIpLiteral(host: String): Boolean {
+            val bare = host.removePrefix("[").removeSuffix("]")
+            return bare.contains(':') || IPV4_LITERAL_REGEX.matches(bare)
+        }
+
+        /**
+         * Syntax + literal-IP check safe to run on the Android main thread (never performs DNS).
+         */
+        internal fun validatePublicWebUrlSyntax(urlString: String): URI {
             val uri = try {
                 URI(urlString.trim()).parseServerAuthority()
             } catch (e: Exception) {
@@ -86,11 +96,36 @@ class HtmlToPdfConverter {
             ) {
                 "Local or internal hostname '$host' is blocked"
             }
-            val resolved = InetAddress.getAllByName(host)
-            require(resolved.isNotEmpty() && resolved.none(::isPrivateOrLocalAddress)) {
-                "Target host '$host' resolved to a private or loopback network address"
+            if (isNumericIpLiteral(host)) {
+                val bare = host.removePrefix("[").removeSuffix("]")
+                val addr = InetAddress.getByName(bare)
+                require(!isPrivateOrLocalAddress(addr)) {
+                    "Target IP '$host' is a private or loopback address"
+                }
             }
             return uri
+        }
+
+        internal fun validatePublicWebUrl(urlString: String): URI {
+            val uri = validatePublicWebUrlSyntax(urlString)
+            val host = uri.host.trimEnd('.').lowercase()
+            if (!isNumericIpLiteral(host)) {
+                val resolved = InetAddress.getAllByName(host)
+                require(resolved.isNotEmpty() && resolved.none(::isPrivateOrLocalAddress)) {
+                    "Target host '$host' resolved to a private or loopback network address"
+                }
+            }
+            return uri
+        }
+
+        internal fun isAllowedInlineHtmlSubresource(urlString: String): Boolean {
+            val trimmed = urlString.trim().lowercase()
+            return trimmed.startsWith("data:") || trimmed.startsWith("about:")
+        }
+
+        internal fun calculatePageCount(measuredHeightPx: Int, pageHeightPx: Int): Int {
+            if (pageHeightPx <= 0 || measuredHeightPx <= 0) return 1
+            return kotlin.math.ceil(measuredHeightPx.toDouble() / pageHeightPx.toDouble()).toInt().coerceAtLeast(1)
         }
     }
 
@@ -160,7 +195,9 @@ class HtmlToPdfConverter {
                 view.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val nextUrl = request?.url?.toString() ?: return true
-                        return runCatching { validatePublicWebUrl(nextUrl); false }.getOrElse { true }
+                        // Main-thread callback: syntax & literal-IP check only (no blocking DNS);
+                        // shouldInterceptRequest enforces full DNS/IP validation on WebView's IO thread.
+                        return runCatching { validatePublicWebUrlSyntax(nextUrl); false }.getOrElse { true }
                     }
 
                     override fun shouldInterceptRequest(
@@ -232,7 +269,6 @@ class HtmlToPdfConverter {
 
                 continuation.invokeOnCancellation {
                     view.stopLoading()
-                    view.destroy()
                 }
             }
 
@@ -314,6 +350,33 @@ class HtmlToPdfConverter {
             // Wait for content to load
             val loadSuccess = suspendCancellableCoroutine<Boolean> { continuation ->
                 view.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                        val nextUrl = request?.url?.toString() ?: return true
+                        return !isAllowedInlineHtmlSubresource(nextUrl) &&
+                                runCatching { validatePublicWebUrlSyntax(nextUrl); false }.getOrElse { true }
+                    }
+
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest?
+                    ): WebResourceResponse? {
+                        val reqUrl = request?.url?.toString() ?: return WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                        if (isAllowedInlineHtmlSubresource(reqUrl)) return null
+                        val ok = runCatching { validatePublicWebUrl(reqUrl); true }.getOrDefault(false)
+                        return if (ok) null else WebResourceResponse(
+                            "text/plain",
+                            "UTF-8",
+                            403,
+                            "Blocked",
+                            emptyMap(),
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+
                     override fun onPageFinished(view: WebView?, url: String?) {
                         if (!continuation.isCompleted) {
                             continuation.resume(true)
@@ -343,7 +406,6 @@ class HtmlToPdfConverter {
 
                 continuation.invokeOnCancellation {
                     view.stopLoading()
-                    view.destroy()
                 }
             }
 
@@ -401,8 +463,7 @@ class HtmlToPdfConverter {
                 val widthPx = (pageWidth * scale).toInt()
                 val heightPx = (pageHeight * scale).toInt()
 
-                // CRITICAL: Measure and layout the WebView before drawing
-                // Without this, the WebView has 0x0 dimensions and draws nothing
+                // CRITICAL: Measure and layout the WebView before drawing.
                 val widthMeasureSpec = android.view.View.MeasureSpec.makeMeasureSpec(
                     widthPx, android.view.View.MeasureSpec.EXACTLY
                 )
@@ -411,50 +472,64 @@ class HtmlToPdfConverter {
                 )
 
                 webView.measure(widthMeasureSpec, heightMeasureSpec)
-                val measuredHeight = webView.measuredHeight.coerceAtLeast(heightPx)
-                webView.layout(0, 0, widthPx, measuredHeight)
-
-                // Force a draw pass to ensure content is rendered
+                val initialHeight = webView.measuredHeight.coerceAtLeast(heightPx)
+                webView.layout(0, 0, widthPx, initialHeight)
                 webView.requestLayout()
 
-                // Small delay to ensure layout is complete
-                kotlinx.coroutines.delay(200)
+                // Allow Blink to complete layout and report full contentHeight.
+                kotlinx.coroutines.delay(250)
 
                 onProgress(0.3f)
 
-                // Calculate number of pages needed
-                val totalContentHeight = webView.measuredHeight
-                val numPages = ((totalContentHeight.toFloat() / heightPx) + 0.5f).toInt().coerceAtLeast(1)
+                // Re-measure: offscreen WebView.measuredHeight can stay clamped to initialHeight
+                // while contentHeight * scale reports the true full document height.
+                webView.measure(widthMeasureSpec, heightMeasureSpec)
+                @Suppress("DEPRECATION")
+                val webScale = webView.scale.takeIf { it.isFinite() && it > 0.05f }
+                    ?: webView.resources.displayMetrics.density
+                val contentHeightPx = kotlin.math.ceil(
+                    webView.contentHeight.toDouble() * webScale.toDouble()
+                ).toInt()
+                val maxTotalHeightPx = heightPx * MAX_HTML_PDF_PAGES
+                val totalContentHeight = maxOf(webView.measuredHeight, contentHeightPx, heightPx)
+                    .coerceAtMost(maxTotalHeightPx)
+                if (totalContentHeight != webView.height) {
+                    webView.layout(0, 0, widthPx, totalContentHeight)
+                    kotlinx.coroutines.delay(150)
+                }
+                val numPages = calculatePageCount(totalContentHeight, heightPx)
 
                 val pdfDocument = PdfDocument()
+                try {
+                    for (pageNum in 0 until numPages) {
+                        yield()
+                        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum + 1).create()
+                        val page = pdfDocument.startPage(pageInfo)
 
-                for (pageNum in 0 until numPages) {
-                    yield()
-                    val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum + 1).create()
-                    val page = pdfDocument.startPage(pageInfo)
+                        val canvas = page.canvas
 
-                    val canvas = page.canvas
+                        // Scale down to fit page dimensions
+                        canvas.scale(1f / scale, 1f / scale)
 
-                    // Scale down to fit page dimensions
-                    canvas.scale(1f / scale, 1f / scale)
+                        // Translate to show the correct portion of the content
+                        canvas.translate(0f, -(pageNum * heightPx).toFloat())
 
-                    // Translate to show the correct portion of the content
-                    canvas.translate(0f, -(pageNum * heightPx).toFloat())
+                        // Draw the WebView content
+                        webView.draw(canvas)
 
-                    // Draw the WebView content
-                    webView.draw(canvas)
+                        pdfDocument.finishPage(page)
 
-                    pdfDocument.finishPage(page)
-
-                    onProgress(0.3f + (0.6f * (pageNum + 1) / numPages))
-                    if ((pageNum + 1) % 2 == 0) {
-                        kotlinx.coroutines.delay(16)
+                        onProgress(0.3f + (0.6f * (pageNum + 1) / numPages))
+                        if ((pageNum + 1) % 2 == 0) {
+                            kotlinx.coroutines.delay(16)
+                        }
                     }
-                }
 
-                // Write to output stream on IO thread
-                withContext(Dispatchers.IO) {
-                    pdfDocument.writeTo(outputStream)
+                    // Write to output stream on IO thread
+                    withContext(Dispatchers.IO) {
+                        pdfDocument.writeTo(outputStream)
+                    }
+                } finally {
                     pdfDocument.close()
                 }
 
@@ -462,6 +537,8 @@ class HtmlToPdfConverter {
 
                 Result.success(numPages)
             }
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Result.failure(e)
         }

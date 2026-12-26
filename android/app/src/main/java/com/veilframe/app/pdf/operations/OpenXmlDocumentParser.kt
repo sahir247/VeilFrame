@@ -43,7 +43,10 @@ object OpenXmlDocumentParser {
         val alignment: String = "left", // left, center, right, both
         val spaceBeforePt: Float = 4f,
         val spaceAfterPt: Float = 6f,
-        val isBullet: Boolean = false
+        val isBullet: Boolean = false,
+        val leftIndentPt: Float = 0f,
+        val hangingIndentPt: Float = 0f,
+        val listLevel: Int = 0,
     ) {
         val fullText: String
             get() = runs.joinToString("") { it.text }
@@ -475,6 +478,9 @@ object OpenXmlDocumentParser {
         var spaceBeforePt = 0f
         var spaceAfterPt = styles.defaultSpaceAfterPt ?: 6f
         var isBullet = false
+        var leftIndentPt = 0f
+        var hangingIndentPt = 0f
+        var listLevel = 0
         val runs = mutableListOf<DocxRun>()
 
         // Word hyperlinks, inserted text and content controls contain visible runs
@@ -541,8 +547,16 @@ object OpenXmlDocumentParser {
                                         before.toFloatOrNull()?.let { spaceBeforePt = (it / 20f).coerceIn(0f, 40f) }
                                         after.toFloatOrNull()?.let { spaceAfterPt = (it / 20f).coerceIn(0f, 40f) }
                                     }
+                                    "ind" -> {
+                                        val leftAttr = pPrElem.localAttribute("left").ifEmpty { pPrElem.localAttribute("start") }
+                                        leftAttr.toFloatOrNull()?.let { leftIndentPt = (it / 20f).coerceIn(0f, 216f) }
+                                        pPrElem.localAttribute("hanging").toFloatOrNull()?.let { hangingIndentPt = (it / 20f).coerceIn(0f, 72f) }
+                                    }
                                     "numPr" -> {
                                         isBullet = true
+                                        pPrElem.childElements("ilvl").firstOrNull()
+                                            ?.localAttribute("val")?.toIntOrNull()
+                                            ?.let { listLevel = it.coerceIn(0, 8) }
                                     }
                                 }
                             }
@@ -563,7 +577,10 @@ object OpenXmlDocumentParser {
             alignment = alignment,
             spaceBeforePt = spaceBeforePt,
             spaceAfterPt = spaceAfterPt,
-            isBullet = isBullet
+            isBullet = isBullet,
+            leftIndentPt = leftIndentPt,
+            hangingIndentPt = hangingIndentPt,
+            listLevel = listLevel,
         )
     }
 

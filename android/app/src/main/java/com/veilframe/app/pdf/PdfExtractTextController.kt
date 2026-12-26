@@ -4,9 +4,15 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.core.graphics.createBitmap
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,9 +84,12 @@ class PdfExtractTextController(
     private var extractedDocument: StructuredDocument? = null
     private var extractedTextContent: String = ""
     private var extractionJob: Job? = null
+    private var previewJob: Job? = null
+    private var previewBitmap: Bitmap? = null
     private var isExtracting: Boolean = false
     private var isSaved: Boolean = false
     private var generation = 0L
+    private var sourceGeneration = 0L
     private var scriptDialog: Dialog? = null
     private var sourceChooserDialog: Dialog? = null
     private var packDialog: Dialog? = null
@@ -90,17 +99,29 @@ class PdfExtractTextController(
     private val textExtractor by lazy { TextExtractor() }
 
     override fun hasPickedMedia(): Boolean = activeSourceUris.isNotEmpty()
-    override fun hasUnsavedWork(): Boolean = (extractedTextContent.isNotEmpty() || extractedDocument != null) && !isSaved
+    override fun hasUnsavedWork(): Boolean =
+        (extractedTextContent.isNotEmpty() || extractedDocument != null) && !isSaved
+
     override val isProcessing: Boolean get() = isExtracting
+
+    fun onSaveResult(success: Boolean) {
+        if (success) {
+            isSaved = true
+        }
+    }
 
     override fun discardAndReleaseAllResources() {
         generation++
+        sourceGeneration++
         scriptDialog?.dismiss(); scriptDialog = null
         sourceChooserDialog?.dismiss(); sourceChooserDialog = null
         packDialog?.dismiss(); packDialog = null
         sessionAggregator = OcrSessionRequirementAggregator()
         currentOperationId = UUID.randomUUID().toString()
         extractionJob?.cancel()
+        previewJob?.cancel()
+        val oldPreview = previewBitmap
+        previewBitmap = null
         activeSourceUris = emptyList()
         activeSourceIsImages = false
         activeSourceName = "document.pdf"
@@ -114,8 +135,10 @@ class PdfExtractTextController(
             subtitle = activity.getString(activePreset.subtitleRes),
             engineLabel = currentEngineLabel(),
             scriptLabel = selectedLanguage.displayName,
+            ocrDpi = uiState.ocrDpi,
             bannerActionLabel = activity.getString(activePreset.defaultActionLabelRes),
         )
+        oldPreview?.takeUnless { it.isRecycled }?.recycle()
     }
 
     fun setPreset(preset: DocumentExportPreset) {
@@ -139,6 +162,13 @@ class PdfExtractTextController(
                     onChangeSource = ::promptSourceChooser,
                     onChooseEngine = ::chooseOcrEngine,
                     onChooseScript = ::chooseOcrScript,
+                    onOcrDpiChange = { dpi -> uiState = uiState.copy(ocrDpi = dpi) },
+                    onPrevPreviewPage = {
+                        if (uiState.previewPageIndex > 0) loadSourcePreview(uiState.previewPageIndex - 1)
+                    },
+                    onNextPreviewPage = {
+                        if (uiState.previewPageIndex < uiState.previewPageCount - 1) loadSourcePreview(uiState.previewPageIndex + 1)
+                    },
                     onPageRangeChange = { uiState = uiState.copy(pageRangeText = it) },
                     onRunPrimaryOcr = { if (!isExtracting) runStructuredExtraction(forceOcr = false) },
                     onForceOcr = { if (!isExtracting) runStructuredExtraction(forceOcr = true) },
@@ -186,6 +216,7 @@ class PdfExtractTextController(
 
     private fun handleSourcesSelected(uris: List<Uri>, isImages: Boolean) {
         if (uris.isEmpty()) return
+        sourceGeneration++
         scriptDialog?.dismiss(); scriptDialog = null
         packDialog?.dismiss(); packDialog = null
         sessionAggregator = OcrSessionRequirementAggregator()
@@ -204,11 +235,17 @@ class PdfExtractTextController(
         }
         val displayName = if (isImages && uris.size > 1) "${uris.size} images selected ($firstName…)" else firstName
 
+        val oldPreview = previewBitmap
+        previewBitmap = null
         uiState = uiState.copy(
             hasSource = true,
             sourceIsImages = isImages,
             sourceDisplayName = displayName,
             sourceMeta = if (isImages) "${uris.size} image(s) • Ready for OCR & table extraction" else "Reading document metadata…",
+            previewBitmap = null,
+            previewPageIndex = 0,
+            previewPageCount = if (isImages) uris.size else 0,
+            isLoadingPreview = true,
             showPageRange = false,
             pageRangeText = "",
             hasResults = false,
@@ -217,6 +254,8 @@ class PdfExtractTextController(
             warningsText = "",
             bannerTitle = null,
         )
+        oldPreview?.takeUnless { it.isRecycled }?.recycle()
+        loadSourcePreview(0)
 
         if (isImages) {
             activeTotalPages = uris.size
@@ -266,7 +305,8 @@ class PdfExtractTextController(
                         sourceMeta = "$pageCount page(s) • Ready",
                     )
 
-                    val rangeHint = if (pageCount > 1) " Tip: enter a page range (e.g. 1 or 1-3) above to scan just what you need." else ""
+                    val rangeHint =
+                        if (pageCount > 1) " Tip: enter a page range (e.g. 1 or 1-3) above to scan just what you need." else ""
                     val needsOcrCount = summary.ocrOnlyCount + summary.hybridCount + summary.recoveryCount
                     when {
                         summary.allNativeOnly -> {
@@ -293,6 +333,7 @@ class PdfExtractTextController(
                                 displayResults(doc)
                             }
                         }
+
                         summary.ocrOnlyCount == pageCount -> {
                             extractedTextContent = ""
                             extractedDocument = null
@@ -302,6 +343,7 @@ class PdfExtractTextController(
                                 buttonLabel = activity.getString(activePreset.defaultActionLabelRes),
                             )
                         }
+
                         else -> {
                             extractedTextContent = ""
                             extractedDocument = null
@@ -313,7 +355,11 @@ class PdfExtractTextController(
                         }
                     }
                 } else {
-                    Toast.makeText(activity, "Failed to read PDF: ${probeRes.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        activity,
+                        "Failed to read PDF: ${probeRes.exceptionOrNull()?.message}",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -356,7 +402,8 @@ class PdfExtractTextController(
                 VfDialogOption(
                     title = label,
                     onClick = {
-                        selectedBackend = if (index == 1 && ocriaAvail != null) OcrBackendKind.OCRIA_OPENCV51 else OcrBackendKind.ML_KIT_ACTIVE
+                        selectedBackend =
+                            if (index == 1 && ocriaAvail != null) OcrBackendKind.OCRIA_OPENCV51 else OcrBackendKind.ML_KIT_ACTIVE
                         uiState = uiState.copy(engineLabel = currentEngineLabel())
                     },
                 )
@@ -395,7 +442,8 @@ class PdfExtractTextController(
         if (raw.isBlank()) return true to null
         val parsed = StructuredDocumentLayout.parsePageRange(raw, activeTotalPages)
         if (parsed.isFailure) {
-            Toast.makeText(activity, parsed.exceptionOrNull()?.message ?: "Invalid page range", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, parsed.exceptionOrNull()?.message ?: "Invalid page range", Toast.LENGTH_LONG)
+                .show()
             return false to null
         }
         return true to parsed.getOrNull()
@@ -424,6 +472,7 @@ class PdfExtractTextController(
         val title = activeSourceName
         val language = selectedLanguage
         val backend = selectedBackend
+        val ocrDpi = uiState.ocrDpi?.toFloat()
         extractionJob?.cancel()
         if (baseDocument == null) {
             extractedDocument = null
@@ -435,11 +484,18 @@ class PdfExtractTextController(
             bannerTitle = null,
             hasResults = false,
             isLoading = true,
+            progressPercent = 0,
             loadingStatus = if (backend == OcrBackendKind.OCRIA_OPENCV51) "Preparing OCRia-nano v1.5.2 native engine…" else "Preparing ${language.displayName} OCR & table detector…",
         )
 
         extractionJob = scope.launch(Dispatchers.IO) {
-            val processor = PdfOcrProcessor(activity, language, requestedBackend = backend, featureKind = activeFeatureKind())
+            val processor = PdfOcrProcessor(
+                activity,
+                language,
+                requestedBackend = backend,
+                featureKind = activeFeatureKind(),
+                requestedOcrDpi = ocrDpi
+            )
             try {
                 val result = processor.extractStructuredDocument(
                     sourceUris = uris,
@@ -453,7 +509,10 @@ class PdfExtractTextController(
                 ) { pct, msg ->
                     scope.launch(Dispatchers.Main) {
                         if (owner == generation && isExtracting) {
-                            uiState = uiState.copy(loadingStatus = "$msg ($pct%)")
+                            uiState = uiState.copy(
+                                loadingStatus = "$msg ($pct%)",
+                                progressPercent = pct.coerceIn(0, 100),
+                            )
                         }
                     }
                 }
@@ -463,7 +522,11 @@ class PdfExtractTextController(
                     uiState = uiState.copy(isLoading = false)
                     val freshDoc = result.getOrNull()
                     if (result.isFailure || freshDoc == null) {
-                        showActionBanner("Extraction Failed", result.exceptionOrNull()?.message ?: "Extraction failed", "Retry Scan")
+                        showActionBanner(
+                            "Extraction Failed",
+                            result.exceptionOrNull()?.message ?: "Extraction failed",
+                            "Retry Scan"
+                        )
                         return@withContext
                     }
                     if (pendingOpIdToClear != null) {
@@ -482,11 +545,17 @@ class PdfExtractTextController(
                     extractedDocument = doc
                     extractedTextContent = doc.fullText
 
-                    if (backend == OcrBackendKind.OCRIA_OPENCV51 && maybePromptForMissingPacks(doc, forceOcr, parsedRange)) {
+                    if (backend == OcrBackendKind.OCRIA_OPENCV51 && maybePromptForMissingPacks(
+                            doc,
+                            forceOcr,
+                            parsedRange
+                        )
+                    ) {
                         return@withContext
                     }
                     if (doc.fullText.isBlank() && doc.allTables.isEmpty()) {
-                        val summary = HybridPdfAssessor.formatActionableSummary(doc.allStructuredWarnings, doc.pages.size)
+                        val summary =
+                            HybridPdfAssessor.formatActionableSummary(doc.allStructuredWarnings, doc.pages.size)
                         showActionBanner(
                             title = "No Readable Text Detected",
                             body = summary.ifEmpty { "Pages may be blank, blurred, or contain unreadable handwriting. Try changing the OCR script or scanning a clearer page." },
@@ -518,7 +587,14 @@ class PdfExtractTextController(
         val feature = activeFeatureKind()
         val advisory = if (feature.benefitsFromDocIntelligenceHeuristics) {
             doc.pages.firstOrNull { it.regions.isNotEmpty() && it.widthPx > 0 && it.heightPx > 0 }?.let { sample ->
-                val boxes = sample.regions.map { StructureBox(it.bboxPx.left, it.bboxPx.top, it.bboxPx.right, it.bboxPx.bottom) }
+                val boxes = sample.regions.map {
+                    StructureBox(
+                        it.bboxPx.left,
+                        it.bboxPx.top,
+                        it.bboxPx.right,
+                        it.bboxPx.bottom
+                    )
+                }
                 OpenCvDocumentStructureDetector.analyzeStructureBoxes(
                     horizontalRuleCount = sample.horizontalRuleCount,
                     verticalRuleCount = sample.verticalRuleCount,
@@ -544,7 +620,8 @@ class PdfExtractTextController(
         if (!sessionAggregator.shouldPromptNow()) return false
 
         val combined = sessionAggregator.buildCombinedPrompt(feature)
-        val affectedPages = doc.pages.filter { p -> p.regions.any { it.status == OcrRegionStatus.MISSING_PACK } }.map { it.pageNumber - 1 }.distinct().sorted()
+        val affectedPages = doc.pages.filter { p -> p.regions.any { it.status == OcrRegionStatus.MISSING_PACK } }
+            .map { it.pageNumber - 1 }.distinct().sorted()
         val completedPages = doc.pages.count { p -> p.regions.none { it.status == OcrRegionStatus.MISSING_PACK } }
         val opId = currentOperationId
         val pending = OcrPendingOperation(
@@ -603,7 +680,8 @@ class PdfExtractTextController(
             if (rotatedCount > 0) append(" • $rotatedCount auto-rotated")
         }
         val structuredSummary = HybridPdfAssessor.formatActionableSummary(doc.allStructuredWarnings, doc.pages.size)
-        val fallbackWarnings = if (structuredSummary.isEmpty()) doc.warnings + doc.pages.flatMap { p -> p.warnings.map { "P${p.pageNumber}: $it" } } else emptyList()
+        val fallbackWarnings =
+            if (structuredSummary.isEmpty()) doc.warnings + doc.pages.flatMap { p -> p.warnings.map { "P${p.pageNumber}: $it" } } else emptyList()
         uiState = uiState.copy(
             bannerTitle = null,
             hasResults = true,
@@ -630,7 +708,6 @@ class PdfExtractTextController(
             Toast.makeText(activity, "No text to save", Toast.LENGTH_SHORT).show()
             return
         }
-        isSaved = true
         onSaveTextRequest(extractedTextContent.toByteArray(StandardCharsets.UTF_8), "${exportStem()}_extracted.txt")
     }
 
@@ -666,10 +743,11 @@ class PdfExtractTextController(
                 }
                 val fileToSave = temp
                 withContext(Dispatchers.Main) {
-                    if (owner != generation) { fileToSave.delete(); return@withContext }
+                    if (owner != generation) {
+                        fileToSave.delete(); return@withContext
+                    }
                     isExtracting = false
                     uiState = uiState.copy(isLoading = false)
-                    isSaved = true
                     handedOff = true
                     diskSave(fileToSave, fileName, mime)
                 }
@@ -701,12 +779,23 @@ class PdfExtractTextController(
         val fileName = "${exportStem()}_searchable.pdf"
         val language = selectedLanguage
         val backend = selectedBackend
+        val ocrDpi = uiState.ocrDpi?.toFloat()
         val owner = ++generation
         isExtracting = true
-        uiState = uiState.copy(isLoading = true, loadingStatus = "Building searchable PDF with table bookmarks…")
+        uiState = uiState.copy(
+            isLoading = true,
+            progressPercent = 0,
+            loadingStatus = "Building searchable PDF with table bookmarks…",
+        )
 
         extractionJob = scope.launch(Dispatchers.IO) {
-            val processor = PdfOcrProcessor(activity, language, requestedBackend = backend)
+            val processor = PdfOcrProcessor(
+                activity,
+                language,
+                requestedBackend = backend,
+                featureKind = activeFeatureKind(),
+                requestedOcrDpi = ocrDpi
+            )
             var temp: File? = null
             var handedOff = false
             try {
@@ -715,7 +804,10 @@ class PdfExtractTextController(
                 val progress: (Int, String) -> Unit = { pct, msg ->
                     scope.launch(Dispatchers.Main) {
                         if (owner == generation && isExtracting) {
-                            uiState = uiState.copy(loadingStatus = "$msg ($pct%)")
+                            uiState = uiState.copy(
+                                loadingStatus = "$msg ($pct%)",
+                                progressPercent = pct.coerceIn(0, 100),
+                            )
                         }
                     }
                 }
@@ -726,14 +818,16 @@ class PdfExtractTextController(
                 }
                 val fileToSave = temp
                 withContext(Dispatchers.Main) {
-                    if (owner != generation) { fileToSave.delete(); return@withContext }
+                    if (owner != generation) {
+                        fileToSave.delete(); return@withContext
+                    }
                     isExtracting = false
                     uiState = uiState.copy(isLoading = false)
                     if (!result.success) {
-                        Toast.makeText(activity, "Searchable PDF failed: ${result.errorMessage}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Searchable PDF failed: ${result.errorMessage}", Toast.LENGTH_LONG)
+                            .show()
                         return@withContext
                     }
-                    isSaved = true
                     handedOff = true
                     diskSave(fileToSave, fileName, "application/pdf")
                 }
@@ -753,6 +847,99 @@ class PdfExtractTextController(
         }
     }
 
+    private fun loadSourcePreview(pageIndex: Int) {
+        val uris = activeSourceUris
+        if (uris.isEmpty()) return
+        val isImages = activeSourceIsImages
+        val owner = sourceGeneration
+        previewJob?.cancel()
+        uiState = uiState.copy(isLoadingPreview = true, previewPageIndex = pageIndex.coerceAtLeast(0))
+
+        previewJob = scope.launch(Dispatchers.IO) {
+            val result: Pair<Int, Bitmap>? = try {
+                if (isImages) {
+                    val safeIdx = pageIndex.coerceIn(0, uris.lastIndex)
+                    val bmp = decodeBoundedImagePreview(uris[safeIdx], maxEdgePx = 1024)
+                    if (bmp != null) uris.size to bmp else null
+                } else {
+                    renderPdfPreviewWithPdfium(uris.first(), pageIndex, maxEdgePx = 1024f)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+
+            withContext(Dispatchers.Main) {
+                if (owner != sourceGeneration || activeSourceUris != uris) {
+                    result?.second?.takeUnless { it.isRecycled }?.recycle()
+                    return@withContext
+                }
+                if (result != null) {
+                    val (pageCount, bmp) = result
+                    val safeIdx = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                    val old = previewBitmap
+                    previewBitmap = bmp
+                    uiState = uiState.copy(
+                        previewBitmap = bmp,
+                        previewPageIndex = safeIdx,
+                        previewPageCount = pageCount,
+                        isLoadingPreview = false,
+                    )
+                    if (old !== bmp) old?.takeUnless { it.isRecycled }?.recycle()
+                } else {
+                    uiState = uiState.copy(isLoadingPreview = false)
+                }
+            }
+        }
+    }
+
+    private fun renderPdfPreviewWithPdfium(uri: Uri, pageIndex: Int, maxEdgePx: Float): Pair<Int, Bitmap>? {
+        var pfd: ParcelFileDescriptor? = activity.contentResolver.openFileDescriptor(uri, "r") ?: return null
+        var renderer: PdfRenderer? = null
+        try {
+            renderer = PdfRenderer(pfd!!)
+            // PdfRenderer owns pfd once constructed.
+            pfd = null
+            val pageCount = renderer.pageCount
+            if (pageCount <= 0) return null
+            val safeIdx = pageIndex.coerceIn(0, pageCount - 1)
+            renderer.openPage(safeIdx).use { page ->
+                val targetDpi = PdfFlattenPreviewSizing.dpi(page.width.toFloat(), page.height.toFloat(), maxEdgePx)
+                val scale = (targetDpi / 72f).coerceIn(0.25f, 3f)
+                val bmpW = (page.width * scale).toInt().coerceAtLeast(1)
+                val bmpH = (page.height * scale).toInt().coerceAtLeast(1)
+                val bitmap = createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                return pageCount to bitmap
+            }
+        } finally {
+            try {
+                renderer?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                pfd?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun decodeBoundedImagePreview(uri: Uri, maxEdgePx: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        if (srcW <= 0 || srcH <= 0) return null
+        var sample = 1
+        while (srcW / (sample * 2) >= maxEdgePx || srcH / (sample * 2) >= maxEdgePx) {
+            sample *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
+
     private fun exportStem(): String =
         activeSourceName.substringBeforeLast('.', activeSourceName)
             .replace(Regex("[^A-Za-z0-9._-]+"), "_")
@@ -766,7 +953,8 @@ class PdfExtractTextController(
                 val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (idx != -1 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         return name
     }
 }

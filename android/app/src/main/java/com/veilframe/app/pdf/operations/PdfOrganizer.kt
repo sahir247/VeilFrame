@@ -57,6 +57,7 @@ class PdfOrganizer {
                 ?: return@withContext Result.failure(IllegalStateException("Cannot open input file"))
             
             document = inputStream.use { PDDocument.load(it, MemoryUsageSetting.setupTempFileOnly()) }
+            requirePdfRewriteAllowed(document)
             val originalPageCount = document.numberOfPages
             if (originalPageCount == 0) return@withContext Result.failure(IllegalStateException("PDF has no pages"))
             

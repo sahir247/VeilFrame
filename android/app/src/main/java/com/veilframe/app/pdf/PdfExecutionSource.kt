@@ -40,6 +40,26 @@ internal class PdfExecutionSource private constructor(private val file: File) : 
             if (total == 0L || hash != expected) throw IOException("PDF changed since inspection; select it again")
         }
 
+        suspend fun hash(context: Context, uri: Uri): String {
+            val owner = currentCoroutineContext()
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open PDF")
+            input.use { source ->
+                while (true) {
+                    owner.ensureActive()
+                    val n = source.read(buffer)
+                    if (n < 0) break
+                    if (n == 0) throw IOException("PDF source stopped making read progress")
+                    total += n
+                    digest.update(buffer, 0, n)
+                }
+            }
+            if (total == 0L) throw IOException("Selected PDF is empty")
+            return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 255) }
+        }
+
         suspend fun open(context: Context, uri: Uri, expected: String): PdfExecutionSource {
             val owner = currentCoroutineContext()
             val file = File.createTempFile("quick_source_", ".pdf", context.cacheDir)

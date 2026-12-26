@@ -1,5 +1,6 @@
 package com.veilframe.app.pdf.operations
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -29,7 +30,31 @@ class HtmlToPdfSecurityTest {
             assertThrows("Expected block for $url", IllegalArgumentException::class.java) {
                 HtmlToPdfConverter.validatePublicWebUrl(url)
             }
+            assertThrows("Expected syntax-only block for $url", IllegalArgumentException::class.java) {
+                HtmlToPdfConverter.validatePublicWebUrlSyntax(url)
+            }
         }
+    }
+
+    @Test
+    fun `syntax check allows public hostnames without DNS and detects private IP literals`() {
+        val ok = HtmlToPdfConverter.validatePublicWebUrlSyntax("https://example.com/docs/page?a=1")
+        assertEquals("example.com", ok.host)
+        assertTrue(HtmlToPdfConverter.isNumericIpLiteral("127.0.0.1"))
+        assertTrue(HtmlToPdfConverter.isNumericIpLiteral("[::1]"))
+        assertFalse(HtmlToPdfConverter.isNumericIpLiteral("example.com"))
+        assertTrue(HtmlToPdfConverter.isAllowedInlineHtmlSubresource("data:image/png;base64,AAA"))
+        assertTrue(HtmlToPdfConverter.isAllowedInlineHtmlSubresource("about:blank"))
+        assertFalse(HtmlToPdfConverter.isAllowedInlineHtmlSubresource("http://127.0.0.1/x.png"))
+        assertFalse(HtmlToPdfConverter.isAllowedInlineHtmlSubresource("file:///sdcard/secret.txt"))
+    }
+
+    @Test
+    fun `page count rounds up partial trailing pages`() {
+        assertEquals(1, HtmlToPdfConverter.calculatePageCount(0, 1263))
+        assertEquals(1, HtmlToPdfConverter.calculatePageCount(1263, 1263))
+        assertEquals(2, HtmlToPdfConverter.calculatePageCount(1264, 1263))
+        assertEquals(3, HtmlToPdfConverter.calculatePageCount(2600, 1263))
     }
 
     @Test

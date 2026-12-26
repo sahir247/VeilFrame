@@ -1,7 +1,6 @@
 package com.veilframe.app.pdf
 
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -10,12 +9,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.PdfWatermarker
 import com.veilframe.app.pdf.operations.WatermarkConfig
-import com.veilframe.app.pdf.operations.WatermarkFillPattern
 import com.veilframe.app.pdf.operations.WatermarkType
 import com.veilframe.app.ui.compose.pdf.PdfWatermarkComposeScreen
 import com.veilframe.app.ui.compose.pdf.PdfWatermarkUiState
@@ -30,8 +26,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Controller orchestrating live interactive PDF watermarking, multi-angle security mesh,
- * real-time opacity/angle/font-size controls, and Compose M3 Expressive UI.
+ * Controller orchestrating live interactive PDF watermarking with PDFium preview rendering,
+ * multi-angle security mesh, color presets, page-range targeting, multi-page preview navigation,
+ * and Compose M3 Expressive UI.
  */
 class PdfWatermarkController(
     private val activity: AppCompatActivity,
@@ -55,12 +52,20 @@ class PdfWatermarkController(
     private var isApplying: Boolean = false
     private var isSaved: Boolean = false
     private var totalPages: Int = 1
+    private var generation: Long = 0L
 
     override fun hasPickedMedia(): Boolean = activePdfUri != null
     override fun hasUnsavedWork(): Boolean = activePdfUri != null && !isSaved
     override val isProcessing: Boolean get() = isApplying
 
+    fun onSaveResult(success: Boolean) {
+        if (success) {
+            isSaved = true
+        }
+    }
+
     override fun discardAndReleaseAllResources() {
+        generation++
         taskTracker.cancelAll()
         previewJob?.cancel()
         val oldLive = livePreviewBitmap
@@ -72,6 +77,7 @@ class PdfWatermarkController(
         oldBase?.takeUnless { it.isRecycled }?.recycle()
         activePdfUri = null
         activePdfName = "document.pdf"
+        totalPages = 1
         isApplying = false
         isSaved = false
     }
@@ -86,23 +92,55 @@ class PdfWatermarkController(
                     onPickPdf = onPickPdfRequest,
                     onTextChange = {
                         uiState = uiState.copy(text = it)
+                        isSaved = false
                         triggerLivePreviewUpdate()
                     },
                     onOpacityChange = {
                         uiState = uiState.copy(opacityPercent = it)
+                        isSaved = false
                         triggerLivePreviewUpdate()
                     },
                     onAngleChange = {
                         uiState = uiState.copy(angleDegrees = it)
+                        isSaved = false
                         triggerLivePreviewUpdate()
                     },
                     onFontSizeChange = {
                         uiState = uiState.copy(fontSizePt = it)
+                        isSaved = false
                         triggerLivePreviewUpdate()
                     },
                     onPatternChange = {
                         uiState = uiState.copy(pattern = it)
+                        isSaved = false
                         triggerLivePreviewUpdate()
+                    },
+                    onColorChange = {
+                        uiState = uiState.copy(colorHex = it)
+                        isSaved = false
+                        triggerLivePreviewUpdate()
+                    },
+                    onApplyToAllPagesChange = {
+                        uiState = uiState.copy(applyToAllPages = it)
+                        isSaved = false
+                    },
+                    onPageRangeTextChange = {
+                        uiState = uiState.copy(pageRangeText = it)
+                        isSaved = false
+                    },
+                    onPrevPage = {
+                        val uri = activePdfUri ?: return@PdfWatermarkComposeScreen
+                        if (uiState.pageIndex > 0) {
+                            uiState = uiState.copy(pageIndex = uiState.pageIndex - 1, isLoadingPreview = true)
+                            renderBasePagePreview(uri, uiState.pageIndex)
+                        }
+                    },
+                    onNextPage = {
+                        val uri = activePdfUri ?: return@PdfWatermarkComposeScreen
+                        if (uiState.pageIndex < totalPages - 1) {
+                            uiState = uiState.copy(pageIndex = uiState.pageIndex + 1, isLoadingPreview = true)
+                            renderBasePagePreview(uri, uiState.pageIndex)
+                        }
                     },
                     onApplyAndExport = ::applyAndExport,
                 )
@@ -111,6 +149,7 @@ class PdfWatermarkController(
     }
 
     fun onPdfSelected(uri: Uri) {
+        generation++
         taskTracker.cancelAll()
         previewJob = null
         val oldLive = livePreviewBitmap
@@ -126,76 +165,107 @@ class PdfWatermarkController(
             fileName = activePdfName,
             meta = "Rendering preview…",
             pageIndicator = "",
+            pageIndex = 0,
+            pageCount = 0,
             previewBitmap = null,
             isLoadingPreview = true,
             isApplying = false,
         )
         oldLive?.takeUnless { it.isRecycled }?.recycle()
         oldBase?.takeUnless { it.isRecycled }?.recycle()
-        renderBasePagePreview(uri)
+        renderBasePagePreview(uri, 0)
     }
 
-    private fun renderBasePagePreview(uri: Uri) {
+    private fun renderBasePagePreview(uri: Uri, pageIndex: Int) {
+        val owner = generation
         taskTracker.launch(Dispatchers.IO) {
+            var tempFile: File? = null
+            var displayed = false
+            var renderedBmp: Bitmap? = null
             try {
-                val preview = activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    PDDocument.load(stream).use { document ->
-                        val pageCount = document.numberOfPages
-                        require(pageCount > 0) { "PDF contains no pages" }
-                        val box = document.getPage(0).mediaBox
-                        val dpi = PdfFlattenPreviewSizing.dpi(box.width, box.height)
-                        pageCount to PDFRenderer(document).renderImageWithDPI(0, dpi)
-                    }
+                tempFile = File.createTempFile("wm_preview_", ".pdf", activity.cacheDir)
+                activity.contentResolver.openInputStream(uri)?.use { input ->
+                    tempFile.outputStream().buffered().use { output -> input.copyTo(output) }
                 } ?: throw java.io.IOException("Unable to open PDF for preview")
 
-                val (pageCount, bitmap) = preview
-                var displayed = false
-                try {
-                    withContext(Dispatchers.Main) {
-                        totalPages = pageCount
-                        basePageBitmap = bitmap
-                        displayed = true
-                        uiState = uiState.copy(
-                            meta = "$pageCount pages • Page 1 preview ready",
-                            pageIndicator = "PAGE 1 OF $pageCount",
-                            isLoadingPreview = false,
-                        )
-                        triggerLivePreviewUpdate()
-                    }
-                } finally {
-                    if (!displayed) bitmap.recycle()
-                }
-            } catch (e: Exception) {
+                val (pageCount, bitmap) = PdfFlattenPreviewSizing.renderPageWithPdfium(tempFile, pageIndex)
+                renderedBmp = bitmap
+                val safeIndex = pageIndex.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+
                 withContext(Dispatchers.Main) {
+                    if (owner != generation || activePdfUri != uri) return@withContext
+                    val oldBase = basePageBitmap
+                    totalPages = pageCount
+                    basePageBitmap = bitmap
+                    displayed = true
                     uiState = uiState.copy(
-                        meta = "Failed to render preview: ${e.message}",
+                        meta = "$pageCount page${if (pageCount == 1) "" else "s"} • Page ${safeIndex + 1} preview ready",
+                        pageIndicator = "PAGE ${safeIndex + 1} OF $pageCount",
+                        pageIndex = safeIndex,
+                        pageCount = pageCount,
                         isLoadingPreview = false,
                     )
+                    oldBase?.takeUnless { it.isRecycled }?.recycle()
+                    triggerLivePreviewUpdate()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (owner == generation) {
+                        uiState = uiState.copy(
+                            meta = "Failed to render preview: ${e.message}",
+                            isLoadingPreview = false,
+                        )
+                    }
+                }
+            } finally {
+                tempFile?.delete()
+                if (!displayed) renderedBmp?.takeUnless { it.isRecycled }?.recycle()
             }
         }
     }
 
-    private fun getCurrentConfig(): WatermarkConfig {
+    private fun getCurrentConfig(): WatermarkConfig? {
         val rawText = uiState.text.trim()
         val content = rawText.ifEmpty { "CONFIDENTIAL" }
+        val specificPages = if (uiState.applyToAllPages) {
+            emptyList()
+        } else {
+            val parsed = PdfPageSequenceParser.parse(uiState.pageRangeText, totalPages)
+            if (parsed.isEmpty()) return null
+            parsed.map { it - 1 }
+        }
         return WatermarkConfig(
             type = WatermarkType.Text(
                 content = content,
                 fontSize = uiState.fontSizePt,
                 rotation = uiState.angleDegrees,
-                colorHex = Color.DKGRAY,
+                colorHex = uiState.colorHex,
             ),
             pattern = uiState.pattern,
             opacity = (uiState.opacityPercent / 100f).coerceIn(0.05f, 1.0f),
-            applyToAllPages = true,
+            applyToAllPages = uiState.applyToAllPages,
+            specificPages = specificPages,
         )
     }
 
     private fun triggerLivePreviewUpdate() {
         val bmp = basePageBitmap ?: return
-        val config = getCurrentConfig()
+        val rawText = uiState.text.trim().ifEmpty { "CONFIDENTIAL" }
+        val config = WatermarkConfig(
+            type = WatermarkType.Text(
+                content = rawText,
+                fontSize = uiState.fontSizePt,
+                rotation = uiState.angleDegrees,
+                colorHex = uiState.colorHex,
+            ),
+            pattern = uiState.pattern,
+            opacity = (uiState.opacityPercent / 100f).coerceIn(0.05f, 1.0f),
+            applyToAllPages = true,
+        )
         previewJob?.cancel()
+        val owner = generation
         previewJob = taskTracker.launch(Dispatchers.Default) {
             var rendered: Bitmap? = null
             try {
@@ -203,6 +273,7 @@ class PdfWatermarkController(
                 if (bmp.isRecycled) return@launch
                 rendered = pdfWatermarker.renderLivePreview(bmp, config)
                 withContext(Dispatchers.Main) {
+                    if (owner != generation) return@withContext
                     val previous = livePreviewBitmap
                     livePreviewBitmap = rendered
                     uiState = uiState.copy(previewBitmap = rendered)
@@ -222,9 +293,14 @@ class PdfWatermarkController(
     private fun applyAndExport() {
         val uri = activePdfUri ?: return
         if (isApplying) return
+        val config = getCurrentConfig()
+        if (config == null) {
+            Toast.makeText(activity, "Enter valid page numbers between 1 and $totalPages", Toast.LENGTH_LONG).show()
+            return
+        }
+        val owner = generation
         isApplying = true
         uiState = uiState.copy(isApplying = true)
-        val config = getCurrentConfig()
 
         taskTracker.launch(Dispatchers.IO) {
             var tempOut: File? = null
@@ -241,6 +317,10 @@ class PdfWatermarkController(
                 val outputBytes = if (complete && onSaveFileFromDiskRequest == null) outputFile.readBytes() else null
 
                 withContext(Dispatchers.Main) {
+                    if (owner != generation) {
+                        outputFile.delete()
+                        return@withContext
+                    }
                     isApplying = false
                     uiState = uiState.copy(isApplying = false)
                     if (complete) {
@@ -252,7 +332,6 @@ class PdfWatermarkController(
                         } else {
                             onSavePdfRequest(requireNotNull(outputBytes), exportName)
                         }
-                        isSaved = true
                     } else {
                         Toast.makeText(activity, result.errorMessage ?: "Failed to watermark document", Toast.LENGTH_LONG).show()
                     }
@@ -261,9 +340,11 @@ class PdfWatermarkController(
                 throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    isApplying = false
-                    uiState = uiState.copy(isApplying = false)
-                    Toast.makeText(activity, "Watermarking failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    if (owner == generation) {
+                        isApplying = false
+                        uiState = uiState.copy(isApplying = false)
+                        Toast.makeText(activity, "Watermarking failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
             } finally {
                 tempOut?.delete()

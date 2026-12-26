@@ -1,5 +1,6 @@
 package com.veilframe.app.pdf
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -185,26 +186,33 @@ class PdfUnlockController(
         }
     }
 
-    private fun showPasswordDialog(bytes: ByteArray, fileName: String) {
+    private fun showPasswordDialog(bytes: ByteArray, fileName: String, initialError: String? = null) {
         val expectedGeneration = sourceGeneration
-        showPasswordDialogForSource { password ->
+        showPasswordDialogForSource(initialError = initialError) { password, handle ->
             if (sourceGeneration == expectedGeneration && originalPdfBytes === bytes) {
-                executeUnlock(bytes, fileName, password)
+                executeUnlock(bytes, fileName, password, passwordDialogHandle = handle)
+            } else {
+                handle.dialog.dismiss()
             }
         }
     }
 
-    private fun showPasswordDialogForUri(uri: Uri, fileName: String) {
+    private fun showPasswordDialogForUri(uri: Uri, fileName: String, initialError: String? = null) {
         val expectedGeneration = sourceGeneration
-        showPasswordDialogForSource { password ->
+        showPasswordDialogForSource(initialError = initialError) { password, handle ->
             if (sourceGeneration == expectedGeneration && originalPdfUri == uri) {
-                executeUnlockFromUri(uri, fileName, password)
+                executeUnlockFromUri(uri, fileName, password, passwordDialogHandle = handle)
+            } else {
+                handle.dialog.dismiss()
             }
         }
     }
 
-    private fun showPasswordDialogForSource(unlock: (String) -> Unit) {
-        showPdfPasswordComposeDialog(
+    private fun showPasswordDialogForSource(
+        initialError: String? = null,
+        unlock: (String, com.veilframe.app.ui.compose.pdf.PdfPasswordDialogHandle) -> Unit,
+    ) {
+        val dialogHandle = showPdfPasswordComposeDialog(
             activity = activity,
             title = "Unlock PDF Document",
             prompt = "Enter the PDF password to remove encryption and password restrictions.",
@@ -215,12 +223,18 @@ class PdfUnlockController(
                 return@showPdfPasswordComposeDialog
             }
             handle.setError(null)
-            handle.dialog.dismiss()
-            unlock(pwd)
+            handle.setBusy(true)
+            unlock(pwd, handle)
         }
+        if (initialError != null) dialogHandle.setError(initialError)
     }
 
-    private fun executeUnlock(bytes: ByteArray, fileName: String, password: String) {
+    private fun executeUnlock(
+        bytes: ByteArray,
+        fileName: String,
+        password: String,
+        passwordDialogHandle: com.veilframe.app.ui.compose.pdf.PdfPasswordDialogHandle? = null,
+    ) {
         val generation = sourceGeneration
         activeJob?.cancel()
         isUnlocking = true
@@ -230,20 +244,27 @@ class PdfUnlockController(
             val result = PdfUnlockEngine.unlockPdf(bytes, password)
             if (sourceGeneration != generation || originalPdfBytes !== bytes) {
                 result.getOrNull()?.previewBitmap?.recycle()
+                passwordDialogHandle?.dialog?.dismiss()
                 return@launch
             }
             isUnlocking = false
 
             result.onSuccess { res ->
+                passwordDialogHandle?.dialog?.dismiss()
                 unlockedResult = res
                 val old = currentPreviewBitmap
                 currentPreviewBitmap = res.previewBitmap
+                val securityLabel = if (password.isEmpty()) {
+                    "No open password detected • Permissions normalized & unrestricted"
+                } else {
+                    "Protection: Fully Stripped • Permissions: Unrestricted Access"
+                }
                 uiState = PdfUnlockUiState(
                     hasDocument = true,
                     fileName = fileName,
                     pageCountLabel = "${res.pageCount} page${if (res.pageCount != 1) "s" else ""}",
-                    securityDetails = "Protection: Fully Stripped • Permissions: Unrestricted Access",
-                    sizeDetails = "Encrypted: ${formatFileSize(res.originalSizeBytes)} • Unlocked: ${formatFileSize(res.unlockedSizeBytes)}",
+                    securityDetails = securityLabel,
+                    sizeDetails = "Source: ${formatFileSize(res.originalSizeBytes)} • Unlocked: ${formatFileSize(res.unlockedSizeBytes)}",
                     previewBitmap = res.previewBitmap,
                     isLoading = false,
                     isUnlocked = true,
@@ -252,16 +273,26 @@ class PdfUnlockController(
             }.onFailure { err ->
                 uiState = uiState.copy(isLoading = false)
                 if (err.message?.contains("password", ignoreCase = true) == true) {
-                    Toast.makeText(activity, "Incorrect password. Please try again.", Toast.LENGTH_SHORT).show()
-                    showPasswordDialog(bytes, fileName)
+                    if (passwordDialogHandle != null && passwordDialogHandle.dialog.isShowing) {
+                        passwordDialogHandle.setBusy(false)
+                        passwordDialogHandle.setError("Incorrect password. Please try again.")
+                    } else {
+                        showPasswordDialog(bytes, fileName, initialError = "Incorrect password. Please try again.")
+                    }
                 } else {
+                    passwordDialogHandle?.dialog?.dismiss()
                     Toast.makeText(activity, "Failed to decrypt PDF: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
 
-    private fun executeUnlockFromUri(uri: Uri, fileName: String, password: String) {
+    private fun executeUnlockFromUri(
+        uri: Uri,
+        fileName: String,
+        password: String,
+        passwordDialogHandle: com.veilframe.app.ui.compose.pdf.PdfPasswordDialogHandle? = null,
+    ) {
         val generation = sourceGeneration
         activeJob?.cancel()
         unlockedResult = null
@@ -299,18 +330,27 @@ class PdfUnlockController(
                     pageCount to inputLength
                 }
                 val file = requireNotNull(tempFile)
-                if (originalPdfUri != uri || sourceGeneration != generation) return@launch
+                if (originalPdfUri != uri || sourceGeneration != generation) {
+                    passwordDialogHandle?.dialog?.dismiss()
+                    return@launch
+                }
+                passwordDialogHandle?.dialog?.dismiss()
                 unlockedPdfFile = file
                 val old = currentPreviewBitmap
                 currentPreviewBitmap = preview
                 accepted = true
                 val origLabel = if (originalLength >= 0L) formatFileSize(originalLength) else "Unknown"
+                val securityLabel = if (password.isEmpty()) {
+                    "No open password detected • Permissions normalized & unrestricted"
+                } else {
+                    "Protection: Fully Stripped • Permissions: Unrestricted Access"
+                }
                 uiState = PdfUnlockUiState(
                     hasDocument = true,
                     fileName = fileName,
                     pageCountLabel = "$pages page${if (pages != 1) "s" else ""}",
-                    securityDetails = "Protection: Fully Stripped • Permissions: Unrestricted Access",
-                    sizeDetails = "Encrypted: $origLabel • Unlocked: ${formatFileSize(file.length())}",
+                    securityDetails = securityLabel,
+                    sizeDetails = "Source: $origLabel • Unlocked: ${formatFileSize(file.length())}",
                     previewBitmap = preview,
                     isLoading = false,
                     isUnlocked = true,
@@ -323,9 +363,14 @@ class PdfUnlockController(
                     if (e.message?.contains("password", ignoreCase = true) == true ||
                         e.message?.contains("decrypt", ignoreCase = true) == true
                     ) {
-                        Toast.makeText(activity, "Incorrect password. Please try again.", Toast.LENGTH_SHORT).show()
-                        showPasswordDialogForUri(uri, fileName)
+                        if (passwordDialogHandle != null && passwordDialogHandle.dialog.isShowing) {
+                            passwordDialogHandle.setBusy(false)
+                            passwordDialogHandle.setError("Incorrect password. Please try again.")
+                        } else {
+                            showPasswordDialogForUri(uri, fileName, initialError = "Incorrect password. Please try again.")
+                        }
                     } else {
+                        passwordDialogHandle?.dialog?.dismiss()
                         Toast.makeText(activity, "Failed to unlock PDF: ${e.message}", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -398,6 +443,7 @@ class PdfUnlockController(
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/pdf"
                     putExtra(Intent.EXTRA_STREAM, shareUri)
+                    clipData = ClipData.newRawUri("Unlocked PDF", shareUri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 withContext(Dispatchers.Main) {

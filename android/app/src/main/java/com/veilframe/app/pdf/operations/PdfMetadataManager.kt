@@ -256,6 +256,8 @@ class PdfMetadataManager {
             
             // Update modification date
             info.modificationDate = Calendar.getInstance()
+            // Remove stale catalog XMP so viewers preferring XMP do not show outdated values.
+            document.documentCatalog.cosObject.removeItem(COSName.METADATA)
             
             onProgress(0.7f)
             
@@ -272,7 +274,8 @@ class PdfMetadataManager {
                     !same(actual.subject, metadata.subject) ||
                     !same(actual.keywords, metadata.keywords) ||
                     !same(actual.creator, metadata.creator) ||
-                    !same(actual.producer, metadata.producer)) {
+                    !same(actual.producer, metadata.producer) ||
+                    saved.documentCatalog.cosObject.getItem(COSName.METADATA) != null) {
                     throw IOException("Updated PDF metadata failed serialized verification")
                 }
             }) {

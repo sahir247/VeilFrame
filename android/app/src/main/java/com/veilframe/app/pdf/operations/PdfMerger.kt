@@ -181,7 +181,11 @@ class PdfMerger {
      * Convert bitmap into a PDF page and add to PDDocument maintaining aspect ratio.
      */
     private fun addImagePageToDocument(document: PDDocument, bitmap: Bitmap) {
-        val pageRect = PDRectangle.A4
+        val pageRect = if (bitmap.width > bitmap.height) {
+            PDRectangle(PDRectangle.A4.height, PDRectangle.A4.width)
+        } else {
+            PDRectangle.A4
+        }
         val page = PDPage(pageRect)
         document.addPage(page)
 

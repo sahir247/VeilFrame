@@ -3,6 +3,7 @@ package com.veilframe.app.pdf.operations
 import android.content.Context
 import android.net.Uri
 import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
@@ -14,6 +15,8 @@ import com.tom_roush.pdfbox.pdmodel.interactive.form.PDListBox
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDRadioButton
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDVariableText
+import com.veilframe.app.pdf.PdfFileExport
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -138,8 +141,7 @@ class PdfFormFiller {
                     errorMessage = "Cannot open PDF file"
                 )
             
-            document = PDDocument.load(inputStream)
-            inputStream.close()
+            document = inputStream.use { PDDocument.load(it, MemoryUsageSetting.setupTempFileOnly()) }
             
             val acroForm: PDAcroForm? = document.documentCatalog.getAcroForm(null)
             
@@ -184,6 +186,9 @@ class PdfFormFiller {
                 fillableFields = fillableCount
             )
             
+        } catch (cancelled: CancellationException) {
+            document?.close()
+            throw cancelled
         } catch (e: IOException) {
             document?.close()
             FormAnalysisResult(
@@ -236,8 +241,8 @@ class PdfFormFiller {
                     errorMessage = "Cannot open source PDF"
                 )
             
-            document = PDDocument.load(inputStream)
-            inputStream.close()
+            document = inputStream.use { PDDocument.load(it, MemoryUsageSetting.setupTempFileOnly()) }
+            requirePdfRewriteAllowed(document)
             
             progressCallback(20)
             
@@ -281,10 +286,10 @@ class PdfFormFiller {
             
             progressCallback(85)
             
-            // Save the document
-            context.contentResolver.openOutputStream(outputUri)?.use { outputStream ->
+            // Save the document with truncation so overwrites never leave trailing bytes
+            PdfFileExport.openTruncatingOutputStream(context.contentResolver, outputUri).use { outputStream ->
                 document.save(outputStream)
-            outputStream.flush()
+                outputStream.flush()
             }
             
             document.close()
@@ -295,6 +300,9 @@ class PdfFormFiller {
                 fieldsUpdated = fieldsUpdated
             )
             
+        } catch (cancelled: CancellationException) {
+            document?.close()
+            throw cancelled
         } catch (e: IOException) {
             document?.close()
             FormFillResult(
@@ -327,7 +335,8 @@ class PdfFormFiller {
             val inputStream = context.contentResolver.openInputStream(inputUri)
                 ?: return@withContext FormFillResult(false, 0, "Cannot open source PDF")
             inputStream.use { source ->
-                PDDocument.load(source).use { document ->
+                PDDocument.load(source, MemoryUsageSetting.setupTempFileOnly()).use { document ->
+                    requirePdfRewriteAllowed(document)
                     val acroForm = document.documentCatalog.getAcroForm(null)
                         ?: return@withContext FormFillResult(false, 0, "PDF has no AcroForm fields")
                     if (acroForm.fields.isEmpty()) {
@@ -350,6 +359,8 @@ class PdfFormFiller {
                     FormFillResult(true, updated)
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: IOException) {
             FormFillResult(false, 0, "IO Error: ${e.message}")
         } catch (e: Exception) {

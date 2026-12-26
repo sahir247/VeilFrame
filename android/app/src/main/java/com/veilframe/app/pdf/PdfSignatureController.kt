@@ -1,5 +1,6 @@
 package com.veilframe.app.pdf
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -67,12 +68,23 @@ class PdfSignatureController(
     private var isWorking: Boolean = false
     private var isSaved: Boolean = false
     private var activeJob: Job? = null
+    private var sourceGeneration = 0L
+    private var pendingSaveGeneration: Long? = null
 
     override fun hasPickedMedia(): Boolean = currentPdfBytes != null
     override fun hasUnsavedWork(): Boolean = currentInspectionReport != null && !isSaved
     override val isProcessing: Boolean get() = isWorking
 
+    fun onSaveResult(success: Boolean) {
+        if (pendingSaveGeneration == sourceGeneration && hasPickedMedia() && success) {
+            isSaved = true
+        }
+        pendingSaveGeneration = null
+    }
+
     override fun discardAndReleaseAllResources() {
+        sourceGeneration++
+        pendingSaveGeneration = null
         taskTracker.cancelAll()
         activeJob?.cancel()
         activeJob = null
@@ -120,6 +132,8 @@ class PdfSignatureController(
     }
 
     fun handlePdfSelected(uri: Uri) {
+        val generation = ++sourceGeneration
+        pendingSaveGeneration = null
         taskTracker.cancelAll()
         activeJob = null
         val old = currentPreviewBitmap
@@ -137,6 +151,7 @@ class PdfSignatureController(
             val readResult = PdfFileExport.readUriBytesBounded(activity, uri)
             val fileName = queryDisplayName(uri) ?: "signed_document.pdf"
             withContext(Dispatchers.Main) {
+                if (generation != sourceGeneration) return@withContext
                 when (readResult) {
                     is PdfFileExport.BoundedBytesResult.TooLarge -> {
                         uiState = PdfSignatureUiState()
@@ -161,6 +176,8 @@ class PdfSignatureController(
     }
 
     fun loadPdfBytes(bytes: ByteArray, fileName: String, password: String = "") {
+        val generation = ++sourceGeneration
+        pendingSaveGeneration = null
         currentPdfBytes = bytes
         currentPdfName = fileName
         currentPassword = password
@@ -176,6 +193,7 @@ class PdfSignatureController(
         taskTracker.launch(Dispatchers.IO) {
             val check = PdfUnlockEngine.checkEncryption(bytes)
             withContext(Dispatchers.Main) {
+                if (generation != sourceGeneration || currentPdfBytes !== bytes) return@withContext
                 uiState = uiState.copy(isLoading = false)
                 when (check) {
                     is PdfInitialCheck.PasswordRequired -> showPasswordDialog(bytes, fileName)
@@ -189,20 +207,36 @@ class PdfSignatureController(
         }
     }
 
-    private fun showPasswordDialog(bytes: ByteArray, fileName: String) {
-        showPdfPasswordComposeDialog(
+    private fun showPasswordDialog(bytes: ByteArray, fileName: String, initialError: String? = null) {
+        val expectedGeneration = sourceGeneration
+        val dialogHandle = showPdfPasswordComposeDialog(
             activity = activity,
             title = "Protected Document",
             prompt = "This document is password protected. Enter the password to verify its signatures.",
             confirmLabel = "Verify",
         ) { pwd, handle ->
+            if (pwd.isEmpty()) {
+                handle.setError("Please enter the document password.")
+                return@showPdfPasswordComposeDialog
+            }
+            if (expectedGeneration != sourceGeneration || currentPdfBytes !== bytes) {
+                handle.dialog.dismiss()
+                return@showPdfPasswordComposeDialog
+            }
             handle.setError(null)
-            handle.dialog.dismiss()
-            runInspection(bytes, fileName, pwd)
+            handle.setBusy(true)
+            runInspection(bytes, fileName, pwd, passwordDialogHandle = handle)
         }
+        if (initialError != null) dialogHandle.setError(initialError)
     }
 
-    private fun runInspection(bytes: ByteArray, fileName: String, password: String) {
+    private fun runInspection(
+        bytes: ByteArray,
+        fileName: String,
+        password: String,
+        passwordDialogHandle: com.veilframe.app.ui.compose.pdf.PdfPasswordDialogHandle? = null,
+    ) {
+        val generation = sourceGeneration
         activeJob?.cancel()
         isWorking = true
         currentPassword = password
@@ -210,9 +244,15 @@ class PdfSignatureController(
 
         activeJob = taskTracker.launch {
             val result = engine.inspectPdf(bytes, password)
+            if (generation != sourceGeneration || currentPdfBytes !== bytes) {
+                result.getOrNull()?.previewBitmap?.takeUnless { it.isRecycled }?.recycle()
+                passwordDialogHandle?.dialog?.dismiss()
+                return@launch
+            }
             isWorking = false
 
             result.onSuccess { report ->
+                passwordDialogHandle?.dialog?.dismiss()
                 currentInspectionReport = report
                 val old = currentPreviewBitmap
                 currentPreviewBitmap = report.previewBitmap
@@ -259,7 +299,12 @@ class PdfSignatureController(
                         !sig.isCryptoValid || !sig.isByteRangePlausible ->
                             Triple("Invalid (Corrupted or altered)", VfStatusTone.ERROR, false)
                         sig.isFullyVerified -> {
-                            val rootName = if (sig.isPinned) "User Pinned" else "CCA India Trusted"
+                            val rootName = if (sig.isPinned) {
+                                "User Pinned"
+                            } else {
+                                val issuerCn = extractCn(sig.certificate?.issuerX500Principal?.name)
+                                if (!issuerCn.isNullOrBlank()) "Trusted Root ($issuerCn)" else "Trusted Root"
+                            }
                             Triple("Valid • $rootName", VfStatusTone.SUCCESS, false)
                         }
                         else -> Triple("Valid • Unknown Trust Authority", VfStatusTone.WARNING, sig.certificate != null)
@@ -293,9 +338,14 @@ class PdfSignatureController(
             }.onFailure { err ->
                 uiState = uiState.copy(isLoading = false)
                 if (err is InvalidPasswordException) {
-                    Toast.makeText(activity, "Incorrect document password.", Toast.LENGTH_SHORT).show()
-                    showPasswordDialog(bytes, fileName)
+                    if (passwordDialogHandle != null && passwordDialogHandle.dialog.isShowing) {
+                        passwordDialogHandle.setBusy(false)
+                        passwordDialogHandle.setError("Incorrect document password. Please try again.")
+                    } else {
+                        showPasswordDialog(bytes, fileName, initialError = "Incorrect document password. Please try again.")
+                    }
                 } else {
+                    passwordDialogHandle?.dialog?.dismiss()
                     Toast.makeText(activity, "Error inspecting signatures: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
@@ -399,6 +449,8 @@ class PdfSignatureController(
 
     private fun saveValidatedPdf() {
         val bytes = currentPdfBytes ?: return
+        if (pendingSaveGeneration != null || isWorking) return
+        val generation = sourceGeneration
         val outName = if (currentPdfName.endsWith(".pdf", ignoreCase = true)) {
             currentPdfName.substring(0, currentPdfName.length - 4) + "_validated.pdf"
         } else {
@@ -407,24 +459,42 @@ class PdfSignatureController(
         isWorking = true
         uiState = uiState.copy(isLoading = true)
         taskTracker.launch {
-            val rectified = rectifiedPdfBytes ?: (engine.rectifyAndSave(bytes, currentPassword).getOrNull() ?: bytes)
-            rectifiedPdfBytes = rectified
+            val rectifyResult = rectifiedPdfBytes?.let { Result.success(it) }
+                ?: engine.rectifyAndSave(bytes, currentPassword)
+            if (generation != sourceGeneration || currentPdfBytes !== bytes) return@launch
             isWorking = false
             uiState = uiState.copy(isLoading = false)
-            isSaved = true
+            val rectified = rectifyResult.getOrNull()
+            if (rectified == null || rectified.isEmpty()) {
+                val reason = rectifyResult.exceptionOrNull()?.message ?: "Unknown validation stamping error"
+                Toast.makeText(activity, "Cannot generate validated copy: $reason", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            rectifiedPdfBytes = rectified
+            pendingSaveGeneration = generation
             onSavePdfRequest(rectified, outName)
         }
     }
 
     private fun shareValidatedPdf() {
         val bytes = currentPdfBytes ?: return
+        if (isWorking) return
+        val generation = sourceGeneration
         isWorking = true
         uiState = uiState.copy(isLoading = true)
         taskTracker.launch {
-            val rectified = rectifiedPdfBytes ?: (engine.rectifyAndSave(bytes, currentPassword).getOrNull() ?: bytes)
-            rectifiedPdfBytes = rectified
+            val rectifyResult = rectifiedPdfBytes?.let { Result.success(it) }
+                ?: engine.rectifyAndSave(bytes, currentPassword)
+            if (generation != sourceGeneration || currentPdfBytes !== bytes) return@launch
             isWorking = false
             uiState = uiState.copy(isLoading = false)
+            val rectified = rectifyResult.getOrNull()
+            if (rectified == null || rectified.isEmpty()) {
+                val reason = rectifyResult.exceptionOrNull()?.message ?: "Unknown validation stamping error"
+                Toast.makeText(activity, "Cannot share validated copy: $reason", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            rectifiedPdfBytes = rectified
             withContext(Dispatchers.IO) {
                 try {
                     val shareDir = File(activity.cacheDir, "shared_pdfs").apply { mkdirs() }
@@ -435,10 +505,13 @@ class PdfSignatureController(
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "application/pdf"
                         putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri("Validated PDF", uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     withContext(Dispatchers.Main) {
-                        activity.startActivity(Intent.createChooser(intent, "Share Validated PDF"))
+                        if (generation == sourceGeneration) {
+                            activity.startActivity(Intent.createChooser(intent, "Share Validated PDF"))
+                        }
                     }
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {

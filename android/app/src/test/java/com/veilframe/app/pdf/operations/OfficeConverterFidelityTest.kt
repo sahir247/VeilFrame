@@ -2824,7 +2824,54 @@ class OfficeConverterFidelityTest {
                 }
             }
             assertTrue(stripper.getText(pdf).contains(value))
-            assertTrue(fonts.any { it.contains("NotoSans-Bold") })
+            assertTrue(fonts.any { it.contains("NotoSans-Bold") || it.contains("Carlito-Bold") })
+        }
+    }
+
+    @Test fun docxUsesCarlitoMetricsAndHangingBulletIndent() = runBlocking<Unit> {
+        val longBullet = "First bullet item with enough prose to wrap cleanly across multiple lines for hanging indent verification " +
+            "using Carlito metrics across an A4 printable column width so the second line clearly wraps and aligns with the first."
+        val docx = createZip(
+            mapOf(
+                "word/document.xml" to """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr><w:ind w:left="720" w:hanging="360"/></w:pPr><w:r><w:t>$longBullet</w:t></w:r></w:p></w:body></w:document>""",
+            ),
+        )
+        val parsed = OpenXmlDocumentParser.parseDocx(docx)
+        val p = parsed.paragraphs.single()
+        assertTrue(p.isBullet)
+        assertEquals(36f, p.leftIndentPt, 0.01f)
+        assertEquals(18f, p.hangingIndentPt, 0.01f)
+        assertEquals(0, p.listLevel)
+
+        val out = File(tempFolder.root, "bullet-carlito.pdf")
+        OfficeConverter().convertDocxToPdf(docx, out, context)
+        PDDocument.load(out).use { pdf ->
+            val fonts = mutableSetOf<String>()
+            var bulletX: Float? = null
+            val minXByLineY = sortedMapOf<Int, Float>()
+            val stripper = object : PDFTextStripper() {
+                override fun processTextPosition(position: com.tom_roush.pdfbox.text.TextPosition) {
+                    fonts.add(position.font.name)
+                    if (position.unicode == "•" && bulletX == null) {
+                        bulletX = position.xDirAdj
+                    } else if (position.unicode.isNotBlank()) {
+                        val yKey = kotlin.math.round(position.yDirAdj).toInt()
+                        val prev = minXByLineY[yKey]
+                        if (prev == null || position.xDirAdj < prev) {
+                            minXByLineY[yKey] = position.xDirAdj
+                        }
+                    }
+                    super.processTextPosition(position)
+                }
+            }
+            val text = stripper.getText(pdf)
+            val firstTextXs = minXByLineY.values.toList()
+            assertTrue("Expected Carlito embedded, got: $fonts", fonts.any { it.contains("Carlito") })
+            assertTrue("Expected bullet text in PDF, got: $text", text.contains("First bullet item"))
+            val bx = requireNotNull(bulletX) { "Bullet marker glyph not found" }
+            assertTrue("Expected at least 2 wrapped lines, got line starts: $minXByLineY", firstTextXs.size >= 2)
+            assertTrue("Expected text indented right of bullet ($bx vs ${firstTextXs[0]})", firstTextXs[0] > bx + 10f)
+            assertEquals("Expected hanging indent alignment across wrapped lines", firstTextXs[0], firstTextXs[1], 1.5f)
         }
     }
 

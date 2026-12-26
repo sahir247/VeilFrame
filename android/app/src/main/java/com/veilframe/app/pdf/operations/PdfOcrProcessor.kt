@@ -155,6 +155,7 @@ class PdfOcrProcessor(
     private val requestedBackend: com.veilframe.app.ocr.OcrBackendKind = com.veilframe.app.ocr.OcrBackendCoordinator.defaultBackend(),
     private val ocriaModelsDir: File? = null,
     private val ocriaPackRepository: com.veilframe.app.ocr.packs.OcrPackRepository? = null,
+    private val requestedOcrDpi: Float? = null,
 ) {
 
     private val ocrEngine = OcrEngine(
@@ -1001,7 +1002,7 @@ class PdfOcrProcessor(
                             autoRotate = autoRotate,
                             applyDeskew = autoDeskew,
                             pageNumber = idx + 1,
-                            dpi = 200f,
+                            dpi = requestedOcrDpi ?: 200f,
                             runLayout = true,
                         ).use { oriented ->
                             val words = oriented.recognition.words
@@ -1292,7 +1293,7 @@ class PdfOcrProcessor(
                         autoRotate = autoRotate,
                         applyDeskew = autoDeskew,
                         pageNumber = idx + 1,
-                        dpi = 200f,
+                        dpi = requestedOcrDpi ?: 200f,
                         runLayout = includeTableOutlines,
                     ).use { oriented ->
                         val (wPt, hPt) = OcrImageGeometry.pdfPoints(oriented.bitmap.width, oriented.bitmap.height)
@@ -2008,7 +2009,7 @@ class PdfOcrProcessor(
     }
 
     private fun getSafeOcrDpi(pageWidthPoints: Float, pageHeightPoints: Float): Float {
-        return OcrDpiUtil.getSafeOcrDpi(pageWidthPoints, pageHeightPoints)
+        return OcrDpiUtil.getSafeOcrDpi(pageWidthPoints, pageHeightPoints, requestedOcrDpi)
     }
 
     private fun calculateInSampleSize(width: Int, height: Int, maxPixels: Int): Int =

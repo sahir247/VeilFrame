@@ -1,8 +1,18 @@
 package com.veilframe.app.pdf.operations
 
+import android.content.Context
+import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+
+internal data class DocxFontFamily(
+    val regular: PDFont,
+    val bold: PDFont,
+    val italic: PDFont,
+    val boldItalic: PDFont,
+)
 
 internal data class DocxStyledSegment(
     val text: String,
@@ -44,14 +54,50 @@ internal object DocxStyledRunHelper {
         }
     }
 
+    fun loadDocxFontFamily(context: Context, document: PDDocument): DocxFontFamily {
+        fun loadOffice(name: String, fallback: PDFont): PDFont = runCatching {
+            context.assets.open("fonts/office/$name.ttf").use { PDType0Font.load(document, it) }
+        }.getOrDefault(fallback)
+        // Carlito is metric-compatible with Calibri (bundled under SIL OFL).
+        return DocxFontFamily(
+            regular = loadOffice("Carlito-Regular", PDType1Font.HELVETICA),
+            bold = loadOffice("Carlito-Bold", PDType1Font.HELVETICA_BOLD),
+            italic = loadOffice("Carlito-Italic", PDType1Font.HELVETICA_OBLIQUE),
+            boldItalic = loadOffice("Carlito-BoldItalic", PDType1Font.HELVETICA_BOLD_OBLIQUE),
+        )
+    }
+
+    private fun canEncode(font: PDFont, text: String): Boolean = try {
+        font.encode(text)
+        true
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+    fun selectFont(
+        preferred: PDFont,
+        helveticaFallback: PDFont,
+        text: String,
+        visibleFonts: OfficeVisibleFonts,
+    ): PDFont {
+        val clean = normalizeOfficeText(text)
+        return if (preferred is PDType0Font && canEncode(preferred, clean)) {
+            preferred
+        } else {
+            visibleFonts.select(helveticaFallback, clean)
+        }
+    }
+
     fun wrapStyledDocxRuns(
         runs: List<OpenXmlDocumentParser.DocxRun>,
         isHeading: Boolean,
         fontSize: Float,
         maxWidth: Float,
-        fontNormal: PDType1Font,
-        fontBold: PDType1Font,
+        fontNormal: PDFont,
+        fontBold: PDFont,
         visibleFonts: OfficeVisibleFonts,
+        fontItalic: PDFont = PDType1Font.HELVETICA_OBLIQUE,
+        fontBoldItalic: PDFont = PDType1Font.HELVETICA_BOLD_OBLIQUE,
     ): List<DocxStyledLine> {
         val lines = mutableListOf<DocxStyledLine>()
         val curSegments = mutableListOf<DocxStyledSegment>()
@@ -60,12 +106,18 @@ internal object DocxStyledRunHelper {
         for (run in runs) {
             val clean = normalizeOfficeText(run.text)
             val preferred = when {
-                run.isBold && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                run.isBold && run.isItalic -> fontBoldItalic
                 run.isBold -> fontBold
-                run.isItalic -> PDType1Font.HELVETICA_OBLIQUE
+                run.isItalic -> fontItalic
                 else -> fontNormal
             }
-            val font = visibleFonts.select(preferred, clean)
+            val helveticaFallback = when {
+                run.isBold && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                run.isBold -> PDType1Font.HELVETICA_BOLD
+                run.isItalic -> PDType1Font.HELVETICA_OBLIQUE
+                else -> PDType1Font.HELVETICA
+            }
+            val font = selectFont(preferred, helveticaFallback, clean, visibleFonts)
             if (clean.isEmpty()) continue
 
             val words = clean.split(Regex("(?<=\\s)|(?=\\s+)"))

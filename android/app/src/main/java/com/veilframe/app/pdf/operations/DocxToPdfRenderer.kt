@@ -94,8 +94,9 @@ internal object DocxToPdfRenderer {
         val margin = marginLeft
         val printableWidth = (pageBounds.width - marginLeft - marginRight).coerceAtLeast(72f)
 
-        val fontNormal = PDType1Font.HELVETICA
-        val fontBold = PDType1Font.HELVETICA_BOLD
+        val docxFonts = DocxStyledRunHelper.loadDocxFontFamily(context, pdf)
+        val fontNormal = docxFonts.regular
+        val fontBold = docxFonts.bold
         val visibleFonts = OfficeVisibleFonts(context, pdf)
 
         var currentPage = PDPage(pageBounds)
@@ -122,6 +123,14 @@ internal object DocxToPdfRenderer {
                         // Paragraph spacing before
                         yPosition -= p.spaceBeforePt
 
+                        val indentPt = when {
+                            p.leftIndentPt > 0f -> p.leftIndentPt.coerceAtMost(printableWidth * 0.5f)
+                            p.isBullet -> (18f + p.listLevel * 18f).coerceAtMost(printableWidth * 0.5f)
+                            else -> 0f
+                        }
+                        val hangPt = if (p.isBullet) (if (p.hangingIndentPt > 0f) p.hangingIndentPt else 12f).coerceAtMost(indentPt) else 0f
+                        val textWidth = (printableWidth - indentPt).coerceAtLeast(36f)
+                        val textLeft = margin + indentPt
                         val effectiveRuns = if (p.isBullet) {
                             listOf(OpenXmlDocumentParser.DocxRun(text = "•  ", isBold = false)) + p.runs
                         } else {
@@ -129,7 +138,7 @@ internal object DocxToPdfRenderer {
                         }
 
                         if (effectiveRuns.any { needsOfficeShaping(it.text) }) {
-                            val block = shaped.prepare(effectiveRuns,isHeading,fontSize,printableWidth,p.alignment)
+                            val block = shaped.prepare(effectiveRuns,isHeading,fontSize,textWidth,p.alignment)
                             for (index in 0 until block.lines) {
                                 job.ensureActive()
                                 val h = block.lineHeight(index)
@@ -141,21 +150,23 @@ internal object DocxToPdfRenderer {
                                     contentStream = PDPageContentStream(pdf,currentPage)
                                     yPosition = pageBounds.height - marginTop
                                 }
-                                shaped.drawLine(currentPage,requireNotNull(contentStream),block,index,margin,yPosition)
+                                shaped.drawLine(currentPage,requireNotNull(contentStream),block,index,textLeft,yPosition)
                                 yPosition -= h
                             }
-                        } else if (effectiveRuns.any { it.text.isNotBlank() }) {
+                        } else if (p.runs.any { it.text.isNotBlank() }) {
                             val styledLines = DocxStyledRunHelper.wrapStyledDocxRuns(
-                                runs = effectiveRuns,
+                                runs = p.runs,
                                 isHeading = isHeading,
                                 fontSize = fontSize,
-                                maxWidth = printableWidth,
+                                maxWidth = textWidth,
                                 fontNormal = fontNormal,
                                 fontBold = fontBold,
-                                visibleFonts = visibleFonts
+                                visibleFonts = visibleFonts,
+                                fontItalic = docxFonts.italic,
+                                fontBoldItalic = docxFonts.boldItalic,
                             )
 
-                            for (line in styledLines) {
+                            styledLines.forEachIndexed { lineIdx, line ->
                                 if (yPosition - leading < marginBottom) {
                                     contentStream?.close()
                                     currentPage = PDPage(pageBounds)
@@ -165,11 +176,20 @@ internal object DocxToPdfRenderer {
                                 }
 
                                 val xOffset = when (p.alignment) {
-                                    "center" -> margin + ((printableWidth - line.totalWidth) / 2f).coerceAtLeast(0f)
-                                    "right" -> margin + (printableWidth - line.totalWidth).coerceAtLeast(0f)
-                                    else -> margin
+                                    "center" -> textLeft + ((textWidth - line.totalWidth) / 2f).coerceAtLeast(0f)
+                                    "right" -> textLeft + (textWidth - line.totalWidth).coerceAtLeast(0f)
+                                    else -> textLeft
                                 }
                                 val baselineY = yPosition - fontSize
+                                if (p.isBullet && lineIdx == 0) {
+                                    val bulletFont = visibleFonts.select(PDType1Font.HELVETICA, "•")
+                                    contentStream?.beginText()
+                                    contentStream?.setNonStrokingColor(0f, 0f, 0f)
+                                    contentStream?.setFont(bulletFont, fontSize)
+                                    contentStream?.newLineAtOffset(margin + (indentPt - hangPt).coerceAtLeast(0f), baselineY)
+                                    OfficePdfSharedHelpers.safeShowText(contentStream, "•", bulletFont)
+                                    contentStream?.endText()
+                                }
 
                                 var segX = xOffset
                                 for (seg in line.segments) {
@@ -189,7 +209,7 @@ internal object DocxToPdfRenderer {
                                     }
                                     segX += seg.width
                                 }
-                                contentStream?.setNonStrokingColor(0, 0, 0)
+                                contentStream?.setNonStrokingColor(0f, 0f, 0f)
 
                                 yPosition -= leading
                             }
@@ -282,7 +302,8 @@ internal object DocxToPdfRenderer {
                                 val cell = rCells[c]
                                 val value = if (cell.vMerge == "continue") "" else cell.text
                                 val baseFont = if (cell.isBold) fontBold else fontNormal
-                                if (rowShaped[c] == null) visibleFonts.select(baseFont, value) else baseFont
+                                val helvFallback = if (cell.isBold) PDType1Font.HELVETICA_BOLD else PDType1Font.HELVETICA
+                                if (rowShaped[c] == null) DocxStyledRunHelper.selectFont(baseFont, helvFallback, value, visibleFonts) else baseFont
                             }
                             val rowLines = Array(rCells.size) { c ->
                                 val cell = rCells[c]

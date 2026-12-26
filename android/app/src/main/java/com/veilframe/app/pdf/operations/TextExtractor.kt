@@ -6,7 +6,9 @@ import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.veilframe.app.pdf.util.MemoryGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -61,6 +63,14 @@ class TextExtractor {
             if (totalPages == 0) {
                 return@withContext Result.failure(IllegalStateException("PDF has no pages"))
             }
+            require(options.startPage >= 1 && options.endPage >= options.startPage) {
+                "Invalid page range: ${options.startPage}..${options.endPage}"
+            }
+            if (options.startPage > totalPages) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Start page ${options.startPage} exceeds total pages ($totalPages)")
+                )
+            }
             
             onProgress(0.3f)
             val pageTexts = ArrayList<String>(minOf(totalPages, 256))
@@ -82,6 +92,7 @@ class TextExtractor {
                 }
             }
             
+            ensureActive()
             onProgress(0.6f)
             stripper.writeText(document, sw)
             val extractedText = sw.toString()
@@ -102,6 +113,8 @@ class TextExtractor {
                     pageTexts = pageTexts,
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -131,6 +144,8 @@ class TextExtractor {
                 writer.flush()
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }

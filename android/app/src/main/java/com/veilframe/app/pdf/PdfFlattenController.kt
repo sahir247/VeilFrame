@@ -1,7 +1,10 @@
 package com.veilframe.app.pdf
 
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -9,13 +12,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.graphics.createBitmap
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.FlattenConfig
+import com.veilframe.app.pdf.operations.OcrDpiUtil
 import com.veilframe.app.pdf.operations.PdfActiveContentSanitizer
 import com.veilframe.app.pdf.operations.PdfFlattener
+import com.veilframe.app.pdf.operations.rasterPlacement
 import com.veilframe.app.pdf.operations.requirePdfRewriteAllowed
 import com.veilframe.app.ui.compose.pdf.PdfFlattenComposeScreen
 import com.veilframe.app.ui.compose.pdf.PdfFlattenUiState
@@ -28,25 +33,53 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
- * Screen-only PDF flatten preview scale. PDF points are converted to pixels via DPI / 72.
- * The maximum scale prevents tiny pages looking poor while the edge cap prevents huge previews.
+ * Screen-only PDF preview sizing and PDFium (`android.graphics.pdf.PdfRenderer`) page renderer.
+ * Avoids `pdfbox-android` `PageDrawer` clip-path drops (`re W n`).
  */
 internal object PdfFlattenPreviewSizing {
     fun dpi(pageWidthPoints: Float, pageHeightPoints: Float, maxEdgePx: Float = 1280f): Float {
         require(
             pageWidthPoints.isFinite() && pageHeightPoints.isFinite() && maxEdgePx.isFinite() &&
-                    pageWidthPoints > 0f && pageHeightPoints > 0f && maxEdgePx in 1f..4096f,
+                pageWidthPoints > 0f && pageHeightPoints > 0f && maxEdgePx in 1f..4096f,
         ) { "Invalid preview dimensions" }
         val scale = minOf(1.5f, maxEdgePx / pageWidthPoints, maxEdgePx / pageHeightPoints)
         return scale * 72f
+    }
+
+    fun renderPageWithPdfium(file: File, pageIndex: Int, maxEdgePx: Float = 1280f): Pair<Int, Bitmap> {
+        var pfd: ParcelFileDescriptor? = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        var renderer: PdfRenderer? = null
+        try {
+            renderer = PdfRenderer(pfd!!)
+            // PdfRenderer owns pfd once constructed.
+            pfd = null
+            val pageCount = renderer.pageCount
+            if (pageCount <= 0) throw IOException("PDF contains no pages")
+            val safeIndex = pageIndex.coerceIn(0, pageCount - 1)
+            renderer.openPage(safeIndex).use { page ->
+                val targetDpi = dpi(page.width.toFloat(), page.height.toFloat(), maxEdgePx)
+                val scale = (targetDpi / 72f).coerceIn(0.25f, 3f)
+                val bmpW = (page.width * scale).toInt().coerceAtLeast(1)
+                val bmpH = (page.height * scale).toInt().coerceAtLeast(1)
+                val bitmap = createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                return pageCount to bitmap
+            }
+        } finally {
+            try { renderer?.close() } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Exception) {}
+        }
     }
 }
 
 /**
  * Controller orchestrating interactive AcroForm & annotation flattening with
- * real-time Before vs After live visual comparison and Compose M3 Expressive UI.
+ * real-time Before vs After PDFium visual comparison, full [FlattenConfig] toggles,
+ * multi-page preview navigation, and Compose M3 Expressive UI.
  */
 class PdfFlattenController(
     private val activity: AppCompatActivity,
@@ -74,6 +107,12 @@ class PdfFlattenController(
     override fun hasUnsavedWork(): Boolean = activePdfUri != null && !isSaved
     override val isProcessing: Boolean get() = isFlattening
 
+    fun onSaveResult(success: Boolean) {
+        if (success) {
+            isSaved = true
+        }
+    }
+
     override fun discardAndReleaseAllResources() {
         generation++
         taskTracker.cancelAll()
@@ -100,15 +139,75 @@ class PdfFlattenController(
                     onReset = ::discardAndReleaseAllResources,
                     onPickPdf = onPickPdfRequest,
                     onToggleShowAfter = { showAfter -> uiState = uiState.copy(showAfter = showAfter) },
+                    onPrevPage = {
+                        if (uiState.pageIndex > 0) {
+                            uiState = uiState.copy(pageIndex = uiState.pageIndex - 1)
+                            activePdfUri?.let(::renderLivePreviews)
+                        }
+                    },
+                    onNextPage = {
+                        if (uiState.pageIndex < uiState.pageCount - 1) {
+                            uiState = uiState.copy(pageIndex = uiState.pageIndex + 1)
+                            activePdfUri?.let(::renderLivePreviews)
+                        }
+                    },
+                    onFlattenFormsChange = { enabled ->
+                        val nextAnnots = if (!enabled) false else uiState.flattenAnnotations
+                        val nextRaster = if (!enabled) false else uiState.rasterizeContent
+                        uiState = uiState.copy(
+                            flattenForms = enabled,
+                            flattenAnnotations = nextAnnots,
+                            rasterizeContent = nextRaster,
+                        )
+                        isSaved = false
+                        activePdfUri?.let(::renderLivePreviews)
+                    },
+                    onFlattenAnnotationsChange = { enabled ->
+                        val nextForms = if (enabled) true else uiState.flattenForms
+                        val nextRaster = if (!enabled) false else uiState.rasterizeContent
+                        uiState = uiState.copy(
+                            flattenForms = nextForms,
+                            flattenAnnotations = enabled,
+                            rasterizeContent = nextRaster,
+                        )
+                        isSaved = false
+                        activePdfUri?.let(::renderLivePreviews)
+                    },
+                    onRemoveJavaScriptChange = {
+                        uiState = uiState.copy(removeJavaScript = it)
+                        isSaved = false
+                    },
+                    onRemoveEmbeddedFilesChange = {
+                        uiState = uiState.copy(removeEmbeddedFiles = it)
+                        isSaved = false
+                    },
+                    onRasterizeContentChange = { enabled ->
+                        uiState = uiState.copy(
+                            rasterizeContent = enabled,
+                            flattenForms = if (enabled) true else uiState.flattenForms,
+                            flattenAnnotations = if (enabled) true else uiState.flattenAnnotations,
+                        )
+                        isSaved = false
+                        activePdfUri?.let(::renderLivePreviews)
+                    },
                     onExecuteFlatten = ::executeFlatten,
                 )
             }
         }
     }
 
+    private fun currentConfig(): FlattenConfig = FlattenConfig(
+        flattenAnnotations = uiState.flattenAnnotations,
+        flattenForms = uiState.flattenForms,
+        removeJavaScript = uiState.removeJavaScript,
+        removeEmbeddedFiles = uiState.removeEmbeddedFiles,
+        rasterizeContent = uiState.rasterizeContent,
+    )
+
     private fun executeFlatten() {
         val uri = activePdfUri ?: return
         if (isFlattening) return
+        val config = currentConfig()
         val owner = ++generation
         previewJob?.cancel()
         val sourceName = activePdfName
@@ -125,12 +224,7 @@ class PdfFlattenController(
                     context = activity,
                     inputUri = uri,
                     outputUri = Uri.fromFile(outputFile),
-                    config = FlattenConfig(
-                        flattenAnnotations = true,
-                        flattenForms = true,
-                        removeJavaScript = true,
-                        removeEmbeddedFiles = false,
-                    ),
+                    config = config,
                 )
                 val flattenedFile = outputFile.takeIf { result.success && it.isFile && it.length() > 0L }
 
@@ -188,33 +282,70 @@ class PdfFlattenController(
     private fun renderLivePreviews(uri: Uri) {
         previewJob?.cancel()
         val owner = generation
+        val requestedPage = uiState.pageIndex
+        val config = currentConfig()
+        uiState = uiState.copy(isLoadingPreview = true)
+
         previewJob = taskTracker.launch(Dispatchers.IO) {
             var before: Bitmap? = null
             var after: Bitmap? = null
+            var sourceTemp: File? = null
+            var afterTemp: File? = null
             var pageCount = 0
             var fields = 0
+            var safePageIdx = 0
             try {
-                val document = activity.contentResolver.openInputStream(uri)?.use {
-                    PDDocument.load(it, MemoryUsageSetting.setupTempFileOnly())
+                val cacheDir = File(activity.cacheDir, "pdf_flatten_preview").apply { mkdirs() }
+                sourceTemp = File.createTempFile("src_", ".pdf", cacheDir)
+                afterTemp = File.createTempFile("after_", ".pdf", cacheDir)
+                activity.contentResolver.openInputStream(uri)?.use { input ->
+                    sourceTemp.outputStream().buffered().use { output -> input.copyTo(output) }
                 } ?: throw IllegalStateException("Unable to open the selected PDF for preview")
 
-                document.use { doc ->
-                    pageCount = doc.numberOfPages
-                    check(pageCount > 0) { "PDF has no pages to preview" }
-                    fields = doc.documentCatalog.getAcroForm(null)?.fields?.size ?: 0
-                    val renderer = PDFRenderer(doc)
-                    val pageBox = doc.getPage(0).cropBox
-                    val previewDpi = PdfFlattenPreviewSizing.dpi(pageBox.width, pageBox.height)
-                    before = renderer.renderImageWithDPI(0, previewDpi)
+                val (count, beforeBmp) = PdfFlattenPreviewSizing.renderPageWithPdfium(sourceTemp, requestedPage)
+                pageCount = count
+                safePageIdx = requestedPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                before = beforeBmp
 
+                PDDocument.load(sourceTemp, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                    fields = doc.documentCatalog.getAcroForm(null)?.fields?.size ?: 0
                     requirePdfRewriteAllowed(doc)
-                    pdfFlattener.flattenForms(doc)
+                    if (config.flattenForms) {
+                        pdfFlattener.flattenForms(doc)
+                    }
                     coroutineContext.ensureActive()
-                    pdfFlattener.flattenPageAnnotations(doc, doc.getPage(0))
-                    PdfActiveContentSanitizer.remove(doc, javascript = true, attachments = false)
-                    after = PDFRenderer(doc).renderImageWithDPI(0, previewDpi)
+                    if (config.flattenAnnotations) {
+                        pdfFlattener.flattenPageAnnotations(doc, doc.getPage(safePageIdx))
+                    }
+                    if (config.rasterizeContent) {
+                        val page = doc.getPage(safePageIdx)
+                        val crop = page.cropBox
+                        val (_, pageBmp) = PdfFlattenPreviewSizing.renderPageWithPdfium(
+                            sourceTemp,
+                            safePageIdx,
+                            maxEdgePx = OcrDpiUtil.getSafeOcrDpi(crop.width, crop.height) * maxOf(crop.width, crop.height) / 72f,
+                        )
+                        try {
+                            val imgXObj = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, pageBmp)
+                            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(
+                                doc, page,
+                                com.tom_roush.pdfbox.pdmodel.PDPageContentStream.AppendMode.OVERWRITE,
+                                true, true,
+                            ).use { cs -> cs.drawImage(imgXObj, rasterPlacement(crop, page.rotation)) }
+                            page.setAnnotations(emptyList())
+                        } finally {
+                            pageBmp.recycle()
+                        }
+                    }
+                    PdfActiveContentSanitizer.remove(
+                        doc,
+                        javascript = config.removeJavaScript,
+                        attachments = config.removeEmbeddedFiles,
+                    )
+                    afterTemp.outputStream().buffered().use { out -> doc.save(out) }
                 }
 
+                after = PdfFlattenPreviewSizing.renderPageWithPdfium(afterTemp, safePageIdx).second
                 coroutineContext.ensureActive()
                 withContext(Dispatchers.Main) {
                     if (owner != generation || activePdfUri != uri) return@withContext
@@ -225,15 +356,16 @@ class PdfFlattenController(
                     before = null
                     after = null
                     uiState = uiState.copy(
-                        meta = "$pageCount pages • $fields form fields detected",
+                        meta = "$pageCount page${if (pageCount == 1) "" else "s"} • $fields form field${if (fields == 1) "" else "s"} detected",
+                        pageIndex = safePageIdx,
+                        pageCount = pageCount,
                         summary = if (fields > 0) {
-                            "$fields interactive AcroForm fields detected. Flattening will bake them permanently into page streams."
+                            "$fields interactive AcroForm field(s) detected. Enabled options will be applied to all pages on export."
                         } else {
-                            "No form fields detected. Annotations and markups will be permanently flattened."
+                            "No form fields detected. Enabled annotation and sanitization options will be applied on export."
                         },
                         beforeBitmap = beforeBitmap,
                         afterBitmap = afterBitmap,
-                        showAfter = false,
                         isLoadingPreview = false,
                     )
                     oldBefore?.takeUnless { it.isRecycled }?.recycle()
@@ -250,6 +382,8 @@ class PdfFlattenController(
                     )
                 }
             } finally {
+                sourceTemp?.delete()
+                afterTemp?.delete()
                 before?.takeUnless { it.isRecycled }?.recycle()
                 after?.takeUnless { it.isRecycled }?.recycle()
             }
@@ -259,8 +393,8 @@ class PdfFlattenController(
     private fun queryPdfDisplayName(uri: Uri): String? {
         activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index != -1) return cursor.getString(index)
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx != -1) return cursor.getString(idx)
             }
         }
         return uri.lastPathSegment

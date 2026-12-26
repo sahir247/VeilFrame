@@ -164,9 +164,15 @@ class PdfSuiteCoordinator(
             pendingWatermarkSaveBytes = null
             pendingWatermarkSaveFile = null
             if (file != null) {
-                savePendingFile(file, destUri, "Watermarked PDF saved")
+                savePendingFile(file, destUri, "Watermarked PDF saved") { success ->
+                    if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
+                }
             } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Watermarked PDF saved")
+                savePendingBytes(bytes, destUri, "Watermarked PDF saved") { success ->
+                    if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
+                }
+            } else {
+                if (::watermarkController.isInitialized) watermarkController.onSaveResult(false)
             }
         }
 
@@ -197,9 +203,15 @@ class PdfSuiteCoordinator(
             pendingExtractTextSaveFile = null
             pendingExtractTextSaveMessage = "Extracted document saved"
             if (file != null) {
-                savePendingFile(file, destUri, msg)
+                savePendingFile(file, destUri, msg) { success ->
+                    if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
+                }
             } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, msg)
+                savePendingBytes(bytes, destUri, msg) { success ->
+                    if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
+                }
+            } else {
+                if (::extractTextController.isInitialized) extractTextController.onSaveResult(false)
             }
         }
 
@@ -219,9 +231,15 @@ class PdfSuiteCoordinator(
             pendingExtractPagesSaveBytes = null
             pendingExtractPagesSaveFile = null
             if (file != null) {
-                savePendingFile(file, destUri, "Extracted pages saved")
+                savePendingFile(file, destUri, "Extracted pages saved") { success ->
+                    if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
+                }
             } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Extracted pages saved")
+                savePendingBytes(bytes, destUri, "Extracted pages saved") { success ->
+                    if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
+                }
+            } else {
+                if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(false)
             }
         }
 
@@ -238,27 +256,12 @@ class PdfSuiteCoordinator(
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
             val file = pendingFlattenSaveFile
             pendingFlattenSaveFile = null
-            if (destUri == null || file == null) {
-                file?.delete()
-            } else {
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val output = activity.contentResolver.openOutputStream(destUri)
-                            ?: throw IOException("Unable to open destination document")
-                        output.use { destination ->
-                            file.inputStream().use { source -> source.copyTo(destination) }
-                        }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Flattened PDF saved", Toast.LENGTH_LONG).show()
-                        }
-                    } catch (e: Exception) {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                        }
-                    } finally {
-                        file.delete()
-                    }
+            if (file != null) {
+                savePendingFile(file, destUri, "Flattened PDF saved") { success ->
+                    if (::flattenController.isInitialized) flattenController.onSaveResult(success)
                 }
+            } else {
+                if (::flattenController.isInitialized) flattenController.onSaveResult(false)
             }
         }
 
@@ -278,9 +281,15 @@ class PdfSuiteCoordinator(
             pendingImpositionSaveBytes = null
             pendingImpositionSaveFile = null
             if (file != null) {
-                savePendingFile(file, destUri, "Print imposition PDF saved")
+                savePendingFile(file, destUri, "Print imposition PDF saved") { success ->
+                    if (::impositionController.isInitialized) impositionController.onSaveResult(success)
+                }
             } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Print imposition PDF saved")
+                savePendingBytes(bytes, destUri, "Print imposition PDF saved") { success ->
+                    if (::impositionController.isInitialized) impositionController.onSaveResult(success)
+                }
+            } else {
+                if (::impositionController.isInitialized) impositionController.onSaveResult(false)
             }
         }
 

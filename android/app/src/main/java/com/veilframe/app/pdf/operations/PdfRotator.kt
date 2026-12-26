@@ -49,7 +49,8 @@ class PdfRotator {
                     IllegalStateException("Cannot open input file")
                 )
             
-            document = PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly())
+            document = inputStream.use { PDDocument.load(it, MemoryUsageSetting.setupTempFileOnly()) }
+            requirePdfRewriteAllowed(document)
             val totalPages = document.numberOfPages
             
             if (totalPages == 0) {
@@ -128,7 +129,8 @@ class PdfRotator {
                     IllegalStateException("Cannot open input file")
                 )
             
-            document = PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly())
+            document = inputStream.use { PDDocument.load(it, MemoryUsageSetting.setupTempFileOnly()) }
+            requirePdfRewriteAllowed(document)
             val totalPages = document.numberOfPages
             
             // Validate page numbers
@@ -184,7 +186,7 @@ class PdfRotator {
     ): Int = withContext(Dispatchers.IO) {
         try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                PDDocument.load(inputStream).use { document ->
+                PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly()).use { document ->
                     if (pageNumber in 1..document.numberOfPages) {
                         document.getPage(pageNumber - 1).rotation
                     } else {
@@ -192,6 +194,8 @@ class PdfRotator {
                     }
                 }
             } ?: 0
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             0
         }
