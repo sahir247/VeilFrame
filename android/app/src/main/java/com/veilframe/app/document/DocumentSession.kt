@@ -117,6 +117,7 @@ data class ScannedPage(
     var saturation: Double = 1.0,
     var adjustSharpen: Double = 0.0,
     var adjustDenoise: Double = 0.0,
+    var deepUnblurApplied: Boolean = false,
     var warmth: Double = 0.0,
     var filterPreset: String = "None",
     var watermarkText: String = "",
@@ -285,6 +286,28 @@ data class ScannedPage(
                     currentMat.release()
                     currentMat = rotMat
                 }
+            }
+            cvContext?.ensureActive()
+
+            // 2b. Optional explicit single-page neural Deep Unblur (before enhancement/sharpen).
+            if (deepUnblurApplied) {
+                val preBmp = com.veilframe.app.cv.core.BitmapBridge.toBitmap(currentMat)
+                val deblurredBmp = try {
+                    com.veilframe.app.cv.document.DocumentDeepDeblurEngine.deblurBlocking(
+                        context = context,
+                        source = preBmp,
+                        checkpoint = { cvContext?.ensureActive() },
+                    ).getOrThrow()
+                } finally {
+                    if (!preBmp.isRecycled) preBmp.recycle()
+                }
+                val deblurredMat = try {
+                    com.veilframe.app.cv.core.BitmapBridge.toMat(deblurredBmp)
+                } finally {
+                    if (!deblurredBmp.isRecycled) deblurredBmp.recycle()
+                }
+                currentMat.release()
+                currentMat = deblurredMat
             }
             cvContext?.ensureActive()
 
@@ -837,6 +860,7 @@ class DocumentSession(
                         put("saturation", page.saturation)
                         put("adjustSharpen", page.adjustSharpen)
                         put("adjustDenoise", page.adjustDenoise)
+                        put("deepUnblurApplied", page.deepUnblurApplied)
                         put("warmth", page.warmth)
                         put("filterPreset", page.filterPreset)
                         put("watermarkText", page.watermarkText)
@@ -1001,6 +1025,7 @@ class DocumentSession(
                         saturation = p.optDouble("saturation", 1.0),
                         adjustSharpen = p.optDouble("adjustSharpen", 0.0),
                         adjustDenoise = p.optDouble("adjustDenoise", 0.0),
+                        deepUnblurApplied = p.optBoolean("deepUnblurApplied", false),
                         warmth = p.optDouble("warmth", 0.0),
                         filterPreset = p.optString("filterPreset", "None"),
                         watermarkText = p.optString("watermarkText", ""),

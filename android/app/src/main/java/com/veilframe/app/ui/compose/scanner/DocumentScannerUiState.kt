@@ -79,6 +79,8 @@ data class DocumentScannerUiState(
     val warmth: Float = 0f,
     val sharpen: Float = 0f,
     val denoise: Float = 0f,
+    val deepUnblurApplied: Boolean = false,
+    val isDeepUnblurRunning: Boolean = false,
     val watermarkText: String = "",
     val watermarkPosition: ScannerWmPosition = ScannerWmPosition.BOTTOM_RIGHT,
     val watermarkSize: Float = 28f,
@@ -123,6 +125,7 @@ class DocumentScannerCallbacks(
         opacityPercent: Float,
     ) -> Unit,
     val onResetAdjustments: () -> Unit,
+    val onToggleDeepUnblur: () -> Unit = {},
     val onPreviewImageReady: (ImageView) -> Unit,
     // Camera callbacks
     val onCloseCamera: () -> Unit,

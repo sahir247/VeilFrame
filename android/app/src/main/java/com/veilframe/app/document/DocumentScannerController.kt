@@ -323,6 +323,7 @@ class DocumentScannerController(
                 page.warmth = 0.0
                 page.adjustSharpen = 0.0
                 page.adjustDenoise = 0.0
+                page.deepUnblurApplied = false
                 page.watermarkText = ""
                 page.watermarkPosition = "bottom-right"
                 page.watermarkSize = 28
@@ -332,6 +333,7 @@ class DocumentScannerController(
                     Toast.makeText(activity, "Adjustments reset", Toast.LENGTH_SHORT).show()
                 }
             },
+            onToggleDeepUnblur = ::toggleDeepUnblurOnCurrentPage,
             onPreviewImageReady = { imageView ->
                 previewLoader = ScannerPagePreviewLoader(scope, imageView)
                 updateSelectedPreview()
@@ -1114,12 +1116,62 @@ class DocumentScannerController(
         }
     }
 
-    private fun renderCurrentPage(onComplete: (() -> Unit)? = null) {
+    private fun renderCurrentPage(
+        onComplete: (() -> Unit)? = null,
+        onError: ((String) -> Unit)? = null,
+    ) {
         val page = session.currentPage ?: return
-        renderPage(page, onComplete)
+        renderPage(page, onComplete, onError = onError)
     }
 
-    private fun renderPage(page: ScannedPage, onComplete: (() -> Unit)? = null, textRevision: Long? = null) {
+    private fun toggleDeepUnblurOnCurrentPage() {
+        val page = session.currentPage ?: return
+        if (uiState.isDeepUnblurRunning) return
+        val enable = !page.deepUnblurApplied
+        if (!enable) {
+            page.deepUnblurApplied = false
+            uiState = uiState.copy(deepUnblurApplied = false, isDeepUnblurRunning = false)
+            renderCurrentPage()
+            return
+        }
+        if (!com.veilframe.app.cv.document.DocumentDeepDeblurEngine.isModelAvailable(activity)) {
+            Toast.makeText(
+                activity,
+                activity.getString(R.string.vf_ds_deep_unblur_failed, "model unavailable"),
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        page.deepUnblurApplied = true
+        uiState = uiState.copy(deepUnblurApplied = true, isDeepUnblurRunning = true)
+        renderCurrentPage(
+            onComplete = {
+                uiState = uiState.copy(isDeepUnblurRunning = false)
+            },
+            onError = { message ->
+                if (session.pages.any { it === page }) {
+                    page.deepUnblurApplied = false
+                }
+                uiState = uiState.copy(
+                    deepUnblurApplied = session.currentPage?.deepUnblurApplied == true,
+                    isDeepUnblurRunning = false,
+                )
+                Toast.makeText(
+                    activity,
+                    activity.getString(R.string.vf_ds_deep_unblur_failed, message),
+                    Toast.LENGTH_LONG,
+                ).show()
+                if (session.currentPage === page) renderPage(page)
+            },
+        )
+    }
+
+    private fun renderPage(
+        page: ScannedPage,
+        onComplete: (() -> Unit)? = null,
+        textRevision: Long? = null,
+        onError: ((String) -> Unit)? = null,
+    ) {
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
         val targetVersion = textRevision ?: ++page.editVersion
@@ -1182,8 +1234,12 @@ class DocumentScannerController(
                 onErr = { err ->
                     android.util.Log.w("VeilFrame.DocScanner", "Render failed for page $pageId: ${err.message}")
                     if (generation == sessionGeneration && session.currentPage === page && page.editVersion == targetVersion) {
-                        Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
-                        updateUi()
+                        if (onError != null) {
+                            onError(err.message)
+                        } else {
+                            Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
+                            updateUi()
+                        }
                     }
                 }
             )
@@ -1565,6 +1621,8 @@ class DocumentScannerController(
             warmth = currentPage?.warmth?.toFloat()?.coerceIn(-1f, 1f) ?: 0f,
             sharpen = currentPage?.adjustSharpen?.toFloat()?.coerceIn(0f, 2f) ?: 0f,
             denoise = currentPage?.adjustDenoise?.toFloat()?.coerceIn(0f, 10f) ?: 0f,
+            deepUnblurApplied = currentPage?.deepUnblurApplied == true,
+            isDeepUnblurRunning = uiState.isDeepUnblurRunning && pageJobs.hasPending,
             watermarkText = currentPage?.watermarkText.orEmpty(),
             watermarkPosition = currentPage?.let { ScannerWmPosition.fromValue(it.watermarkPosition) }
                 ?: ScannerWmPosition.BOTTOM_RIGHT,

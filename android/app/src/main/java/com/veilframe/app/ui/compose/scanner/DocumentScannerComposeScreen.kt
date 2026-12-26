@@ -52,6 +52,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -404,6 +405,44 @@ private fun ScannerPageManager(
                             )
                         }
                     }
+                }
+
+                // Opt-in single-page Deep Unblur (runs bundled Deblurring_0209_BCHW.tflite only on tap)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    FilterChip(
+                        selected = state.deepUnblurApplied,
+                        enabled = !state.isDeepUnblurRunning,
+                        onClick = cb.onToggleDeepUnblur,
+                        leadingIcon = if (state.isDeepUnblurRunning) {
+                            {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        } else null,
+                        label = {
+                            Text(
+                                text = stringResource(
+                                    when {
+                                        state.isDeepUnblurRunning -> R.string.vf_ds_deep_unblur_running
+                                        state.deepUnblurApplied -> R.string.vf_ds_deep_unblur_active
+                                        else -> R.string.vf_ds_deep_unblur
+                                    },
+                                ),
+                                maxLines = 1,
+                            )
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.vf_ds_deep_unblur_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 // Filter Palette
