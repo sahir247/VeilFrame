@@ -1,0 +1,19 @@
+# VeilNet V2 / V2.1 Training Lab - Tested Environment (Python 3.12.14, CUDA 12.8)
+# Install PyTorch CUDA 12.8 wheels first if needed:
+#   uv pip install --index-url https://download.pytorch.org/whl/cu128 torch==2.11.0+cu128 torchvision==0.26.0+cu128
+torch==2.11.0+cu128
+torchvision==0.26.0+cu128
+numpy==2.5.4
+scipy==1.18.1
+PyWavelets==1.10.0
+opencv-python-headless==5.1.0.95
+scikit-learn==1.10.0
+scikit-image==0.26.0
+timm==1.0.32
+tqdm==4.70.2
+lpips==0.1.4
+pnnx==20261020
+ncnn==1.0.20261020
+safetensors==0.8.0
+huggingface_hub==2.8.0
+Pillow==13.0.0

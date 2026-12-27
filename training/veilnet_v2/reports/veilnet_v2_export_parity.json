@@ -1,0 +1,32 @@
+{
+  "tag": "veilnet_v2",
+  "channels": 24,
+  "max_eps_u8": 8.0,
+  "params": 43951,
+  "param_bytes": 5366,
+  "bin_bytes": 88588,
+  "parity": {
+    "512x512": {
+      "max_abs_err": 0.0014971494674682617,
+      "mean_abs_err": 4.324121164245298e-06,
+      "psnr_db": 90.9130248797988
+    },
+    "277x319": {
+      "max_abs_err": 0.0012978315353393555,
+      "mean_abs_err": 4.28226712756441e-06,
+      "psnr_db": 91.01092907265755
+    }
+  },
+  "tile_seam": {
+    "halo_16": {
+      "max_abs_err_u8": 15.0,
+      "mean_abs_err_u8": 0.11285018920898438,
+      "seam_max_err_u8": 12.0
+    },
+    "halo_24": {
+      "max_abs_err_u8": 15.0,
+      "mean_abs_err_u8": 0.11123434454202652,
+      "seam_max_err_u8": 12.0
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# Local datasets, archives, patch caches, and large checkpoints
+fodb_parts/
+dataset/
+patch_cache/
+smoke_export/
+weights/
+__pycache__/
+*.pyc
+*.pth
+*.pt
+*.onnx
+*.pnnx.bin
+*.pnnx.param
+*.ncnn.bin
+*.ncnn.param
