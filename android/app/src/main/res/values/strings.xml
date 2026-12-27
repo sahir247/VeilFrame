@@ -1063,6 +1063,8 @@
     <string name="vf_ds_export_cd">Export document</string>
     <string name="vf_ds_scan_another_cd">Scan another page</string>
     <string name="vf_ds_import_cd">Import photos</string>
+    <string name="vf_ds_crop_loading">Loading original for crop</string>
+    <string name="vf_ds_crop_unavailable">Could not open the full image. The crop is unchanged.</string>
     <string name="vf_ds_auto_crop_cd">Auto crop</string>
     <string name="vf_ds_export">Export</string>
     <string name="vf_ds_empty_title">Scan your first page</string>

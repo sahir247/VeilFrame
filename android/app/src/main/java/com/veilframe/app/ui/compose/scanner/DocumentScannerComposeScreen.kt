@@ -255,9 +255,7 @@ private fun DocumentScannerEditorScaffold(
                 IconButton(onClick = cb.onImportPhotos) {
                     Icon(painterResource(R.drawable.ic_tab_image), contentDescription = stringResource(R.string.vf_ds_import_cd))
                 }
-                IconButton(onClick = cb.onAutoCrop) {
-                    Icon(painterResource(R.drawable.ic_crop), contentDescription = stringResource(R.string.vf_ds_auto_crop_cd))
-                }
+                ScannerCropButton(state.isLoadingCrop, stringResource(R.string.vf_ds_auto_crop_cd), cb.onAutoCrop)
                 IconButton(onClick = cb.onExport) {
                     Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export))
                 }
@@ -385,7 +383,7 @@ private fun ScannerPageManager(
                         ScannerOpButton(R.drawable.ic_rotate, stringResource(R.string.vf_ds_rotate_cd), true, cb.onRotate)
                     }
                     item {
-                        ScannerOpButton(R.drawable.ic_crop, stringResource(R.string.vf_ds_crop_corners_cd), true, cb.onOpenCropEditor)
+                        ScannerCropButton(state.isLoadingCrop, stringResource(R.string.vf_ds_crop_corners_cd), cb.onOpenCropEditor)
                     }
                     item {
                         ScannerOpButton(R.drawable.ic_reset, stringResource(R.string.vf_ds_reset_crop_cd), true, cb.onResetCrop)
@@ -783,6 +781,21 @@ private fun ScannerAddPageTile(onClick: () -> Unit) {
             style = MaterialTheme.typography.labelSmallEmphasized,
             color = MaterialTheme.colorScheme.primary,
         )
+    }
+}
+
+@Composable
+private fun ScannerCropButton(loading: Boolean, label: String, onClick: () -> Unit) {
+    if (loading) {
+        val status = stringResource(R.string.vf_ds_crop_loading)
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp).semantics { contentDescription = status },
+                strokeWidth = 2.dp,
+            )
+        }
+    } else {
+        ScannerOpButton(R.drawable.ic_crop, label, true, onClick)
     }
 }
 

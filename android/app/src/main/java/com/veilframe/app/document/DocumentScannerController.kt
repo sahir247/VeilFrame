@@ -188,6 +188,10 @@ class DocumentScannerController(
         com.veilframe.app.cv.core.CvRuntime.cameraExecutor
     private var uiState by mutableStateOf(DocumentScannerUiState())
 
+    private val cropLoader = ScannerCropLoader(scope, onLoading = { loading ->
+        uiState = uiState.copy(isLoadingCrop = loading)
+    })
+
     private val pageJobs = ScannerPageJobs(scope) { pageId, running ->
         if (session.currentPage?.id == pageId) {
             uiState = uiState.copy(isDeepUnblurRunning = running)
@@ -231,8 +235,11 @@ class DocumentScannerController(
             onBack = onNavigateBack,
             onExport = { if (!session.isEmpty && restoringSessionId == null) showExportOptionsDialog() },
             onOpenCamera = ::openCameraViewfinder,
-            onImportPhotos = onChoosePhotosRequest,
-            onAutoCrop = ::runAutoCropOnCurrentPage,
+            onImportPhotos = {
+                cropLoader.cancel()
+                onChoosePhotosRequest()
+            },
+            onAutoCrop = { requestCrop(::runAutoCropOnPage) },
             onSelectPage = { index ->
                 if (restoringSessionId == null) {
                     session.selectPage(index)
@@ -260,7 +267,7 @@ class DocumentScannerController(
                 session.rotatePage(session.activePageIndex, 90, activity)
                 renderCurrentPage()
             },
-            onOpenCropEditor = ::showCropEditorDialog,
+            onOpenCropEditor = { requestCrop(::showCropEditorDialog) },
             onResetCrop = ::resetCropOnCurrentPage,
             onDuplicatePage = {
                 val duplicate = session.duplicatePage(session.activePageIndex, activity)
@@ -385,6 +392,7 @@ class DocumentScannerController(
     }
 
     private fun confirmDeleteCurrentPage() {
+        cropLoader.cancel()
         val pageId = session.currentPage?.id ?: return
         val sessionId = session.id
         val count = session.pageCount
@@ -430,6 +438,7 @@ class DocumentScannerController(
     // =========================================================================
 
     fun openCameraViewfinder() {
+        cropLoader.cancel()
         if (restoringSessionId != null) return
         if (ContextCompat.checkSelfPermission(activity, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             onRequestCameraPermission()
@@ -474,6 +483,7 @@ class DocumentScannerController(
     }
 
     fun release() {
+        cropLoader.cancel()
         pageJobs.cancelAll()
         closeCameraViewfinder(refreshUi = false)
         checkpointObserver?.cancel()
@@ -1163,7 +1173,9 @@ class DocumentScannerController(
                     persistSession()
                     updateUi()
                     updateCameraDoneBadge()
-                    for (page in loadedPages) runAutoCropOnPage(page)
+                    for (page in loadedPages) {
+                        page.originalBitmapCache?.let { runAutoCropOnPage(page, it) }
+                    }
                 }
             } finally {
                 if (!handedOff) loadedPages.forEach { it.originalBitmapCache?.recycle() }
@@ -1177,6 +1189,7 @@ class DocumentScannerController(
         if (sessionId.isBlank() || sessionId.length > 128 || sessionId in setOf(".", "..") ||
             sessionId.any { it == '/' || it == '\\' || it.isISOControl() }) return
         val generation = ++sessionGeneration
+        cropLoader.cancel()
         pageJobs.cancelAll()
         exportJob?.cancel()
         attemptedRecoveryRenders.clear()
@@ -1250,13 +1263,14 @@ class DocumentScannerController(
         onComplete: (() -> Unit)? = null,
         textRevision: Long? = null,
         tryUnblur: Boolean = false,
+        cropOriginal: Bitmap? = null,
     ) {
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
         val targetVersion = textRevision ?: if (tryUnblur) page.editVersion else ++page.editVersion
         val generation = sessionGeneration
         val pageId = page.id
-        val borrowed = page.originalBitmapCache?.takeUnless { it.isRecycled }
+        val borrowed = (cropOriginal ?: page.originalBitmapCache)?.takeUnless { it.isRecycled }
         val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) },
             deepUnblurApplied = tryUnblur || page.deepUnblurApplied,
             originalBitmapCache = borrowed, processedBitmapCache = null, thumbnailBitmapCache = null)
@@ -1373,10 +1387,22 @@ class DocumentScannerController(
         }
     }
 
-    private fun runAutoCropOnPage(page: ScannedPage) {
+    private fun requestCrop(action: (ScannedPage, Bitmap) -> Unit) {
+        val page = session.currentPage ?: return
+        val generation = sessionGeneration
+        val revision = page.editVersion
+        cropLoader.request(page.id, page.originalImagePath, page.originalBitmapCache, current = {
+            generation == sessionGeneration && session.currentPage === page && page.editVersion == revision &&
+                restoringSessionId == null && !uiState.isCameraOpen && !activity.isFinishing && !activity.isDestroyed
+        }) { image ->
+            if (image != null) action(page, image)
+            else Toast.makeText(activity, R.string.vf_ds_crop_unavailable, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun runAutoCropOnPage(page: ScannedPage, origBmp: Bitmap) {
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
-        val origBmp = page.getOriginalBitmap(activity) ?: return
         val targetVersion = page.editVersion
         val pageId = page.id
         if (session.currentPage === page) updateSelectedPreview()
@@ -1431,7 +1457,7 @@ class DocumentScannerController(
                         } else if (session.currentPage?.id == pageId) {
                             Toast.makeText(activity, "No reliable automatic crop detected; existing crop retained", Toast.LENGTH_SHORT).show()
                         }
-                        renderPage(page)
+                        renderPage(page, cropOriginal = origBmp)
                     }
                 },
                 onErr = { err ->
@@ -1440,16 +1466,11 @@ class DocumentScannerController(
                         if (session.currentPage?.id == pageId) {
                             Toast.makeText(activity, "Automatic crop failed; previous crop retained", Toast.LENGTH_LONG).show()
                         }
-                        renderPage(page)
+                        renderPage(page, cropOriginal = origBmp)
                     }
                 }
             )
         }
-    }
-
-    private fun runAutoCropOnCurrentPage() {
-        val page = session.currentPage ?: return
-        runAutoCropOnPage(page)
     }
 
     private fun resetCropOnCurrentPage() {
@@ -1464,16 +1485,7 @@ class DocumentScannerController(
      * FairScan-style interactive document crop & perspective boundary editor.
      * Displays the full uncropped source photo with draggable corners and darkened scrim.
      */
-    private fun showCropEditorDialog() {
-        val page = session.currentPage ?: run {
-            Toast.makeText(activity, "No page selected", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val origBmp = page.getOriginalBitmap(activity) ?: run {
-            Toast.makeText(activity, "Original image unavailable", Toast.LENGTH_SHORT).show()
-            return
-        }
-
+    private fun showCropEditorDialog(page: ScannedPage, origBmp: Bitmap) {
         val initialCorners = page.corners?.map { PointF(it.x.toFloat(), it.y.toFloat()) }
         val generation = sessionGeneration
         var detectionTicket = 0L
@@ -1516,9 +1528,9 @@ class DocumentScannerController(
                         return@showDocumentCropEditorComposeDialog false
                     }
                     page.corners = cvCorners
-                    renderCurrentPage {
+                    renderPage(page, cropOriginal = origBmp, onComplete = {
                         Toast.makeText(activity, "Crop adjusted", Toast.LENGTH_SHORT).show()
-                    }
+                    })
                     persistSession()
                     updateUi()
                 }
@@ -1572,6 +1584,7 @@ class DocumentScannerController(
     // =========================================================================
 
     private fun showExportOptionsDialog() {
+        cropLoader.cancel()
         if (session.isEmpty) {
             Toast.makeText(activity, "Add at least one page before exporting", Toast.LENGTH_SHORT).show()
             return
@@ -1675,6 +1688,7 @@ class DocumentScannerController(
     }
 
     private fun updateUi() {
+        cropLoader.cancelUnless(session.currentPage?.id)
         if (session.isEmpty) {
             previewLoader?.clear()
             uiState = uiState.copy(
@@ -1746,7 +1760,7 @@ class DocumentScannerController(
     }
 
     val isBusyProcessing: Boolean
-        get() = restoringSessionId != null || pageJobs.hasPending || importJob?.isActive == true || isCapturing || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
+        get() = restoringSessionId != null || uiState.isLoadingCrop || pageJobs.hasPending || importJob?.isActive == true || isCapturing || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
 
     override fun hasPickedMedia(): Boolean = session.pageCount > 0
     override fun hasUnsavedWork(): Boolean = session.pageCount > 0
@@ -1759,6 +1773,7 @@ class DocumentScannerController(
         ++sessionGeneration
         androidx.lifecycle.ViewModelProvider(activity)[ScannerRecreationStore::class.java].replace(null)
         checkpointObserver?.cancel()
+        cropLoader.cancel()
         pageJobs.cancelAll()
         attemptedRecoveryRenders.clear()
         importJob?.cancel()
@@ -1816,6 +1831,7 @@ class DocumentScannerController(
     fun cancelProcessing() {
         meteringJob?.cancel()
         meteringJob = null
+        cropLoader.cancel()
         pageJobs.cancelAll()
         scannerJob?.cancel()
         scannerJob = null

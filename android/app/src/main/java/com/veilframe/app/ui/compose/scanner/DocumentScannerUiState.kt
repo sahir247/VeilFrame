@@ -86,6 +86,7 @@ data class DocumentScannerUiState(
     val canMoveLeft: Boolean = false,
     val canMoveRight: Boolean = false,
     val isBusy: Boolean = false,
+    val isLoadingCrop: Boolean = false,
     val thumbnails: List<ScannerThumbnailUiItem> = emptyList(),
     val filterOption: ScannerFilterOption = ScannerFilterOption.ENHANCED,
     val exposureStops: Float = 0f,
