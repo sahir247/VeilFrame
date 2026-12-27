@@ -173,6 +173,8 @@ class DocumentScannerController(
     // CameraX runtime
     private var cameraProvider: ProcessCameraProvider? = null
     private var imageCapture: ImageCapture? = null
+    @Volatile private var cameraMetering: ScannerMetering? = null
+    private var meteringJob: Job? = null
     private var ownedCameraCases: List<UseCase> = emptyList()
     private var previewLoader: ScannerPagePreviewLoader? = null
     private var cameraPreviewView: PreviewView? = null
@@ -216,10 +218,7 @@ class DocumentScannerController(
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val cam = camera ?: return false
                 val zoomState = cam.cameraInfo.zoomState.value ?: return false
-                val nextZoom = (zoomState.zoomRatio * detector.scaleFactor).coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
-                cam.cameraControl.setZoomRatio(nextZoom)
-                currentZoomRatio = nextZoom
-                uiState = uiState.copy(zoomRatio = nextZoom)
+                setCameraZoom(zoomState.zoomRatio * detector.scaleFactor)
                 return true
             }
         })
@@ -335,7 +334,8 @@ class DocumentScannerController(
             },
             onCloseCamera = ::closeCameraViewfinder,
             onToggleFlash = ::toggleFlash,
-            onFlipCamera = {
+            onFlipCamera = flip@{
+                if (isCapturing) return@flip
                 isBackCamera = !isBackCamera
                 isFlashOn = false
                 uiState = uiState.copy(isFlashOn = false)
@@ -345,10 +345,18 @@ class DocumentScannerController(
             onSetZoom = ::setCameraZoom,
             onCameraPreviewReady = { previewView ->
                 cameraPreviewView = previewView
+                var focusTap = false
                 previewView.setOnTouchListener { v, event ->
-                    if (isCapturing) return@setOnTouchListener true
+                    if (isCapturing) {
+                        focusTap = false
+                        return@setOnTouchListener true
+                    }
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) focusTap = true
                     scaleGestureDetector?.onTouchEvent(event)
-                    if (event.action == MotionEvent.ACTION_UP && scaleGestureDetector?.isInProgress != true) {
+                    // A pinch ends before the final finger lifts. Don't start a new AF
+                    // sweep at the last finger's position when the user finishes zooming.
+                    if (event.pointerCount > 1 || scaleGestureDetector?.isInProgress == true) focusTap = false
+                    if (event.actionMasked == MotionEvent.ACTION_UP && focusTap) {
                         handleTapToFocus(event.x, event.y)
                         v.performClick()
                     }
@@ -479,6 +487,9 @@ class DocumentScannerController(
         quadStabilizer.reset()
         lastStabState = QuadStabilizer.State.SEARCHING
         activeCapture = null
+        meteringJob?.cancel()
+        meteringJob = null
+        cameraMetering = null
         uiState = uiState.copy(shutterState = ScannerShutterState.UNBOUND, stabilizerState = ScannerTrackingState.SEARCHING, focusRing = null)
         runCatching { camera?.cameraControl?.enableTorch(false) }
         val cases = ownedCameraCases
@@ -530,13 +541,28 @@ class DocumentScannerController(
 
         Camera2Interop.Extender(imageCaptureBuilder)
             .setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureStarted(
+                    session: CameraCaptureSession,
+                    request: CaptureRequest,
+                    timestamp: Long,
+                    frameNumber: Long,
+                ) {
+                    val metering = cameraMetering ?: return
+                    if (viewfinderSessionId.get() == generation) metering.frameStarted(frameNumber)
+                }
+
                 override fun onCaptureCompleted(
                     session: CameraCaptureSession,
                     request: CaptureRequest,
                     result: TotalCaptureResult
                 ) {
-                    if (viewfinderSessionId.get() == generation) {
-                        result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { lastFocusDistanceDiopters = it }
+                    val metering = cameraMetering ?: return
+                    if (viewfinderSessionId.get() != generation) return
+                    result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { lastFocusDistanceDiopters = it }
+                    // Session callbacks include still captures. Only the live stream can arm a tap.
+                    val intent = request.get(CaptureRequest.CONTROL_CAPTURE_INTENT)
+                    if (intent == CameraMetadata.CONTROL_CAPTURE_INTENT_PREVIEW || intent == null) {
+                        metering.observe(result)
                     }
                 }
             })
@@ -588,6 +614,17 @@ class DocumentScannerController(
 
     @androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
     private fun updateCameraCharacteristics(cameraInfo: Camera2CameraInfo) {
+        val afModes = cameraInfo.getCameraCharacteristic(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)
+        cameraMetering = ScannerMetering(
+            fixedFocus = cameraInfo.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) == 0f ||
+                (afModes != null && afModes.isNotEmpty() && afModes.all {
+                    it == CameraMetadata.CONTROL_AF_MODE_OFF || it == CameraMetadata.CONTROL_AF_MODE_EDOF
+                }),
+            legacy = cameraInfo.getCameraCharacteristic(CameraCharacteristics.INFO_SUPPORTED_HARDWARE_LEVEL) ==
+                CameraMetadata.INFO_SUPPORTED_HARDWARE_LEVEL_LEGACY,
+            realtimeTimestamps = cameraInfo.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+                CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME,
+        )
         val focalLengths = cameraInfo.getCameraCharacteristic(
             CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS
         )
@@ -610,10 +647,19 @@ class DocumentScannerController(
             calibration == CameraMetadata.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_APPROXIMATE
     }
 
+    private fun invalidateMetering() {
+        cameraMetering?.invalidate()
+        if (uiState.shutterState.retry) {
+            uiState = uiState.copy(shutterState = ScannerShutterState.READY)
+        }
+    }
+
     private fun setCameraZoom(ratio: Float) {
+        if (isCapturing) return
         val cam = camera ?: return
         val zoomState = cam.cameraInfo.zoomState.value ?: return
         val clamped = ratio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+        if (clamped != currentZoomRatio) invalidateMetering()
         cam.cameraControl.setZoomRatio(clamped)
         currentZoomRatio = clamped
         updateZoomButtons(clamped)
@@ -630,6 +676,7 @@ class DocumentScannerController(
         val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
             .setAutoCancelDuration(3, TimeUnit.SECONDS)
             .build()
+        invalidateMetering()
         cam.cameraControl.startFocusAndMetering(action)
         uiState = uiState.copy(focusRing = FocusRingEvent(id = ++focusRingSeq, xPx = x, yPx = y))
     }
@@ -800,7 +847,9 @@ class DocumentScannerController(
     private val isCapturing: Boolean get() = activeCapture != null
 
     private fun toggleFlash() {
+        if (isCapturing) return
         val cam = camera ?: return
+        invalidateMetering()
         isFlashOn = !isFlashOn
         cam.cameraControl.enableTorch(isFlashOn)
         uiState = uiState.copy(isFlashOn = isFlashOn)
@@ -808,6 +857,7 @@ class DocumentScannerController(
 
     private fun takeCameraScan() {
         val capture = imageCapture ?: return
+        val metering = cameraMetering ?: return
         if (isCapturing) return
         val tappedAt = SystemClock.elapsedRealtime()
         val ticket = Any()
@@ -819,17 +869,18 @@ class DocumentScannerController(
         fun acceptsCapture(): Boolean = activeCapture === ticket && acceptsCamera(cameraGeneration) &&
             sessionGeneration == documentGeneration && session.id == documentId
         activeCapture = ticket
-        uiState = uiState.copy(shutterState = ScannerShutterState.CAPTURING)
         quadOverlayView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
 
-        fun finishCapture() {
+        fun finishCapture(state: ScannerShutterState = ScannerShutterState.READY) {
             if (activeCapture !== ticket) return
             activeCapture = null
-            uiState = uiState.copy(shutterState = ScannerShutterState.READY)
+            uiState = uiState.copy(shutterState = state)
         }
 
-        try {
-            capture.takePicture(ScannerStillCapture.executor, object : ImageCapture.OnImageCapturedCallback() {
+        fun submit() {
+            val meteringMs = SystemClock.elapsedRealtime() - tappedAt
+            uiState = uiState.copy(shutterState = ScannerShutterState.CAPTURING)
+            val callback = object : ImageCapture.OnImageCapturedCallback() {
                 private var startedAt: Long? = null
 
                 override fun onCaptureStarted() {
@@ -883,7 +934,8 @@ class DocumentScannerController(
                         val addedAt = SystemClock.elapsedRealtime()
                         // Callback intervals, not sensor timestamps. Never log page contents or IDs.
                         android.util.Log.d("VeilFrame.DocScanner",
-                            "capture success=${bitmap != null} tapToStartMs=${startedAt?.minus(tappedAt)} " +
+                            "capture success=${bitmap != null} meteringMs=$meteringMs " +
+                                "tapToStartMs=${startedAt?.minus(tappedAt)} " +
                                 "tapToImageMs=${deliveredAt - tappedAt} copyMs=${releasedAt - deliveredAt} " +
                                 "decodeRotateMs=${decodedAt - releasedAt} mainQueueMs=${mainAt - decodedAt} " +
                                 "addPageMs=${addedAt - mainAt} totalMs=${addedAt - tappedAt}")
@@ -897,10 +949,39 @@ class DocumentScannerController(
                         if (showError) Toast.makeText(activity, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
-            })
-        } catch (failure: Exception) {
-            finishCapture()
-            Toast.makeText(activity, "Could not start capture", Toast.LENGTH_SHORT).show()
+            }
+            try {
+                capture.takePicture(ScannerStillCapture.executor, callback)
+            } catch (failure: Exception) {
+                finishCapture()
+                Toast.makeText(activity, "Could not start capture", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        // Never trigger a new AF sweep or wait for the UI animation on stable shots.
+        if (metering.isReady()) {
+            submit()
+            return
+        }
+
+        uiState = uiState.copy(shutterState = ScannerShutterState.SETTLING)
+        meteringJob = scope.launch(Dispatchers.Main.immediate) {
+            val ready = try {
+                metering.awaitReady(tappedAt)
+            } catch (cancelled: CancellationException) {
+                finishCapture()
+                throw cancelled
+            }
+            if (!acceptsCapture() || imageCapture !== capture) {
+                finishCapture()
+            } else if (!ready) {
+                val retry = if (metering.needsLight()) ScannerShutterState.RETRY_LIGHT else ScannerShutterState.RETRY
+                finishCapture(retry)
+                android.util.Log.d("VeilFrame.DocScanner",
+                    "capture retry=$retry meteringMs=${SystemClock.elapsedRealtime() - tappedAt}")
+            } else {
+                submit()
+            }
         }
     }
 
@@ -1738,6 +1819,8 @@ class DocumentScannerController(
     }
 
     fun cancelProcessing() {
+        meteringJob?.cancel()
+        meteringJob = null
         pageJobs.cancelAll()
         scannerJob?.cancel()
         scannerJob = null

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,6 +53,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
@@ -81,11 +83,18 @@ internal fun DocumentScannerCameraScreen(
 ) {
     val motion = MaterialTheme.motionScheme
     val pending = state.shutterState.pending
-    val status = when (state.shutterState) {
-        ScannerShutterState.CAPTURING -> stringResource(R.string.vf_ds_cam_capturing)
-        ScannerShutterState.ADDING_PAGE -> stringResource(R.string.vf_ds_cam_adding_page)
-        else -> state.stabilizerState.label
-    }
+    val steady = state.shutterState == ScannerShutterState.READY &&
+        state.stabilizerState == ScannerTrackingState.STABLE
+    val status = stringResource(
+        when (state.shutterState) {
+            ScannerShutterState.SETTLING -> R.string.vf_ds_cam_settling
+            ScannerShutterState.CAPTURING -> R.string.vf_ds_cam_capturing
+            ScannerShutterState.ADDING_PAGE -> R.string.vf_ds_cam_adding_page
+            ScannerShutterState.RETRY -> R.string.vf_ds_cam_retry
+            ScannerShutterState.RETRY_LIGHT -> R.string.vf_ds_cam_retry_light
+            else -> state.stabilizerState.labelRes
+        }
+    )
 
     Box(
         modifier = Modifier
@@ -135,12 +144,15 @@ internal fun DocumentScannerCameraScreen(
             }
             Spacer(Modifier.width(4.dp))
             VfMorphingIconBadge(
-                iconRes = when (state.stabilizerState) {
-                    ScannerTrackingState.STABLE -> R.drawable.ic_check_circle
-                    ScannerTrackingState.TRACKING -> R.drawable.ic_search
-                    ScannerTrackingState.SEARCHING -> R.drawable.ic_crop
+                iconRes = when {
+                    pending -> R.drawable.ic_camera
+                    state.shutterState == ScannerShutterState.RETRY_LIGHT -> R.drawable.ic_flash_on
+                    state.shutterState.retry -> R.drawable.ic_focus_ring
+                    steady -> R.drawable.ic_check_circle
+                    state.stabilizerState == ScannerTrackingState.TRACKING -> R.drawable.ic_search
+                    else -> R.drawable.ic_crop
                 },
-                active = state.stabilizerState == ScannerTrackingState.STABLE,
+                active = steady,
                 size = 30.dp,
                 iconSize = 16.dp,
                 inactivePolygon = MaterialShapes.Circle,
@@ -166,7 +178,6 @@ internal fun DocumentScannerCameraScreen(
                     text = text,
                     style = MaterialTheme.typography.labelLargeEmphasized,
                     color = Color.White,
-                    maxLines = 1,
                 )
             }
             IconButton(onClick = cb.onFlipCamera, enabled = !pending, modifier = Modifier.size(48.dp)) {
@@ -248,8 +259,8 @@ internal fun DocumentScannerCameraScreen(
             }
 
             MorphingShutterButton(
-                enabled = state.shutterState == ScannerShutterState.READY,
-                isStable = state.stabilizerState == ScannerTrackingState.STABLE,
+                shutter = state.shutterState,
+                isStable = steady,
                 onClick = cb.onShutter,
             )
 
@@ -299,7 +310,7 @@ internal fun DocumentScannerCameraScreen(
 
 @Composable
 private fun MorphingShutterButton(
-    enabled: Boolean,
+    shutter: ScannerShutterState,
     isStable: Boolean,
     onClick: () -> Unit,
 ) {
@@ -316,11 +327,11 @@ private fun MorphingShutterButton(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(76.dp)
-            .alpha(if (enabled) 1f else 0.45f)
+            .alpha(if (shutter == ScannerShutterState.UNBOUND) 0.45f else 1f)
             .vfPressScale(interactionSource, pressedScale = 0.88f)
             .background(Color.White, VfMorphShape(morph, shapeProgress))
             .clickable(
-                enabled = enabled,
+                enabled = shutter.canCapture,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
@@ -330,6 +341,16 @@ private fun MorphingShutterButton(
                 contentDescription = captureCd
             },
     ) {
+        // Keep one animation running through metering, shutter and page handoff.
+        // The live status above already announces each phase to accessibility services.
+        if (shutter.pending) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(54.dp).clearAndSetSemantics { },
+                color = Color(0xFF18181B),
+                trackColor = Color.Black.copy(alpha = 0.12f),
+                strokeWidth = 3.dp,
+            )
+        }
         Icon(
             painter = painterResource(R.drawable.ic_camera),
             contentDescription = null,

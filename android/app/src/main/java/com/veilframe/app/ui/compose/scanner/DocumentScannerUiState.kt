@@ -2,7 +2,9 @@ package com.veilframe.app.ui.compose.scanner
 
 import android.graphics.Bitmap
 import android.widget.ImageView
+import androidx.annotation.StringRes
 import androidx.camera.view.PreviewView
+import com.veilframe.app.R
 import com.veilframe.app.ui.views.DocumentQuadOverlayView
 
 enum class ScannerFilterOption(
@@ -26,13 +28,22 @@ enum class ScannerFilterOption(
 }
 
 enum class ScannerShutterState(val pending: Boolean) {
-    UNBOUND(false), READY(false), CAPTURING(true), ADDING_PAGE(true),
+    UNBOUND(false),
+    READY(false),
+    SETTLING(true),
+    CAPTURING(true),
+    ADDING_PAGE(true),
+    RETRY(false),
+    RETRY_LIGHT(false);
+
+    val retry: Boolean get() = this == RETRY || this == RETRY_LIGHT
+    val canCapture: Boolean get() = this == READY || retry
 }
 
-enum class ScannerTrackingState(val label: String) {
-    SEARCHING("Align document inside frame"),
-    TRACKING("Document detected — hold still"),
-    STABLE("Ready — tap shutter"),
+enum class ScannerTrackingState(@StringRes val labelRes: Int) {
+    SEARCHING(R.string.vf_ds_cam_align),
+    TRACKING(R.string.vf_ds_cam_tracking),
+    STABLE(R.string.vf_ds_cam_steady),
 }
 
 enum class ScannerWmPosition(val id: String, val label: String) {
