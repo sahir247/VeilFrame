@@ -78,7 +78,6 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeInit(
             g_is_gpu = false;
         }
 
-        g_cpu_fallback = useGpu && !g_is_gpu;
         g_veilnet->opt.lightmode = true;
         g_veilnet->opt.num_threads = 4;
         g_veilnet->opt.use_packing_layout = true;
@@ -120,6 +119,9 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeInit(
             return JNI_FALSE;
         }
 
+        // NCNN can turn off Vulkan while loading a graph.
+        g_is_gpu = g_is_gpu && g_veilnet->opt.use_vulkan_compute;
+        g_cpu_fallback = useGpu && !g_is_gpu;
         LOGI("VeilNet-Nano loaded successfully (GPU: %s)", g_is_gpu ? "ON" : "OFF");
         return JNI_TRUE;
     } catch (const std::exception& e) {
@@ -139,6 +141,14 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeIsLoaded(
 ) {
     std::lock_guard<std::mutex> lock(g_veilnet_mutex);
     return (g_veilnet != nullptr) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeIsVulkanEnabled(
+    JNIEnv*, jobject
+) {
+    std::lock_guard<std::mutex> lock(g_veilnet_mutex);
+    return (g_veilnet != nullptr && g_is_gpu) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL

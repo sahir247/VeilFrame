@@ -66,6 +66,9 @@ object VeilNetNanoNative {
 
     external fun nativeIsLoaded(): Boolean
 
+    /** The configured backend after initialization or retry, including native CPU fallback. */
+    external fun nativeIsVulkanEnabled(): Boolean
+
     external fun nativePurifyBitmap(
         srcBitmap: Bitmap,
         dstBitmap: Bitmap,
