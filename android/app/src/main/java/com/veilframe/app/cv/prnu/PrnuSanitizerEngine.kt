@@ -250,7 +250,7 @@ object PrnuSanitizerEngine {
                 val res = VeilNetNanoNative.purifyResult(
                     context = context,
                     src = currentBmp,
-                    useGpu = false,
+                    useGpu = VeilNetNanoNative.DEFAULT_USE_GPU,
                     coreSize = VeilNetNanoNative.DEFAULT_CORE_SIZE,
                     halo = VeilNetNanoNative.DEFAULT_HALO
                 )

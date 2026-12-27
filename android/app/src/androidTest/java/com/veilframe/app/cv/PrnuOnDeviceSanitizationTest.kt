@@ -352,4 +352,135 @@ class PrnuOnDeviceSanitizationTest {
             VeilNetNanoNative.release()
         }
     }
+
+    @Test
+    fun testVulkan512ParityAnd12MpCoreSweep() {
+        val rng = Random(123L)
+        val bmp512 = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        bmp512.setPixels(IntArray(512 * 512) { Color.rgb(rng.nextInt(256), rng.nextInt(256), rng.nextInt(256)) }, 0, 512, 0, 0, 512, 512)
+
+        VeilNetNanoNative.release()
+        assertTrue(VeilNetNanoNative.ensureInitialized(context, useGpu = false))
+        VeilNetNanoNative.purify(context, bmp512, useGpu = false).recycle()
+        val tC = System.nanoTime()
+        val cpuOut = VeilNetNanoNative.purify(context, bmp512, useGpu = false)
+        val cpuMs = (System.nanoTime() - tC) / 1_000_000.0
+
+        VeilNetNanoNative.release()
+        assertTrue(VeilNetNanoNative.ensureInitialized(context, useGpu = true))
+        VeilNetNanoNative.purify(context, bmp512, useGpu = true).recycle()
+        val tG = System.nanoTime()
+        val gpuOut = VeilNetNanoNative.purify(context, bmp512, useGpu = true)
+        val gpuMs = (System.nanoTime() - tG) / 1_000_000.0
+
+        val cPx = IntArray(512 * 512)
+        val gPx = IntArray(512 * 512)
+        cpuOut.getPixels(cPx, 0, 512, 0, 0, 512, 512)
+        gpuOut.getPixels(gPx, 0, 512, 0, 0, 512, 512)
+        var maxD = 0; var diffPx = 0; var gt1 = 0; var sumD = 0L
+        for (i in cPx.indices) {
+            val dr = kotlin.math.abs(Color.red(cPx[i]) - Color.red(gPx[i]))
+            val dg = kotlin.math.abs(Color.green(cPx[i]) - Color.green(gPx[i]))
+            val db = kotlin.math.abs(Color.blue(cPx[i]) - Color.blue(gPx[i]))
+            val d = maxOf(dr, dg, db)
+            sumD += dr + dg + db
+            if (d > 0) diffPx++
+            if (d > 1) gt1++
+            if (d > maxD) maxD = d
+        }
+        val parityLine = "512x512 halo=${VeilNetNanoNative.DEFAULT_HALO}: CPU=%.1fms Vulkan=%.1fms maxDelta=%d meanDelta=%.4f diffPx=%d/%d gt1Px=%d"
+            .format(cpuMs, gpuMs, maxD, sumD.toDouble() / (cPx.size * 3.0), diffPx, cPx.size, gt1)
+        cpuOut.recycle(); gpuOut.recycle(); bmp512.recycle()
+
+        // Vulkan tile-seam check on 517x503 halo=32
+        val odd = Bitmap.createBitmap(517, 503, Bitmap.Config.ARGB_8888)
+        odd.setPixels(IntArray(517 * 503) { Color.rgb(rng.nextInt(256), rng.nextInt(256), rng.nextInt(256)) }, 0, 517, 0, 0, 517, 503)
+        val vt = VeilNetNanoNative.purify(context, odd, useGpu = true, coreSize = 480, halo = VeilNetNanoNative.DEFAULT_HALO)
+        val vs = VeilNetNanoNative.purify(context, odd, useGpu = true, coreSize = 517, halo = VeilNetNanoNative.DEFAULT_HALO)
+        val vtPx = IntArray(517 * 503); val vsPx = IntArray(517 * 503)
+        vt.getPixels(vtPx, 0, 517, 0, 0, 517, 503); vs.getPixels(vsPx, 0, 517, 0, 0, 517, 503)
+        var vMax = 0; var vGt1 = 0; var vDiff = 0
+        for (i in vtPx.indices) {
+            val d = maxOf(
+                kotlin.math.abs(Color.red(vtPx[i]) - Color.red(vsPx[i])),
+                kotlin.math.abs(Color.green(vtPx[i]) - Color.green(vsPx[i])),
+                kotlin.math.abs(Color.blue(vtPx[i]) - Color.blue(vsPx[i]))
+            )
+            if (d > 0) vDiff++
+            if (d > 1) vGt1++
+            if (d > vMax) vMax = d
+        }
+        val seamLine = "Vulkan seam 517x503 halo=${VeilNetNanoNative.DEFAULT_HALO}: maxDelta=$vMax diffPx=$vDiff/${vtPx.size} gt1Px=$vGt1"
+        vt.recycle(); vs.recycle(); odd.recycle()
+
+        // Real-photo Vulkan vs CPU parity (test_portrait.jpg if present)
+        val realPath = File("/data/local/tmp/test_portrait.jpg")
+        var realParityLine = "real_photo=missing"
+        if (realPath.exists()) {
+            val realBmp = android.graphics.BitmapFactory.decodeFile(realPath.absolutePath)
+            val rc = Bitmap.createScaledBitmap(realBmp, 1024, 1024, true)
+            realBmp.recycle()
+            VeilNetNanoNative.release()
+            assertTrue(VeilNetNanoNative.ensureInitialized(context, useGpu = false))
+            val rCpu = VeilNetNanoNative.purify(context, rc, useGpu = false, coreSize = 1024, halo = VeilNetNanoNative.DEFAULT_HALO)
+            VeilNetNanoNative.release()
+            assertTrue(VeilNetNanoNative.ensureInitialized(context, useGpu = true))
+            val rGpu = VeilNetNanoNative.purify(context, rc, useGpu = true, coreSize = 1024, halo = VeilNetNanoNative.DEFAULT_HALO)
+            val pC = IntArray(1024 * 1024); val pG = IntArray(1024 * 1024)
+            rCpu.getPixels(pC, 0, 1024, 0, 0, 1024, 1024); rGpu.getPixels(pG, 0, 1024, 0, 0, 1024, 1024)
+            var rm = 0; var rgt1 = 0; var rsum = 0L
+            for (i in pC.indices) {
+                val dr = kotlin.math.abs(Color.red(pC[i]) - Color.red(pG[i]))
+                val dg = kotlin.math.abs(Color.green(pC[i]) - Color.green(pG[i]))
+                val db = kotlin.math.abs(Color.blue(pC[i]) - Color.blue(pG[i]))
+                val d = maxOf(dr, dg, db)
+                rsum += dr + dg + db
+                if (d > rm) rm = d
+                if (d > 1) rgt1++
+            }
+            realParityLine = "real1024 maxDelta=%d meanDelta=%.4f gt1Px=%d/%d".format(rm, rsum.toDouble() / (pC.size * 3.0), rgt1, pC.size)
+            rCpu.recycle(); rGpu.recycle(); rc.recycle()
+        }
+
+        // 12 MP Vulkan vs CPU coreSize=1024 (+ Vulkan core480/960)
+        val w12 = 3072; val h12 = 4096
+        val bmp12 = Bitmap.createBitmap(w12, h12, Bitmap.Config.ARGB_8888)
+        val row = IntArray(w12)
+        for (y in 0 until h12) {
+            val base = (y * 255) / h12
+            for (x in 0 until w12) { val c = (base + ((x * 7 + y * 13) % 15) - 7).coerceIn(0, 255); row[x] = Color.rgb(c, c, c) }
+            bmp12.setPixels(row, 0, w12, 0, y, w12, 1)
+        }
+        val sweep = StringBuilder()
+        VeilNetNanoNative.release()
+        assertTrue(VeilNetNanoNative.ensureInitialized(context, useGpu = true))
+        for (cs in listOf(480, 960, 1024)) {
+            val t0 = System.nanoTime()
+            val r = VeilNetNanoNative.purifyResult(context, bmp12, useGpu = true, coreSize = cs, halo = VeilNetNanoNative.DEFAULT_HALO)
+            val ms = (System.nanoTime() - t0) / 1_000_000.0
+            sweep.append("vk_core$cs=%.1fms(ok=%s) ".format(ms, r.isSuccess))
+            r.bitmap.recycle()
+        }
+        VeilNetNanoNative.release()
+        assertTrue(VeilNetNanoNative.ensureInitialized(context, useGpu = false))
+        val tc1 = System.nanoTime()
+        val rc1 = VeilNetNanoNative.purifyResult(context, bmp12, useGpu = false, coreSize = 1024, halo = VeilNetNanoNative.DEFAULT_HALO)
+        val c1024Ms = (System.nanoTime() - tc1) / 1_000_000.0
+        sweep.append("cpu_core1024=%.1fms(ok=%s)".format(c1024Ms, rc1.isSuccess))
+        rc1.bitmap.recycle()
+        bmp12.recycle()
+        VeilNetNanoNative.release()
+
+        // Write straight to instrumentation bundle so logcat ring buffer cannot drop results!
+        val out = android.os.Bundle().apply {
+            putString("parity", parityLine)
+            putString("real_parity", realParityLine)
+            putString("vulkan_seam", seamLine)
+            putString("vulkan_12mp_sweep", sweep.toString().trim())
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(0, out)
+        android.util.Log.i("PrnuParity", parityLine)
+        android.util.Log.i("PrnuParity", seamLine)
+        android.util.Log.i("PrnuParity", "12MP Vulkan sweep: ${sweep.toString().trim()}")
+    }
 }

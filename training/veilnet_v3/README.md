@@ -73,15 +73,26 @@ Note: `eval_pareto_gpu.py`'s CUDA `db4` PRNU approximation failed its own sanity
 
 ## 5. Physical Hardware Verification (`CPH2767`, Android 17)
 
-- **Tile-seam sweep (`517x503`, ARM64 NCNN FP16):** `halo=25 -> maxDelta=5 (gt1=14)`, `halo=26 -> 3 (gt1=17)`, `halo=28 -> 1 (gt1=0, diffPx=160)`, `halo=32 -> 1 (gt1=0, diffPx=67/260051)`. Production `VeilNetNanoNative.DEFAULT_HALO` is set to `32` (`544x544` tile).
-- **Latency (`useGpu = false`, 4 CPU threads vs Vulkan):**
-  - `512x512` CPU: `426.9-1,193.8 ms` (varies with CPU clock/thermals).
-  - `1024x1024` full `STEALTH_HYBRID` CPU: `2,276.6-3,914.1 ms`.
-  - `12 MP` (`3072x4096`): Stage-1 Vulkan `10,761.2 ms`, Stage-1 CPU `15,829.0 ms`, full `STEALTH_HYBRID` CPU `17,811.5 ms` (`563,501 B` JPEG output, `neural=true`, zero OOM).
-  - Vulkan `useGpu = false` remains the default in `PrnuSanitizerEngine.kt` until multi-device Vulkan FP16 stability and output parity are verified (tile-by-tile synchronous upload/download keeps Vulkan only `1.47x` faster on `12 MP`).
+- **Tile-seam verification (`517x503`, `halo=32`):**
+  - ARM64 CPU FP16 sweep: `halo=25 -> maxDelta=5 (gt1=14)`, `halo=26 -> 3 (gt1=17)`, `halo=28 -> 1 (gt1=0, diffPx=160)`, `halo=32 -> 1 (gt1=0, diffPx=67/260051)`.
+  - Vulkan FP16 (`halo=32`): `maxDelta=0`, `diffPx=0/260051`, `gt1Px=0`.
+- **CPU vs Vulkan parity (`halo=32`):**
+  - Real `1024x1024` portrait photo (`test_portrait.jpg`): `meanDelta=0.0423/255`, `maxDelta=4`, `gt1Px=22/1048576` (`0.0021%`).
+  - Synthetic `512x512` random noise (worst case): `CPU=457.4 ms`, `Vulkan=261.1 ms` (`1.75x` faster), `meanDelta=0.1977/255`, `maxDelta=7`, `gt1Px=1690/262144` (`0.64%`).
+- **`12 MP` (`3072x4096`) latency and production default:**
+  - `vk_core480`: `9,788.2 ms` (warm; `21,598.5 ms` cold-order run)
+  - `vk_core960`: `9,384.5 ms`
+  - `vk_core1024`: **`9,100.4 ms`** (`cpu_core1024`: `12,195.0 ms`; prior `cpu_core480`: `15,829.0 ms`).
+  - Production default updated to **`useGpu = true`, `coreSize = 1024`, `halo = 32`** with automatic one-shot CPU fallback (`coreSize <= 480`) in `VeilNetNanoNative.purifyResult` if Vulkan execution fails on a driver.
+- **Multi-shot `CPH2767` real camera PRNU (`reports/cph2767_multishot_prnu.json`, temp photos deleted):**
+  - `12` smoothest `(3072x4096)` main-sensor enrollment shots (split-half consistency `sPCE = 44.87`, real handheld/natural photos rather than tripod flat-walls) vs `9` strictly held-out probes and `3` modern impostors:
+    - `clean`: `AUC=0.7572`, `s512=24.99 (max=121.48, hit60=22.2%)`, `wsc=46.73 (22.2%)`, `1k=169.25 (44.4%)`
+    - `stage2_only`: `s512=1.65 (0.0%)`, `wsc=30.88 (0.0%)`, `1k=33.41 (0.0%)`
+    - `v31_stage1` (neural alone): `AUC=0.3663`, `s512=-1.70 (0.0%)`, `wsc=30.83 (0.0%)`, `1k=32.49 (0.0%)`
+    - `v31_full_s1s2`: `s512=0.54 (max=2.08, 0.0%)`, `wsc=30.63 (0.0%)`, `1k=31.18 (0.0%)`
 
 ## 6. Remaining Limitations
 
 - Deep forensic critics (`16.3-18.2%` vs `2.5%` random), adaptive `SRMBayarNet` (`12.84%`), and Samsung wide-scale search (`36.4`, `11.1% hit >= 60`) remain above random chance because low/mid-frequency ISP rendering cues are entangled with visual appearance.
 - Sanitization-detection traces (noise residual shifts, resampling, double-JPEG) remain possible even when camera attribution fails.
-- Multi-shot flat-wall PRNU verification on `CPH2767` itself is not yet performed (current device test uses a single-image content residual diagnostic only).
+- The `CPH2767` multi-shot check used real handheld/natural shots (`split-half sPCE = 44.87`, `n_probes = 9`) rather than dedicated bright flat-wall/sky captures; stronger tripod flat-wall enrollment could reveal weaker surviving residuals.

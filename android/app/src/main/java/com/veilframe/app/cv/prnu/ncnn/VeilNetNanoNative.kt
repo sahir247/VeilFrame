@@ -19,15 +19,20 @@ data class PurifyResult(
  */
 object VeilNetNanoNative {
     private const val TAG = "VeilFrame.VeilNetNano"
-    const val DEFAULT_CORE_SIZE = 480
+    /** 1024 px core cut 12 MP Vulkan time from ~21.6s cold / 9.8s warm (480) to 9.1s (CPU 12.2s) on CPH2767. */
+    const val DEFAULT_CORE_SIZE = 1024
     /**
-     * VeilNetV2/V3.1 receptive-field radius is 25 px; halo=32 (544x544 tile) eliminates
-     * >1/255 ARM64 NCNN FP16 tile-edge divergence observed on CPH2767 at halo=25..26.
+     * VeilNetV2/V3.1 receptive-field radius is 25 px; halo=32 eliminates >1/255 ARM64 CPU
+     * tile-edge divergence on CPH2767 and achieved 0/260051 delta on Vulkan.
      */
     const val DEFAULT_HALO = 32
+    /** Vulkan FP16 was 1.75x faster (512) and 1.34-1.74x faster (12 MP) with 0.0423/255 mean delta on real1024. */
+    const val DEFAULT_USE_GPU = true
 
     @Volatile
     private var isInitialized = false
+    @Volatile
+    private var initializedWithGpu = false
 
     init {
         try {
@@ -59,11 +64,11 @@ object VeilNetNanoNative {
     @Synchronized
     fun ensureInitialized(
         context: Context,
-        useGpu: Boolean = false,
+        useGpu: Boolean = DEFAULT_USE_GPU,
         paramPath: String = "models/veilnet/veilnet_nano.ncnn.param",
         binPath: String = "models/veilnet/veilnet_nano.ncnn.bin"
     ): Boolean {
-        if (isInitialized && nativeIsLoaded()) return true
+        if (isInitialized && nativeIsLoaded() && initializedWithGpu == useGpu) return true
         val ok = try {
             nativeInit(context.assets, paramPath, binPath, useGpu)
         } catch (e: Throwable) {
@@ -71,13 +76,14 @@ object VeilNetNanoNative {
             false
         }
         isInitialized = ok
+        initializedWithGpu = ok && useGpu
         return ok
     }
 
     fun purifyResult(
         context: Context,
         src: Bitmap,
-        useGpu: Boolean = false,
+        useGpu: Boolean = DEFAULT_USE_GPU,
         coreSize: Int = DEFAULT_CORE_SIZE,
         halo: Int = DEFAULT_HALO
     ): PurifyResult {
@@ -99,22 +105,36 @@ object VeilNetNanoNative {
             false
         }
 
-        return if (success) {
-            PurifyResult(bitmap = dst, isSuccess = true)
-        } else {
-            dst.recycle()
-            PurifyResult(
-                bitmap = src.copy(src.config ?: Bitmap.Config.ARGB_8888, true),
-                isSuccess = false,
-                errorMessage = "nativePurifyBitmap execution returned false"
-            )
+        if (success) return PurifyResult(bitmap = dst, isSuccess = true)
+
+        // One-shot automatic CPU fallback if Vulkan runtime execution fails on a specific driver/tile size.
+        if (useGpu) {
+            Log.w(TAG, "Vulkan purify failed; retrying once on CPU")
+            release()
+            if (ensureInitialized(context, useGpu = false)) {
+                val cpuCore = minOf(coreSize, 480)
+                val cpuOk = try {
+                    nativePurifyBitmap(src, dst, cpuCore, halo)
+                } catch (e: Throwable) {
+                    Log.e(TAG, "CPU fallback nativePurifyBitmap failed: ${e.message}", e)
+                    false
+                }
+                if (cpuOk) return PurifyResult(bitmap = dst, isSuccess = true)
+            }
         }
+
+        dst.recycle()
+        return PurifyResult(
+            bitmap = src.copy(src.config ?: Bitmap.Config.ARGB_8888, true),
+            isSuccess = false,
+            errorMessage = "nativePurifyBitmap execution returned false"
+        )
     }
 
     fun purify(
         context: Context,
         src: Bitmap,
-        useGpu: Boolean = false,
+        useGpu: Boolean = DEFAULT_USE_GPU,
         coreSize: Int = DEFAULT_CORE_SIZE,
         halo: Int = DEFAULT_HALO
     ): Bitmap = purifyResult(context, src, useGpu, coreSize, halo).bitmap
@@ -127,5 +147,6 @@ object VeilNetNanoNative {
             Log.e(TAG, "nativeRelease failed: ${e.message}", e)
         }
         isInitialized = false
+        initializedWithGpu = false
     }
 }

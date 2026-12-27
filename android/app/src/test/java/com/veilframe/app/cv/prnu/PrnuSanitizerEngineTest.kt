@@ -190,7 +190,8 @@ class PrnuSanitizerEngineTest {
     @Test
     fun testDefaultHaloMatchesVeilNetV2ReceptiveField() {
         assertEquals(32, com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_HALO)
-        assertEquals(480, com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_CORE_SIZE)
+        assertEquals(1024, com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_CORE_SIZE)
+        assertTrue(com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_USE_GPU)
     }
 
     @Test
