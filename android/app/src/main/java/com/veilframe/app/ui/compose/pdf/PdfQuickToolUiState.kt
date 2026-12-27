@@ -133,6 +133,9 @@ data class PdfQuickToolUiState(
         executeLabel = mode.buttonText,
     )
 
+    internal val validRotation: Boolean
+        get() = rotateSelectedPages.isNotEmpty() && rotateSelectedPages.all { it in 1..totalPages }
+
     internal val validDeletion: Boolean
         get() = deletedPages.isNotEmpty() && deletedPages.size < totalPages &&
             deletedPages.all { it in 1..totalPages }
@@ -224,6 +227,7 @@ class PdfQuickToolCallbacks(
 
     // HTML
     val onHtmlInputChange: (String) -> Unit,
+    val onPreviewHtml: () -> Unit,
 
     // Sign
     val onSignColorPreset: (Int) -> Unit,

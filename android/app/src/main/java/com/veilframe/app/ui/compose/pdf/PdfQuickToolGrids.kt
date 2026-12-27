@@ -8,6 +8,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -118,6 +120,7 @@ internal fun PdfQuickMergePanel(
                     FilterChip(
                         selected = false,
                         onClick = cb.onReverseFiles,
+                        enabled = !state.isExecuting,
                         label = { Text(stringResource(R.string.vf_pdf_reverse)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
@@ -137,10 +140,14 @@ internal fun PdfQuickMergePanel(
                     )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-                state.mergeFiles.forEachIndexed { idx, file ->
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                itemsIndexed(state.mergeFiles, key = { _, file -> file.id }) { idx, file ->
                     SegmentedListItem(
-                        onClick = { if (!file.isImage) cb.onPreviewPage(file.uri, 0) },
+                        onClick = { cb.onPreviewPage(file.uri, 0) },
+                        enabled = state.isSourceReady && !state.isExecuting,
                         shapes = ListItemDefaults.segmentedShapes(idx, state.mergeFiles.size),
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                         leadingContent = {
@@ -162,17 +169,17 @@ internal fun PdfQuickMergePanel(
                             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                                 IconButton(
                                     onClick = { cb.onMoveFile(idx, idx - 1) },
-                                    enabled = idx > 0,
+                                    enabled = !state.isExecuting && idx > 0,
                                 ) {
                                     Icon(painterResource(R.drawable.ic_expand_less), stringResource(R.string.vf_pdf_cd_move_up, file.displayName))
                                 }
                                 IconButton(
                                     onClick = { cb.onMoveFile(idx, idx + 1) },
-                                    enabled = idx < state.mergeFiles.lastIndex,
+                                    enabled = !state.isExecuting && idx < state.mergeFiles.lastIndex,
                                 ) {
                                     Icon(painterResource(R.drawable.ic_expand_more), stringResource(R.string.vf_pdf_cd_move_down, file.displayName))
                                 }
-                                IconButton(onClick = { cb.onRemoveFile(idx) }) {
+                                IconButton(enabled = !state.isExecuting, onClick = { cb.onRemoveFile(idx) }) {
                                     Icon(
                                         painterResource(R.drawable.ic_delete),
                                         stringResource(R.string.vf_pdf_cd_remove_file),
@@ -243,9 +250,14 @@ private fun MergePageGrid(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(items, key = { _, page -> page.overallPageNumber }) { globalIdx, item ->
-            var thumb by remember(item.sourceItem.uri, item.sourcePageIndex) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(item.sourceItem.uri, item.sourcePageIndex) {
-                thumb = thumbnailLoader.loadPageThumbnail(item.sourceItem.uri, item.sourcePageIndex, 200, useCache = true)
+            val source = item.sourceItem
+            var thumb by remember(source.uri, source.sourceSha256, item.sourcePageIndex) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(source.uri, source.sourceSha256, item.sourcePageIndex) {
+                thumb = if (item.isImage) {
+                    thumbnailLoader.loadImagePreview(source.uri, source.sourceSha256, 240)
+                } else {
+                    thumbnailLoader.loadPageThumbnail(source.uri, item.sourcePageIndex, 200, useCache = true)
+                }
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -272,7 +284,7 @@ private fun MergePageGrid(
                             Image(
                                 bitmap = thumb!!.asImageBitmap(),
                                 contentDescription = null,
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
@@ -314,6 +326,7 @@ internal fun PdfPageSelectionGrid(
     onToggle: (Int) -> Unit,
     onMove: ((Int, Int) -> Unit)? = null,
     onPreview: (Uri, Int) -> Unit,
+    rotationDegrees: Int = 0,
 ) {
     // Bounded inside the scrolling workspace. Only visible pages launch thumbnail work.
     LazyVerticalGrid(
@@ -324,10 +337,11 @@ internal fun PdfPageSelectionGrid(
     ) {
         itemsIndexed(pages, key = { _, page -> page }) { globalIdx, pageNumber ->
             val marked = pageNumber in selectedPages
-            var thumb by remember(uri, pageNumber) { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(uri, pageNumber) {
+            val angle = if (marked) rotationDegrees else 0
+            var thumb by remember(uri, pageNumber, angle) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(uri, pageNumber, angle) {
                 thumb = if (uri != null) {
-                    thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 200, useCache = true)
+                    thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 200, useCache = true, rotationDegrees = angle)
                 } else null
             }
             val borderColor = when {
@@ -368,7 +382,7 @@ internal fun PdfPageSelectionGrid(
                         Image(
                             bitmap = thumb!!.asImageBitmap(),
                             contentDescription = null,
-                            contentScale = ContentScale.Crop,
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {

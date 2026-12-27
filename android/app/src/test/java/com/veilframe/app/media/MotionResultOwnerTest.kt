@@ -14,6 +14,24 @@ class MotionResultOwnerTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun simultaneousSaveIsRejectedAcrossRecreationButPlaybackAndRetryWork() = fixture { a, b ->
+        val first = MotionResultOwner {}
+        val second = MotionResultOwner {}
+        assertTrue(first.adopt(a))
+        assertTrue(second.adopt(File(a.parentFile, "./a.mp4")))
+        val saving = first.acquirePublication()!!
+        assertNull(first.acquirePublication())
+        assertNull(second.acquirePublication())
+        second.acquireCurrent()!!.release()
+        saving.release()
+        val retry = second.acquirePublication()!!
+        saving.release()
+        assertNull(first.acquirePublication())
+        first.adopt(b)
+        first.acquirePublication()!!.release()
+        retry.release()
+    }
+
     @Test fun replacementKeepsLibraryOutputAndInvalidatesOldSelectionToken() = fixture { a,b ->
         val disposed=mutableListOf<File>()
         val owner=MotionResultOwner { disposed.add(it) }

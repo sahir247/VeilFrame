@@ -353,6 +353,10 @@
         <item quantity="one">%1$d page will be exported as a single PDF.</item>
         <item quantity="other">All %1$d pages will be split into separate PDFs.</item>
     </plurals>
+    <string name="vf_pdf_rotate_select_pages">Select at least one page to rotate.</string>
+    <string name="vf_pdf_preview_output_first">Preview first output page</string>
+    <string name="vf_pdf_preview_source_first">Preview first source page</string>
+    <string name="vf_pdf_layout_preview">Page layout · %1$s</string>
     <string name="vf_pdf_rotation_angle">Rotation angle</string>
     <string name="vf_pdf_delete_min_one">Keep at least one page in this document.</string>
     <string name="vf_pdf_delete_marked_hint" tools:ignore="PluralsCandidate">Tap pages to mark for removal (%1$d marked).</string>
@@ -996,6 +1000,13 @@
     <string name="vf_ml_interpolate">Interpolate</string>
     <string name="vf_ml_result_ready">Result ready</string>
     <string name="vf_ml_discard">Discard</string>
+    <string name="vf_ml_preview_source">Play source video</string>
+    <string name="vf_ml_preview_result">Play interpolated video</string>
+    <string name="vf_ml_playback_error">This video could not be played. The file has been kept.</string>
+    <string name="vf_ml_saving">Saving video…</string>
+    <string name="vf_ml_reading">Reading video details…</string>
+    <string name="vf_ml_read_failed">Could not read this video. Choose a different file.</string>
+    <string name="vf_ml_previous_kept">Could not read the new video. Your previous selection is still active.</string>
     <string name="vf_ml_source_video">Source video</string>
     <string name="vf_ml_change_video">Change video</string>
     <string name="vf_ml_select_video">Select video</string>
@@ -1064,6 +1075,7 @@
     <string name="vf_ds_deep_unblur">Deep Unblur</string>
     <string name="vf_ds_deep_unblur_active">Deep Unblur on</string>
     <string name="vf_ds_deep_unblur_running">Running Deep Unblur…</string>
+    <string name="vf_ds_wait_for_unblur">Wait for Deep Unblur to finish before exporting these pages.</string>
     <string name="vf_ds_deep_unblur_hint">Opt-in single-page neural deblur for severely blurred captures</string>
     <string name="vf_ds_deep_unblur_failed">Deep Unblur failed: %1$s</string>
     <string name="vf_ds_before">Before</string>
@@ -1119,7 +1131,7 @@
     <string name="vf_pdf_ext_extracted">Extracted text</string>
     <string name="vf_pdf_ep_title">Extract Pages</string>
     <string name="vf_pdf_ep_sub">Save selected sheets as PDF or images</string>
-    <string name="vf_pdf_ep_body">Pick a PDF to visually select pages or enter ranges, then export them as a new PDF or WebP/PNG/JPEG gallery.</string>
+    <string name="vf_pdf_ep_body">Preview and select pages or enter ranges. Save a PDF, a single image, or a ZIP of images.</string>
     <string name="vf_pdf_ep_none">None</string>
     <string name="vf_pdf_ep_range_label">Page range (e.g. 1–3, 5)</string>
     <string name="vf_pdf_ep_output_fmt">Output format</string>
@@ -1401,7 +1413,7 @@
     <string name="vf_pdf_to_img_size_scale">Scale %</string>
     <string name="vf_pdf_to_img_size_max_edge">Max edge</string>
     <string name="vf_pdf_to_img_size_custom">Custom px</string>
-    <string name="vf_pdf_to_img_max_edge_label">Max longest side (64–8192 px)</string>
+    <string name="vf_pdf_to_img_max_edge_label">Longest side (64–%1$d px)</string>
     <string name="vf_pdf_to_img_width_label">Width (px)</string>
     <string name="vf_pdf_to_img_height_label">Height (px)</string>
     <string name="vf_pdf_to_img_keep_aspect">Keep aspect ratio</string>

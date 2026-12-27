@@ -75,6 +75,7 @@ data class MotionRateChipUi(
 
 data class MotionLabUiState(
     val hasSource: Boolean = false,
+    val readingSource: Boolean = false,
     val sourceSummary: String = "",
     val method: MotionMethod = MotionMethod.RIFE,
     val isTargetCfr: Boolean = true,
@@ -91,6 +92,7 @@ data class MotionLabUiState(
     val progressPercent: Int = 0,
     val statusText: String = "",
     val hasResult: Boolean = false,
+    val savingResult: Boolean = false,
     val resultInfo: String = "",
 )
 
@@ -106,6 +108,8 @@ class MotionLabCallbacks(
     val onPrimaryAction: () -> Unit,
     val onDiscardResult: () -> Unit,
     val onSaveResult: () -> Unit,
+    val onPreviewSource: () -> Unit,
+    val onPreviewResult: () -> Unit,
 )
 
 /**
@@ -218,7 +222,7 @@ fun MotionLabComposeScreen(
                         val ctaHeight = ButtonDefaults.MediumContainerHeight
                         Button(
                             onClick = cb.onPrimaryAction,
-                            enabled = state.isBusy || state.hasSource,
+                            enabled = state.isBusy || (state.hasSource && !state.readingSource),
                             shapes = ButtonDefaults.shapesFor(ctaHeight),
                             colors = if (state.isBusy) {
                                 ButtonDefaults.buttonColors(
@@ -298,12 +302,20 @@ fun MotionLabComposeScreen(
                                         )
                                     }
                                 }
+                                FilledTonalButton(
+                                    onClick = cb.onPreviewResult,
+                                    enabled = !state.readingSource && !state.isBusy,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.vf_ml_preview_result))
+                                }
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     TextButton(
                                         onClick = cb.onDiscardResult,
+                                        enabled = !state.readingSource && !state.savingResult,
                                         colors = ButtonDefaults.textButtonColors(
                                             contentColor = MaterialTheme.colorScheme.error,
                                         ),
@@ -315,6 +327,7 @@ fun MotionLabComposeScreen(
                                     }
                                     Button(
                                         onClick = cb.onSaveResult,
+                                        enabled = !state.readingSource && !state.savingResult,
                                         shapes = ButtonDefaults.shapes(),
                                         modifier = Modifier
                                             .weight(1.3f)
@@ -322,7 +335,7 @@ fun MotionLabComposeScreen(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(R.string.vf_common_save_video), maxLines = 1)
+                                        Text(stringResource(if (state.savingResult) R.string.vf_ml_saving else R.string.vf_common_save_video), maxLines = 1)
                                     }
                                 }
                             }
@@ -398,13 +411,23 @@ private fun SourceVideoSection(
                         style = MaterialTheme.typography.titleSmallEmphasized,
                     )
                     Text(
-                        text = state.sourceSummary.ifBlank { stringResource(R.string.vf_ml_no_video_selected) },
+                        text = if (state.readingSource) stringResource(R.string.vf_ml_reading)
+                        else state.sourceSummary.ifBlank { stringResource(R.string.vf_ml_no_video_selected) },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
+            }
+            if (state.readingSource) {
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            } else if (state.hasSource) {
+                TextButton(
+                    onClick = cb.onPreviewSource,
+                    enabled = !state.isBusy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vf_ml_preview_source)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 FilledTonalButton(
@@ -422,7 +445,7 @@ private fun SourceVideoSection(
                 VfExpressiveReveal(visible = state.hasSource) {
                     OutlinedButton(
                         onClick = cb.onTrimVideo,
-                        enabled = !state.isBusy,
+                        enabled = !state.isBusy && !state.readingSource,
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {

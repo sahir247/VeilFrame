@@ -18,9 +18,10 @@ internal class MergeImageSource private constructor(
 ) : java.io.Closeable {
     override fun close() { file.delete() }
 
-    fun decode(): Bitmap {
+    fun decode(maxEdge: Int = MAX_EDGE): Bitmap {
+        require(maxEdge in 1..MAX_EDGE)
         var sample = 1
-        while ((maxOf(options.outWidth,options.outHeight).toLong()+sample-1)/sample > MAX_EDGE) {
+        while ((maxOf(options.outWidth,options.outHeight).toLong()+sample-1)/sample > maxEdge) {
             sample *= 2
         }
         val bitmap = BitmapFactory.decodeFile(file.absolutePath,BitmapFactory.Options().apply {
@@ -29,7 +30,7 @@ internal class MergeImageSource private constructor(
             inScaled = false
         }) ?: throw IOException("Cannot decode merge image")
         try {
-            require(bitmap.width in 1..MAX_EDGE && bitmap.height in 1..MAX_EDGE) {
+            require(bitmap.width in 1..maxEdge && bitmap.height in 1..maxEdge) {
                 "Image decoder exceeded merge pixel budget"
             }
             // Only formats supported by AndroidX EXIF are inspected. For those

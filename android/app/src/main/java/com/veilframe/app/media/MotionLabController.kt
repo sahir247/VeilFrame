@@ -91,7 +91,10 @@ class MotionLabController(
     private var ownedTrimFile: File? = null
     private var activeTrimDialog: ComponentDialog? = null
     private var sourceGeneration = 0L
-    val currentSourceUri: Uri? get() = sourceUri
+    private var readingUri: Uri? = null
+    private var sourceRead: Job? = null
+    private val playback = MotionPreviewPlayer(activity)
+    val currentSourceUri: Uri? get() = readingUri ?: sourceUri
     private var videoDurationMs: Long = 0L
     private var sourceRawWidth: Int = 1280
     private var sourceRawHeight: Int = 720
@@ -115,7 +118,10 @@ class MotionLabController(
     internal var uiState by mutableStateOf(MotionLabUiState())
         private set
 
-    private fun retireOutput() = results.discard()
+    private fun retireOutput() {
+        playback.dismiss()
+        results.discard()
+    }
 
     internal fun selectMethod(next: MotionMethod) {
         method = next
@@ -146,6 +152,7 @@ class MotionLabController(
             showCancelConfirmationDialog()
             return
         }
+        if (readingUri != null) return
         if (outputFile != null && outputFile?.exists() == true) {
             saveToGallery()
             return
@@ -169,7 +176,19 @@ class MotionLabController(
         val callbacks = MotionLabCallbacks(
             onBack = onNavigateBack,
             onPickVideo = { if (!isProcessing) onPickVideoRequest() },
-            onTrimVideo = { if (!isProcessing) openTrimDialog() },
+            onTrimVideo = { if (!isProcessing && readingUri == null) openTrimDialog() },
+            onPreviewSource = {
+                if (!isProcessing && readingUri == null) sourceUri?.let { playback.show(it) }
+            },
+            onPreviewResult = {
+                if (!isProcessing && readingUri == null) {
+                    val lease = results.acquireCurrent()
+                    if (lease == null) {
+                        updateControlStates()
+                        Toast.makeText(activity, R.string.vf_ml_playback_error, Toast.LENGTH_SHORT).show()
+                    } else playback.show(Uri.fromFile(lease.file), lease.release)
+                }
+            },
             onSelectMethod = ::selectMethod,
             onSelectCfr = ::selectCfr,
             onSelect2x = { selectMultiplier(2) },
@@ -191,8 +210,8 @@ class MotionLabController(
         updateControlStates()
     }
 
-    override fun hasPickedMedia(): Boolean = sourceUri != null
-    override fun hasUnsavedWork(): Boolean = sourceUri != null || outputFile != null
+    override fun hasPickedMedia(): Boolean = currentSourceUri != null
+    override fun hasUnsavedWork(): Boolean = currentSourceUri != null || outputFile != null
 
     fun discardCurrentWork() {
         retireOutput()
@@ -210,6 +229,7 @@ class MotionLabController(
 
     fun reset() {
         sourceGeneration++
+        cancelSourceRead()
         cancelRequested = true
         activeTrimDialog?.dismiss()
         activeTrimDialog = null
@@ -267,6 +287,7 @@ class MotionLabController(
 
     fun cancel() {
         sourceGeneration++
+        cancelSourceRead()
         cancelRequested = true
         activeJobId?.let { id ->
             VeilFrameProcessingService.cancelProcessing(activity, id)
@@ -328,50 +349,49 @@ class MotionLabController(
 
     fun setSource(uri: Uri) = setSourceInternal(uri, restoringCompleted = false)
 
+    private fun cancelSourceRead() {
+        sourceRead?.cancel()
+        sourceRead = null
+        readingUri = null
+        uiState = uiState.copy(readingSource = false)
+    }
+
     private fun setSourceInternal(uri: Uri, restoringCompleted: Boolean) {
         if (job?.isActive == true || activeJobId != null || isTrimming) return
-        sourceGeneration++
-        try {
-            val retriever = android.media.MediaMetadataRetriever()
-            val durationMs: Long
-            val captureFps: Float?
-            val rawW: Int
-            val rawH: Int
-            val rot: Int
-            val hasAudioMeta: String?
-            try {
-                if (uri.scheme == "file" && uri.path != null) {
-                    retriever.setDataSource(uri.path)
-                } else {
-                    retriever.setDataSource(activity, uri)
+        if (restoringCompleted && readingUri == uri) return
+        val generation = ++sourceGeneration
+        cancelSourceRead()
+        playback.dismiss()
+        activeTrimDialog?.dismiss()
+        readingUri = uri
+        uiState = uiState.copy(readingSource = true)
+        sourceRead = scope.launch(Dispatchers.Main) {
+            val source = try {
+                withContext(Dispatchers.IO) { MotionSourceMetadata.read(activity, uri) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                if (generation == sourceGeneration && !activity.isFinishing && !activity.isDestroyed) {
+                    Log.w(TAG, "Video inspection failed", e)
+                    val message = if (sourceUri == null) R.string.vf_ml_read_failed else R.string.vf_ml_previous_kept
+                    Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
                 }
-                durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                captureFps = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
-                rawW = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1280
-                rawH = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 720
-                rot = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-                hasAudioMeta = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+                return@launch
             } finally {
-                runCatching { retriever.release() }
+                if (generation == sourceGeneration) {
+                    readingUri = null
+                    sourceRead = null
+                    uiState = uiState.copy(readingSource = false)
+                }
             }
+            if (generation != sourceGeneration || activity.isFinishing || activity.isDestroyed) return@launch
+            val restoring = restoringCompleted || activeJobId != null ||
+                (sourceUri == null && outputFile != null && VeilFrameProcessingService.activeJob?.inputUri == uri)
+            applySourceInternal(uri, source, preserveResult = restoring)
+            if (restoring) return@launch
 
-            sourceRawWidth = rawW.coerceAtLeast(16)
-            sourceRawHeight = rawH.coerceAtLeast(16)
-            sourceRotation = when (((rot % 360) + 360) % 360) {
-                90, 180, 270 -> ((rot % 360) + 360) % 360
-                else -> 0
-            }
-            sourceHasAudio = hasAudioMeta.equals("yes", ignoreCase = true)
-            sourceFileBytes = querySourceSizeBytes(uri)
-            videoDurationMs = durationMs
-            val name = queryDisplayName(uri) ?: "video"
-            val durationS = durationMs / 1000
-            val initialFpsHint = captureFps?.toDouble()?.takeIf { it.isFinite() && it > 0.0 }
-
-            val skipWarning = MotionLabDialogs.shouldSkipLongVideoWarning(activity)
-
-            if (!restoringCompleted && durationMs > MotionLabTimingContract.MAX_DURATION_MS) {
-                applySourceInternal(uri, durationMs, durationS, initialFpsHint, name)
+            val durationS = source.durationMs / 1000L
+            if (source.durationMs > MotionLabTimingContract.MAX_DURATION_MS) {
                 showVfConfirmDialog(
                     activity = activity,
                     title = activity.getString(R.string.ui_motion_trim_required_title),
@@ -379,44 +399,40 @@ class MotionLabController(
                     confirmLabel = "Trim video",
                     cancelLabel = "Later",
                     onConfirm = {
-                        if (!isProcessing) openTrimDialog()
+                        if (!isProcessing && generation == sourceGeneration) openTrimDialog()
                     },
                 )
-            } else if (!restoringCompleted && durationS > WARN_DURATION_S && !skipWarning) {
-                applySourceInternal(uri, durationMs, durationS, initialFpsHint, name)
+            } else if (durationS > WARN_DURATION_S && !MotionLabDialogs.shouldSkipLongVideoWarning(activity)) {
                 MotionLabDialogs.showLongVideoWarningDialog(activity, durationS)
-            } else {
-                applySourceInternal(uri, durationMs, durationS, initialFpsHint, name)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "setSource failed", e)
-            uiState = uiState.copy(sourceSummary = "Could not read that video: ${e.message}")
-            updateControlStates()
         }
     }
 
-    private fun applySourceInternal(
-        uri: Uri,
-        durationMs: Long,
-        durationS: Long,
-        initialFpsHint: Double?,
-        name: String
-    ) {
+    private fun applySourceInternal(uri: Uri, source: MotionSourceMetadata, preserveResult: Boolean = false) {
+        val name = source.name
+        val durationS = source.durationMs / 1000L
+        val initialFpsHint = source.fps
+        sourceRawWidth = source.width
+        sourceRawHeight = source.height
+        sourceRotation = source.rotation
+        sourceHasAudio = source.hasAudio
+        sourceFileBytes = source.bytes
         if (ownedTrimFile?.let { Uri.fromFile(it) } != uri) {
             ownedTrimFile?.delete()
             ownedTrimFile = null
         }
         val gen = sourceGeneration
         sourceUri = uri
-        results.clearSelection()
-        videoDurationMs = durationMs
+        if (!preserveResult) results.clearSelection()
+        videoDurationMs = source.durationMs
         sourceFps = initialFpsHint
         sourceIsVfr = false
         val initialHint = MotionLabCadencePlanner.SourceCadenceInfo(initialFpsHint, isVfr = false, sampledFrameCount = 0)
         uiState = uiState.copy(
             hasSource = true,
-            hasResult = false,
-            resultInfo = "",
+            hasResult = preserveResult && uiState.hasResult,
+            resultInfo = if (preserveResult) uiState.resultInfo else "",
+            statusText = if (preserveResult) uiState.statusText else "",
             sourceSummary = "$name · ${MotionLabCadencePlanner.formatCadenceSummary(durationS, initialHint)}",
         )
         syncRateChipsForMethod()
@@ -439,27 +455,6 @@ class MotionLabController(
             }
         }
     }
-
-    private fun querySourceSizeBytes(uri: Uri): Long = try {
-        if (uri.scheme == "file" && uri.path != null) {
-            File(uri.path!!).length().coerceAtLeast(0L)
-        } else {
-            activity.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
-                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).coerceAtLeast(0L) else 0L }
-                ?: 0L
-        }
-    } catch (_: Exception) {
-        0L
-    }
-
-    private fun queryDisplayName(uri: Uri): String? = try {
-        if (uri.scheme == "file" && uri.path != null) {
-            java.io.File(uri.path!!).name
-        } else {
-            activity.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment
-        }
-    } catch (_: Exception) { uri.lastPathSegment }
 
     private fun setStatus(text: String) {
         scope.launch(Dispatchers.Main) { uiState = uiState.copy(statusText = text) }
@@ -593,13 +588,9 @@ class MotionLabController(
                 val trimmedTimeline=MotionLabTrackInspection.read(trimmedFile)
                 MotionLabTrimContract.verifyCadence(session.getAllLogsAsString(5000),
                     trimmedTimeline.presentationUs,sourceAudioTracks,trimmedTimeline.audioTracks)
-                val retriever = android.media.MediaMetadataRetriever()
-                val clipDuration = try {
-                    retriever.setDataSource(trimmedFile.absolutePath)
-                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull()?.takeIf { it > 0L } ?: error("Trimmed video has no readable duration")
-                } finally { retriever.release() }
-                MotionLabTrimContract.verifyDuration(clipDuration,durationSec)
+                val trimmedUri = Uri.fromFile(trimmedFile)
+                val clip = MotionSourceMetadata.read(activity, trimmedUri)
+                MotionLabTrimContract.verifyDuration(clip.durationMs, durationSec)
                 ensureActive()
                 withContext(Dispatchers.Main) {
                     if (generation != sourceGeneration || sourceUri != inputUri) return@withContext
@@ -608,11 +599,10 @@ class MotionLabController(
                     isTrimming = false
                     val previous = ownedTrimFile
                     ownedTrimFile = trimmedFile
-                    applySourceInternal(Uri.fromFile(trimmedFile), clipDuration, clipDuration / 1000L,
-                        null, trimmedFile.name)
+                    applySourceInternal(trimmedUri, clip)
                     handedOff = true
                     previous?.takeIf { it != trimmedFile }?.delete()
-                    Toast.makeText(activity, "Clip trimmed (${String.format(Locale.US, "%.1f", clipDuration / 1000.0)}s)", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(activity, "Clip trimmed (${String.format(Locale.US, "%.1f", clip.durationMs / 1000.0)}s)", Toast.LENGTH_SHORT).show()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -659,7 +649,7 @@ class MotionLabController(
 
     private fun runInterpolation() {
         val uri = sourceUri ?: return
-        if (isProcessing) return
+        if (isProcessing || readingUri != null) return
         if (videoDurationMs <= 0L ||
             videoDurationMs > MotionLabTimingContract.MAX_DURATION_MS
         ) {
@@ -750,8 +740,14 @@ class MotionLabController(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun saveToGallery() {
-        val lease=results.acquireCurrent() ?: return
-        val out=lease.file
+        if (uiState.savingResult || readingUri != null) return
+        val lease = results.acquirePublication() ?: run {
+            updateControlStates()
+            if (outputFile != null) Toast.makeText(activity, R.string.vf_ml_saving, Toast.LENGTH_SHORT).show()
+            return
+        }
+        uiState = uiState.copy(savingResult = true)
+        val out = lease.file
         scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val cc = kotlinx.coroutines.currentCoroutineContext()
@@ -770,6 +766,9 @@ class MotionLabController(
                 }
             } finally {
                 lease.release()
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    uiState = uiState.copy(savingResult = false)
+                }
             }
         }
     }
@@ -778,7 +777,7 @@ class MotionLabController(
         val currentJob = VeilFrameProcessingService.activeJob
         if (currentJob != null && currentJob.type == com.veilframe.app.media.JobType.MOTION_LAB_RIFE) {
             if (activeJobId!=null && activeJobId!=currentJob.id) return
-            if (sourceUri!=null && sourceUri!=currentJob.inputUri) return
+            if (currentSourceUri != null && currentSourceUri != currentJob.inputUri) return
             when (currentJob.state) {
                 com.veilframe.app.media.JobState.RUNNING -> {
                     if (sourceUri == null) {

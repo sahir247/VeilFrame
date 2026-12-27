@@ -24,6 +24,14 @@ import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
 class PdfStudioEnhancementsTest {
+    @Test fun clearRotationCannotTurnIntoRotateAll() {
+        val state = PdfQuickToolUiState(mode = QuickMode.ROTATE, totalPages = 3)
+        assertTrue(!state.validRotation)
+        assertTrue(state.copy(rotateSelectedPages = setOf(1, 2, 3)).validRotation)
+        assertTrue(state.copy(rotateSelectedPages = setOf(2)).validRotation)
+        assertTrue(!state.copy(rotateSelectedPages = setOf(2, 4)).validRotation)
+    }
+
 
     private fun createMultiPagePdf(pageCount: Int): File {
         val file = File.createTempFile("test_sample_", ".pdf")

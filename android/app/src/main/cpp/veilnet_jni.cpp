@@ -21,6 +21,7 @@ static std::mutex g_veilnet_mutex;
 static ncnn::Net* g_veilnet = nullptr;
 static veilframe::GpuInstanceLease g_veilnet_gpu_lease;
 static bool g_is_gpu = false;
+static bool g_cpu_fallback = false;
 
 static void cleanup_veilnet_locked() {
     if (g_veilnet != nullptr) {
@@ -29,6 +30,7 @@ static void cleanup_veilnet_locked() {
     }
     g_veilnet_gpu_lease.reset();
     g_is_gpu = false;
+    g_cpu_fallback = false;
 }
 
 static inline int reflect_coord(int p, int len) {
@@ -76,6 +78,7 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeInit(
             g_is_gpu = false;
         }
 
+        g_cpu_fallback = useGpu && !g_is_gpu;
         g_veilnet->opt.lightmode = true;
         g_veilnet->opt.num_threads = 4;
         g_veilnet->opt.use_packing_layout = true;
@@ -187,7 +190,10 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativePurifyBitmap(
             return JNI_FALSE;
         }
 
-        const int cSize = (coreSize > 0 && coreSize <= 2048) ? coreSize : 480;
+        // Native initialization can succeed without a Vulkan device. Apply
+        // the same CPU tile budget as the Kotlin retry in that case.
+        const int requested = (coreSize > 0 && coreSize <= 2048) ? coreSize : 480;
+        const int cSize = g_cpu_fallback ? std::min(requested, 480) : requested;
         const int hSize = (halo >= 0 && halo <= 64) ? halo : 16;
 
         veilframe::BitmapPixelScope srcScope(env, srcBitmap);

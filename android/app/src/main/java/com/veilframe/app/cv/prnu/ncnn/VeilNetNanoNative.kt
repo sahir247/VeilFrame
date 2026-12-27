@@ -12,6 +12,20 @@ data class PurifyResult(
     val errorMessage: String? = null
 )
 
+/** The retry covers both model initialization and execution. Never repeat a CPU request. */
+internal inline fun runVeilNetPass(
+    useGpu: Boolean,
+    coreSize: Int,
+    initialize: (Boolean) -> Boolean,
+    releaseGpu: () -> Unit,
+    run: (Int) -> Boolean,
+): Boolean {
+    if (initialize(useGpu) && run(coreSize)) return true
+    if (!useGpu) return false
+    releaseGpu()
+    return initialize(false) && run(minOf(coreSize, 480))
+}
+
 /**
  * JNI bridge for VeilNet-Nano neural sensor attribution pre-scrambler.
  * Executes on-device NCNN inference with seam-free halo-padded sliding tiling
@@ -80,6 +94,9 @@ object VeilNetNanoNative {
         return ok
     }
 
+    // Initialization, inference and release share one native model. Do not let
+    // concurrent callers replace the backend between those operations.
+    @Synchronized
     fun purifyResult(
         context: Context,
         src: Bitmap,
@@ -87,47 +104,29 @@ object VeilNetNanoNative {
         coreSize: Int = DEFAULT_CORE_SIZE,
         halo: Int = DEFAULT_HALO
     ): PurifyResult {
-        if (!ensureInitialized(context, useGpu)) {
-            val msg = "VeilNet-Nano initialization failed"
-            Log.w(TAG, "$msg; returning copy of source")
-            return PurifyResult(
-                bitmap = src.copy(src.config ?: Bitmap.Config.ARGB_8888, true),
-                isSuccess = false,
-                errorMessage = msg
-            )
-        }
-
-        val dst = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
-        val success = try {
-            nativePurifyBitmap(src, dst, coreSize, halo)
-        } catch (e: Throwable) {
-            Log.e(TAG, "nativePurifyBitmap failed: ${e.message}", e)
-            false
-        }
-
-        if (success) return PurifyResult(bitmap = dst, isSuccess = true)
-
-        // One-shot automatic CPU fallback if Vulkan runtime execution fails on a specific driver/tile size.
-        if (useGpu) {
-            Log.w(TAG, "Vulkan purify failed; retrying once on CPU")
-            release()
-            if (ensureInitialized(context, useGpu = false)) {
-                val cpuCore = minOf(coreSize, 480)
-                val cpuOk = try {
-                    nativePurifyBitmap(src, dst, cpuCore, halo)
-                } catch (e: Throwable) {
-                    Log.e(TAG, "CPU fallback nativePurifyBitmap failed: ${e.message}", e)
-                    false
-                }
-                if (cpuOk) return PurifyResult(bitmap = dst, isSuccess = true)
+        var dst: Bitmap? = null
+        val success = runVeilNetPass(
+            useGpu, coreSize,
+            initialize = { gpu -> ensureInitialized(context, gpu) },
+            releaseGpu = {
+                Log.w(TAG, "Vulkan pass unavailable; retrying once on CPU")
+                release()
+            },
+        ) { tile ->
+            val output = dst ?: createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888).also { dst = it }
+            try {
+                nativePurifyBitmap(src, output, tile, halo)
+            } catch (e: Throwable) {
+                Log.e(TAG, "nativePurifyBitmap failed: ${e.message}", e)
+                false
             }
         }
-
-        dst.recycle()
+        if (success) return PurifyResult(bitmap = checkNotNull(dst), isSuccess = true)
+        dst?.recycle()
         return PurifyResult(
-            bitmap = src.copy(src.config ?: Bitmap.Config.ARGB_8888, true),
+            bitmap = src.copy(Bitmap.Config.ARGB_8888, true),
             isSuccess = false,
-            errorMessage = "nativePurifyBitmap execution returned false"
+            errorMessage = if (dst == null) "VeilNet-Nano initialization failed" else "VeilNet-Nano inference failed"
         )
     }
 

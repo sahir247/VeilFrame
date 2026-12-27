@@ -1,6 +1,5 @@
 package com.veilframe.app.pdf
 
-import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -9,9 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.veilframe.app.navigation.ToolWorkStateContract
+import com.veilframe.app.pdf.operations.ImageConverter
 import com.veilframe.app.pdf.operations.ImageFormat
+import com.veilframe.app.pdf.operations.PdfImageOutputSize
+import com.veilframe.app.pdf.operations.loadMergePdf
 import com.veilframe.app.pdf.operations.PdfOrganizer
 import com.veilframe.app.pdf.ui.PdfThumbnailLoader
 import com.veilframe.app.ui.compose.pdf.PdfExtractPagesComposeScreen
@@ -24,7 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
@@ -48,7 +48,10 @@ class PdfExtractPagesController(
     private var uiState by mutableStateOf(PdfExtractPagesUiState())
     private var activePdfUri: Uri? = null
     private var activePdfName: String = "document.pdf"
-    private var totalPages: Int = 1
+    private val pagePreviews by lazy { PdfQuickPagePreviews(activity, scope, thumbnailLoader) }
+    private var inspectedHash: String? = null
+    private var pageBoxes: List<Pair<Float, Float>> = emptyList()
+    private val totalPages get() = pageBoxes.size
     private var isExtracting: Boolean = false
     private var isSaved: Boolean = false
     private var activeJob: Job? = null
@@ -68,7 +71,9 @@ class PdfExtractPagesController(
         activeJob?.cancel()
         activePdfUri = null
         activePdfName = "document.pdf"
-        totalPages = 1
+        pageBoxes = emptyList()
+        inspectedHash = null
+        pagePreviews.invalidate()
         isExtracting = false
         isSaved = false
         thumbnailLoader.clearCache()
@@ -84,8 +89,11 @@ class PdfExtractPagesController(
                     onBack = onNavigateBack,
                     onReset = ::discardAndReleaseAllResources,
                     onPickPdf = onPickPdfRequest,
+                    onPreviewPage = { index ->
+                        activePdfUri?.let { uri -> pagePreviews.showDialog(uri, index) }
+                    },
                     onRangeTextChange = { text ->
-                        val pages = parseSelectedPages(text).toSet()
+                        val pages = PdfPageSequenceParser.parse(text, totalPages).toSet()
                         uiState = uiState.copy(rangeText = text, selectedPages = pages)
                     },
                     onTogglePage = { page ->
@@ -124,36 +132,37 @@ class PdfExtractPagesController(
         taskTracker.cancelAll()
         activeJob = null
         isExtracting = false
-        totalPages = 1
+        pageBoxes = emptyList()
+        inspectedHash = null
+        pagePreviews.invalidate()
         activePdfUri = uri
         isSaved = false
-        val docName = queryDocumentName(uri)
-        activePdfName = docName
-        thumbnailLoader.clearCache()
         uiState = PdfExtractPagesUiState(
             hasDocument = true,
             pdfUri = uri,
-            fileName = docName,
             meta = "Reading document pages…",
         )
 
         taskTracker.launch(Dispatchers.IO) {
             try {
-                activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    PDDocument.load(stream).use { doc ->
-                        val count = doc.numberOfPages
-                        withContext(Dispatchers.Main) {
-                            if (activePdfUri != uri) return@withContext
-                            totalPages = count
-                            val initial = if (count > 1) (1..minOf(3, count)).toSet() else setOf(1)
-                            uiState = uiState.copy(
-                                meta = "$count pages total",
-                                totalPages = count,
-                                selectedPages = initial,
-                                rangeText = formatPagesToRangeString(initial),
-                            )
-                        }
-                    }
+                val docName = queryDocumentName(uri)
+                val (boxes, hash) = loadMergePdf(activity, uri).use { source ->
+                    source.pageBoxes() to source.sha256
+                }
+                val count = boxes.size
+                withContext(Dispatchers.Main) {
+                    if (activePdfUri != uri) return@withContext
+                    pageBoxes = boxes
+                    activePdfName = docName
+                    inspectedHash = hash
+                    val initial = (1..minOf(3, count)).toSet()
+                    uiState = uiState.copy(
+                        fileName = docName,
+                        meta = "$count pages total",
+                        totalPages = count,
+                        selectedPages = initial,
+                        rangeText = formatPagesToRangeString(initial),
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -169,6 +178,8 @@ class PdfExtractPagesController(
 
     private fun executeExtraction() {
         val uri = activePdfUri ?: return
+        val expectedHash = inspectedHash ?: return
+        val boxes = pageBoxes
         val selectedPages = uiState.selectedPages.sorted()
         if (selectedPages.isEmpty()) {
             Toast.makeText(activity, "Please select at least one page to extract", Toast.LENGTH_SHORT).show()
@@ -179,107 +190,51 @@ class PdfExtractPagesController(
         val isImageMode = uiState.isImageMode
         val format = uiState.imageFormat
         val dpi = uiState.dpi
-        val base = activePdfName.removeSuffix(".pdf")
+        val base = QuickPdfExportIntegrity.safeStem(activePdfName.substringBeforeLast('.'))
         uiState = uiState.copy(isExtracting = true)
 
         activeJob = taskTracker.launch(Dispatchers.IO) {
             var outputFile: File? = null
             var handedOff = false
             try {
-                val extension = when (format) {
-                    ImageFormat.PNG -> "png"
-                    ImageFormat.JPEG -> "jpg"
-                    ImageFormat.WEBP -> "webp"
+                val single = selectedPages.size == 1
+                val extension = when {
+                    !isImageMode -> "pdf"
+                    single -> format.extension
+                    else -> "zip"
                 }
-                val compressFormat = when (format) {
-                    ImageFormat.PNG -> Bitmap.CompressFormat.PNG
-                    ImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
-                    ImageFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
+                val exportName = when {
+                    !isImageMode -> "${base}_extracted_pages.pdf"
+                    single -> "${base}_page_${selectedPages.first()}.$extension"
+                    else -> "${base}_extracted_images.zip"
                 }
-                val exportName: String
-                val success: Boolean
-                val generated: File
-                if (!isImageMode) {
-                    generated = File.createTempFile("extracted_pages_", ".pdf", activity.cacheDir)
-                    outputFile = generated
-                    success = generated.outputStream().buffered().use { stream ->
-                        pdfOrganizer.extractPagesAsPdf(activity, uri, stream, selectedPages).isSuccess
+                val generated = File.createTempFile("extracted_pages_", ".$extension", activity.cacheDir)
+                outputFile = generated
+                PdfExecutionSource.open(activity, uri, expectedHash).use { snapshot ->
+                    if (!isImageMode) {
+                        generated.outputStream().buffered().use { stream ->
+                            val result = pdfOrganizer.extractPagesAsPdf(activity, snapshot.uri, stream, selectedPages).getOrThrow()
+                            check(result.resultPageCount == selectedPages.size) { "Incomplete page export" }
+                        }
+                    } else {
+                        extractImages(snapshot.uri, selectedPages, format, dpi, generated, base, boxes)
                     }
-                    exportName = "${base}_extracted_pages.pdf"
-                } else if (selectedPages.size == 1) {
-                    generated = File.createTempFile("extracted_page_", ".$extension", activity.cacheDir)
-                    outputFile = generated
-                    success = generated.outputStream().buffered().use { stream ->
-                        pdfOrganizer.extractPagesAsImages(
-                            context = activity,
-                            inputUri = uri,
-                            pagesToExtract = selectedPages,
-                            format = format,
-                            dpi = dpi,
-                            outputCallback = { pageNum, bmp ->
-                                check(
-                                    bmp.compress(
-                                        compressFormat,
-                                        90,
-                                        stream
-                                    )
-                                ) { "Unable to compress extracted page $pageNum" }
-                            },
-                        ).isSuccess
-                    }
-                    if (success) {
-                        com.veilframe.app.media.metadata.ImageDpiMetadata.applyDpiToFile(generated, extension, dpi)
-                    }
-                    exportName = "${base}_page_${selectedPages.first()}.$extension"
-                } else {
-                    generated = File.createTempFile("extracted_images_", ".zip", activity.cacheDir)
-                    outputFile = generated
-                    success = ZipOutputStream(generated.outputStream().buffered()).use { zip ->
-                        pdfOrganizer.extractPagesAsImages(
-                            context = activity,
-                            inputUri = uri,
-                            pagesToExtract = selectedPages,
-                            format = format,
-                            dpi = dpi,
-                            outputCallback = { pageNum, bmp ->
-                                val raw = java.io.ByteArrayOutputStream()
-                                check(
-                                    bmp.compress(
-                                        compressFormat,
-                                        90,
-                                        raw
-                                    )
-                                ) { "Unable to compress extracted page $pageNum" }
-                                val patched = com.veilframe.app.media.metadata.ImageDpiMetadata.applyDpiToBytes(
-                                    raw.toByteArray(),
-                                    extension,
-                                    dpi
-                                )
-                                zip.putNextEntry(ZipEntry("${base}_page_$pageNum.$extension"))
-                                zip.write(patched)
-                                zip.closeEntry()
-                            },
-                        ).isSuccess
-                    }
-                    exportName = "${base}_extracted_images.zip"
                 }
-
-                val complete = success && generated.isFile && generated.length() > 0L
-                val legacyBytes = if (complete && onSaveFileFromDiskRequest == null) generated.readBytes() else null
+                check(generated.length() > 0L) { "Empty page export" }
+                val legacyBytes = if (onSaveFileFromDiskRequest == null) {
+                    check(generated.length() <= 16L * 1024 * 1024) { "Export requires disk-backed saving" }
+                    generated.readBytes()
+                } else null
 
                 withContext(Dispatchers.Main) {
                     isExtracting = false
                     uiState = uiState.copy(isExtracting = false)
-                    if (complete) {
-                        val diskSave = onSaveFileFromDiskRequest
-                        if (diskSave != null) {
-                            diskSave(generated, exportName)
-                            handedOff = true
-                        } else {
-                            onSaveFileRequest(requireNotNull(legacyBytes), exportName)
-                        }
+                    val diskSave = onSaveFileFromDiskRequest
+                    if (diskSave != null) {
+                        diskSave(generated, exportName)
+                        handedOff = true
                     } else {
-                        Toast.makeText(activity, "Unable to extract pages", Toast.LENGTH_LONG).show()
+                        onSaveFileRequest(requireNotNull(legacyBytes), exportName)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -315,25 +270,36 @@ class PdfExtractPagesController(
         return ranges.joinToString(", ")
     }
 
-    private fun parseSelectedPages(rangeInput: String): List<Int> {
-        val result = mutableSetOf<Int>()
-        if (rangeInput.isBlank()) return emptyList()
-        for (part in rangeInput.split(",", ";", " ")) {
-            val clean = part.trim()
-            if (clean.isEmpty()) continue
-            if (clean.contains("-")) {
-                val bounds = clean.split("-")
-                if (bounds.size == 2) {
-                    val s = bounds[0].toIntOrNull() ?: continue
-                    val e = bounds[1].toIntOrNull() ?: continue
-                    for (p in minOf(s, e)..maxOf(s, e)) if (p in 1..totalPages) result.add(p)
-                }
-            } else {
-                val p = clean.toIntOrNull()
-                if (p != null && p in 1..totalPages) result.add(p)
-            }
+    private suspend fun extractImages(
+        source: Uri,
+        pages: List<Int>,
+        format: ImageFormat,
+        dpi: Int,
+        output: File,
+        base: String,
+        boxes: List<Pair<Float, Float>>,
+    ) {
+        suspend fun encode(file: File, consume: suspend (Int, File) -> Unit) {
+            val count = ImageConverter().pdfToImageFiles(
+                activity, source, format, dpi, pages, PdfImageOutputSize.Original,
+                destination = { file }, onEncoded = consume, pageBoxesPt = boxes,
+            ).getOrThrow()
+            check(count == pages.size) { "Incomplete page export" }
         }
-        return result.sorted()
+        if (pages.size == 1) {
+            encode(output) { _, _ -> }
+            return
+        }
+        val stage = File.createTempFile("extract_image_", ".${format.extension}", activity.cacheDir)
+        try {
+            ZipOutputStream(output.outputStream().buffered()).use { zip ->
+                encode(stage) { page, file ->
+                    zip.appendPageImage("${base}_page_$page.${format.extension}", file)
+                }
+            }
+        } finally {
+            stage.delete()
+        }
     }
 
     private fun queryDocumentName(uri: Uri): String {

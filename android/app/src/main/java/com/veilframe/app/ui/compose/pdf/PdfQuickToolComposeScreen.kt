@@ -94,7 +94,8 @@ fun PdfQuickToolComposeScreen(
                                 onClick = cb.onExecute,
                                 enabled = !state.isExecuting &&
                                     (state.mode == QuickMode.HTML_TO_PDF || state.isSourceReady) &&
-                                    (state.mode != QuickMode.DELETE || state.validDeletion),
+                                    (state.mode != QuickMode.DELETE || state.validDeletion) &&
+                                    (state.mode != QuickMode.ROTATE || state.validRotation),
                                 shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             ) {
@@ -171,6 +172,19 @@ fun PdfQuickToolComposeScreen(
                         state.mode != QuickMode.DOC_TO_PDF
                     ) return@Column
 
+                    val previewSource = when (state.mode) {
+                        QuickMode.COMPRESS, QuickMode.LOCK, QuickMode.METADATA -> true
+                        QuickMode.PDF_TO_IMAGE -> state.pdfToImagePageScope == PdfToImagePageScope.ALL
+                        else -> false
+                    }
+                    if (previewSource && state.isSourceReady) {
+                        state.primaryPdfUri?.let { uri ->
+                            TextButton(onClick = { cb.onPreviewPage(uri, 0) }, enabled = !state.isExecuting,
+                                modifier = Modifier.heightIn(min = 48.dp)) {
+                                Text(stringResource(R.string.vf_pdf_preview_source_first))
+                            }
+                        }
+                    }
                     when (state.mode) {
                         QuickMode.MERGE -> PdfQuickMergePanel(state, isMergeMode = true, thumbnailLoader, cb)
                         QuickMode.IMAGE_TO_PDF -> {
@@ -288,9 +302,15 @@ private fun RotatePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnai
             TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even)) }
             TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_clear)) }
         }
+        Text(
+            text = if (state.validRotation) stringResource(R.string.vf_pdf_selected_of_total, state.rotateSelectedPages.size, state.totalPages)
+                else stringResource(R.string.vf_pdf_rotate_select_pages),
+            style = MaterialTheme.typography.bodyMedium,
+        )
         PdfPageSelectionGrid(
             uri = state.primaryPdfUri,
             pages = pages,
+            rotationDegrees = state.rotateAngle.degrees,
             selectedPages = state.rotateSelectedPages,
             isDeleteMode = false,
             isReorderMode = false,

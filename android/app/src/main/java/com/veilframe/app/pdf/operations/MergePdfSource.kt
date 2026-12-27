@@ -14,6 +14,23 @@ import java.security.MessageDigest
 /** Hash the exact stream copied by PDFBox into its disk-backed random-access buffer. */
 internal class LoadedMergePdf(val document: PDDocument, val sha256: String) : java.io.Closeable {
     override fun close() = document.close()
+
+    /** Keep fractional PDF points and inherited rotation through output planning. */
+    suspend fun pageBoxes(): List<Pair<Float, Float>> {
+        val owner = currentCoroutineContext()
+        val count = document.numberOfPages
+        require(count in 1..10_000) { "Unsupported PDF page count" }
+        val boxes = ArrayList<Pair<Float, Float>>(count)
+        for (page in document.pages) {
+            owner.ensureActive()
+            require(boxes.size < count) { "Inconsistent PDF page count" }
+            val crop = page.cropBox
+            val swap = Math.floorMod(page.rotation, 180) == 90
+            boxes += if (swap) crop.height to crop.width else crop.width to crop.height
+        }
+        require(boxes.size == count) { "Incomplete PDF page list" }
+        return boxes
+    }
 }
 
 internal suspend fun loadMergePdf(context: Context, uri: Uri): LoadedMergePdf {

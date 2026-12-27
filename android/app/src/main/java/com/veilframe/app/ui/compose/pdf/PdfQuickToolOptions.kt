@@ -207,12 +207,15 @@ internal fun PdfToImagePanel(
         if (state.pdfToImagePageRangesText.isBlank()) emptyList()
         else PdfPageSequenceParser.parse(state.pdfToImagePageRangesText, state.totalPages)
     }
-    val effectiveSelectedCount = if (state.pdfToImagePageScope == PdfToImagePageScope.ALL) {
-        state.totalPages
-    } else {
-        state.pdfToImageSelectedPages.size
+    val selectedForCheck = when {
+        state.pdfToImagePageScope == PdfToImagePageScope.ALL -> null
+        state.pdfToImagePageRangesText.isNotBlank() -> parsedManualPages
+        else -> state.pdfToImageSelectedPages.sorted()
     }
+    val effectiveSelectedCount = selectedForCheck?.size ?: state.totalPages
+    val edgeLimit = PdfImageRasterBudget.maxEdge(state.pdfToImageFormat)
     val outputSizeSpec = remember(
+        edgeLimit,
         state.pdfToImageSizeMode,
         state.pdfToImageScalePercent,
         state.pdfToImageMaxEdgeText,
@@ -225,15 +228,15 @@ internal fun PdfToImagePanel(
             PdfToImageSizeMode.SCALE_PERCENT -> Result.success(PdfImageOutputSize.ScalePercent(state.pdfToImageScalePercent))
             PdfToImageSizeMode.MAX_EDGE_PX -> {
                 val edge = state.pdfToImageMaxEdgeText.trim().toIntOrNull()
-                if (edge == null || edge !in 64..PdfImageRasterBudget.MAX_EDGE_PX) {
-                    Result.failure(IllegalArgumentException("Max edge must be 64–${PdfImageRasterBudget.MAX_EDGE_PX} px"))
+                if (edge == null || edge !in 64..edgeLimit) {
+                    Result.failure(IllegalArgumentException("Max edge must be 64–$edgeLimit px"))
                 } else Result.success(PdfImageOutputSize.MaxEdgePx(edge))
             }
             PdfToImageSizeMode.CUSTOM_PX -> {
                 val w = state.pdfToImageWidthText.trim().toIntOrNull()
                 val h = state.pdfToImageHeightText.trim().toIntOrNull()
-                if (w == null || h == null || w !in 16..PdfImageRasterBudget.MAX_EDGE_PX || h !in 16..PdfImageRasterBudget.MAX_EDGE_PX) {
-                    Result.failure(IllegalArgumentException("Width and height must be 16–${PdfImageRasterBudget.MAX_EDGE_PX} px"))
+                if (w == null || h == null || w !in 16..edgeLimit || h !in 16..edgeLimit) {
+                    Result.failure(IllegalArgumentException("Width and height must be 16–$edgeLimit px"))
                 } else Result.success(PdfImageOutputSize.CustomPx(w, h, state.pdfToImageKeepAspect))
             }
         }
@@ -242,18 +245,11 @@ internal fun PdfToImagePanel(
         state.pageBoxesPt,
         state.firstPageWidthPt,
         state.firstPageHeightPt,
-        state.pdfToImagePageScope,
-        parsedManualPages,
-        state.pdfToImageSelectedPages,
+        selectedForCheck,
         state.pdfToImageDpi,
+        state.pdfToImageFormat,
         outputSizeSpec,
     ) {
-        val selectedForCheck = if (state.pdfToImagePageScope == PdfToImagePageScope.ALL) {
-            null
-        } else {
-            if (state.pdfToImagePageRangesText.isNotBlank()) parsedManualPages
-            else state.pdfToImageSelectedPages.sorted()
-        }
         when {
             state.pageBoxesPt.isNotEmpty() -> {
                 if (selectedForCheck != null && selectedForCheck.isEmpty()) null
@@ -263,6 +259,7 @@ internal fun PdfToImagePanel(
                         selectedPages = selectedForCheck,
                         dpi = state.pdfToImageDpi,
                         outputSize = spec,
+                        fileFormat = state.pdfToImageFormat,
                     ).getOrThrow()
                 }
             }
@@ -273,6 +270,7 @@ internal fun PdfToImagePanel(
                     heightPt = state.firstPageHeightPt,
                     dpi = state.pdfToImageDpi,
                     outputSize = spec,
+                    fileFormat = state.pdfToImageFormat,
                 )
             }
         }
@@ -433,8 +431,8 @@ internal fun PdfToImagePanel(
                     }
                     OutlinedTextField(
                         value = state.pdfToImageMaxEdgeText,
-                        onValueChange = { raw -> cb.onPdfToImageMaxEdgeTextChange(raw.filter { it.isDigit() }.take(4)) },
-                        label = { Text(stringResource(R.string.vf_pdf_to_img_max_edge_label)) },
+                        onValueChange = { raw -> cb.onPdfToImageMaxEdgeTextChange(raw.filter { it.isDigit() }.take(5)) },
+                        label = { Text(stringResource(R.string.vf_pdf_to_img_max_edge_label, edgeLimit)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -448,7 +446,7 @@ internal fun PdfToImagePanel(
                         OutlinedTextField(
                             value = state.pdfToImageWidthText,
                             onValueChange = { raw ->
-                                val clean = raw.filter { it.isDigit() }.take(4)
+                                val clean = raw.filter { it.isDigit() }.take(5)
                                 cb.onPdfToImageWidthTextChange(clean)
                                 if (state.pdfToImageKeepAspect) {
                                     clean.toIntOrNull()?.takeIf { it > 0 && aspect > 0f }?.let { w ->
@@ -464,7 +462,7 @@ internal fun PdfToImagePanel(
                         OutlinedTextField(
                             value = state.pdfToImageHeightText,
                             onValueChange = { raw ->
-                                val clean = raw.filter { it.isDigit() }.take(4)
+                                val clean = raw.filter { it.isDigit() }.take(5)
                                 cb.onPdfToImageHeightTextChange(clean)
                                 if (state.pdfToImageKeepAspect) {
                                     clean.toIntOrNull()?.takeIf { it > 0 && aspect > 0f }?.let { h ->
@@ -655,9 +653,15 @@ internal fun PdfHtmlInputPanel(
         placeholder = { Text(stringResource(R.string.vf_pdf_html_placeholder)) },
         minLines = 8,
         maxLines = 18,
+        enabled = !state.isExecuting,
         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
         modifier = Modifier.fillMaxWidth(),
     )
+    TextButton(
+        onClick = cb.onPreviewHtml,
+        enabled = state.htmlInput.isNotBlank() && !state.isExecuting,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) { Text(stringResource(R.string.vf_pdf_preview_output_first)) }
 }
 
 @Composable

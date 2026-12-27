@@ -22,6 +22,26 @@ class ScannerPageJobsTest {
         assertFalse(jobs.hasPending)
     }
 
+    @Test fun unblurProgressEndsOnTheRightPageEvenAfterSwitchOrReplacement() = runTest {
+        val changes = mutableListOf<Pair<String, Boolean>>()
+        val jobs = ScannerPageJobs(this) { page, running -> changes += page to running }
+        val finish = CompletableDeferred<Unit>()
+        val never = CompletableDeferred<Unit>()
+        jobs.replace("one", unblur = true) { finish.await() }
+        jobs.replace("two", unblur = true) { never.await() }
+        runCurrent()
+        jobs.replace("two") { never.await() }
+        runCurrent()
+        assertFalse(jobs.isUnblurring("two"))
+        assertTrue(jobs.isUnblurring("one"))
+        finish.complete(Unit)
+        runCurrent()
+        assertTrue(jobs.hasPending)
+        assertFalse(jobs.hasPendingUnblur)
+        assertEquals(listOf("one" to true, "two" to true, "two" to false, "one" to false), changes)
+        jobs.cancelAll()
+    }
+
     @Test fun cancellingOnePageDoesNotRetireOthers() = runTest {
         val jobs = ScannerPageJobs(this)
         val never = CompletableDeferred<Unit>()

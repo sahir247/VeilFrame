@@ -16,6 +16,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.veilframe.app.media.metadata.ImageDpiMetadata
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -57,17 +58,30 @@ sealed interface PdfImageOutputSize {
 /** Shared geometry math & raster budget enforcement for PDF-to-Image UI preview and renderer. */
 internal object PdfImageRasterBudget {
     const val MAX_EDGE_PX = 8192
-    // 40 MP accommodates Letter/A4 at 600 DPI (33.7–34.8 MP) and Tabloid 11x17 at 300 DPI (16.8 MP)
-    // while keeping single-page ARGB_8888 allocations bounded (~160 MB) alongside runtime RAM checks.
+    // The bitmap callback and Android's WebP encoder require a complete page.
     const val MAX_TOTAL_PIXELS = 40_000_000L
+    private const val MAX_STREAM_EDGE = 10_240
+    private const val MAX_STREAM_PIXELS = 72_000_000L
+    private const val MAX_BAND_BYTES = 8 * 1024 * 1024
     const val MIN_MEMORY_RESERVE_BYTES = 64L * 1024L * 1024L
+
+    // A null format means the caller borrows a whole bitmap, regardless of its eventual codec.
+    private fun streams(format: ImageFormat?) = format == ImageFormat.PNG || format == ImageFormat.JPEG
+
+    fun maxEdge(format: ImageFormat?) = if (streams(format)) MAX_STREAM_EDGE else MAX_EDGE_PX
+
+    fun rasterRows(width: Int, height: Int, format: ImageFormat?): Int =
+        if (streams(format)) minOf(height, MAX_BAND_BYTES / (width * 4)) else height
 
     fun resolveDimensions(
         widthPt: Float,
         heightPt: Float,
         dpi: Int,
         outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
+        fileFormat: ImageFormat? = null,
     ): Pair<Int, Int> {
+        val edgeLimit = maxEdge(fileFormat)
+        val pixelLimit = if (streams(fileFormat)) MAX_STREAM_PIXELS else MAX_TOTAL_PIXELS
         require(
             widthPt.isFinite() && heightPt.isFinite() &&
                 widthPt > 0f && heightPt > 0f &&
@@ -88,15 +102,15 @@ internal object PdfImageRasterBudget {
                     (baseH * factor).roundToInt().coerceAtLeast(1).toDouble()
             }
             is PdfImageOutputSize.MaxEdgePx -> {
-                require(outputSize.maxEdge in 64..MAX_EDGE_PX) { "Max edge must be between 64 and $MAX_EDGE_PX px" }
+                require(outputSize.maxEdge in 64..edgeLimit) { "Max edge must be between 64 and $edgeLimit px" }
                 val maxBase = maxOf(baseW, baseH)
                 val factor = outputSize.maxEdge.toDouble() / maxBase
                 (baseW * factor).roundToInt().coerceAtLeast(1).toDouble() to
                     (baseH * factor).roundToInt().coerceAtLeast(1).toDouble()
             }
             is PdfImageOutputSize.CustomPx -> {
-                require(outputSize.widthPx in 16..MAX_EDGE_PX && outputSize.heightPx in 16..MAX_EDGE_PX) {
-                    "Custom dimensions must be between 16 and $MAX_EDGE_PX px"
+                require(outputSize.widthPx in 16..edgeLimit && outputSize.heightPx in 16..edgeLimit) {
+                    "Custom dimensions must be between 16 and $edgeLimit px"
                 }
                 if (!outputSize.keepAspect) {
                     outputSize.widthPx.toDouble() to outputSize.heightPx.toDouble()
@@ -114,15 +128,19 @@ internal object PdfImageRasterBudget {
         val w = rawW.toInt()
         val h = rawH.toInt()
         val pixels = w.toLong() * h
-        require(w in 1..MAX_EDGE_PX && h in 1..MAX_EDGE_PX && pixels <= MAX_TOTAL_PIXELS) {
-            val mp = String.format(java.util.Locale.US, "%.1f", pixels / 1_000_000.0)
-            "Output ${w}×${h} px (${mp} MP) exceeds the ${MAX_TOTAL_PIXELS / 1_000_000L} MP raster budget; lower DPI or size"
+        require(w in 1..edgeLimit && h in 1..edgeLimit && pixels <= pixelLimit) {
+            val alternative = if (fileFormat == ImageFormat.WEBP && maxOf(w, h) <= MAX_STREAM_EDGE && pixels <= MAX_STREAM_PIXELS) {
+                "Choose PNG or JPEG to keep this resolution"
+            } else {
+                "Lower the DPI or output size"
+            }
+            "Output ${w}×${h} px exceeds the ${pixelLimit / 1_000_000L} MP or $edgeLimit px limit. $alternative"
         }
         return w to h
     }
 
     /**
-     * Validate every selected page box against [MAX_EDGE_PX] and [MAX_TOTAL_PIXELS].
+     * Validate every selected page box against the chosen encoder’s limits.
      * Returns the worst-case (largest pixel area) dimensions across selected pages.
      */
     fun validateAllSelectedPages(
@@ -130,6 +148,7 @@ internal object PdfImageRasterBudget {
         selectedPages: List<Int>?,
         dpi: Int,
         outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
+        fileFormat: ImageFormat? = null,
     ): Result<Pair<Int, Int>> = runCatching {
         require(pageBoxesPt.isNotEmpty()) { "No PDF page dimensions available" }
         val pages = selectedPages ?: (1..pageBoxesPt.size).toList()
@@ -140,7 +159,7 @@ internal object PdfImageRasterBudget {
             require(pageNum in 1..pageBoxesPt.size) { "Page $pageNum is out of range (1–${pageBoxesPt.size})" }
             val (wPt, hPt) = pageBoxesPt[pageNum - 1]
             val dims = try {
-                resolveDimensions(wPt, hPt, dpi, outputSize)
+                resolveDimensions(wPt, hPt, dpi, outputSize, fileFormat)
             } catch (e: IllegalArgumentException) {
                 throw IllegalArgumentException("Page $pageNum: ${e.message}", e)
             }
@@ -157,15 +176,27 @@ internal object PdfImageRasterBudget {
      * Guard against native-heap exhaustion on low-RAM devices when rasterizing large (e.g. 600 DPI) pages.
      * Android 8+ backs ARGB_8888 bitmap pixels in native memory, so callers pass [ActivityManager.MemoryInfo.availMem].
      */
-    fun requireMemoryHeadroom(widthPx: Int, heightPx: Int, availableBytes: Long) {
-        require(widthPx > 0 && heightPx > 0) { "Invalid bitmap dimensions" }
-        val neededBytes = widthPx.toLong() * heightPx * 4L
+    fun requireMemoryHeadroom(
+        widthPx: Int,
+        heightPx: Int,
+        availableBytes: Long,
+        fileFormat: ImageFormat? = null,
+        lowRam: Boolean = false,
+    ) {
+        require(widthPx in 1..maxEdge(fileFormat) && heightPx in 1..maxEdge(fileFormat)) { "Invalid bitmap dimensions" }
+        val neededBytes = widthPx.toLong() * rasterRows(widthPx, heightPx, fileFormat) * 4L
+        // A large WebP needs both the full bitmap and native encoder scratch space.
+        // Do not rely on the system-wide free count alone on a low-RAM device.
+        if (fileFormat == ImageFormat.WEBP && (lowRam || availableBytes < 0) && neededBytes > 64L * 1024 * 1024) {
+            throw IllegalStateException("This WebP page needs too much memory. Choose PNG or JPEG to keep this resolution")
+        }
         val requiredAvailable = neededBytes * 2L + MIN_MEMORY_RESERVE_BYTES
         if (availableBytes >= 0L && availableBytes < requiredAvailable) {
             val needMb = requiredAvailable / (1024L * 1024L)
             val availMb = availableBytes / (1024L * 1024L)
             throw IllegalStateException(
-                "Output ${widthPx}×${heightPx} px needs ~${needMb} MB free memory (~${availMb} MB available); lower DPI or size",
+                "Output ${widthPx}×${heightPx} px needs ~${needMb} MB free memory (~${availMb} MB available). " +
+                    if (fileFormat == ImageFormat.WEBP) "Choose PNG or JPEG, or lower the DPI" else "Free memory or lower the DPI",
             )
         }
     }
@@ -209,6 +240,7 @@ class ImageConverter {
         pageSize: PageSize = PageSize.A4,
         quality: Int = 85,
         dpi: Int = 72,
+        previewedHashes: Map<Uri, String> = emptyMap(),
         onProgress: (Float) -> Unit = {},
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
@@ -220,6 +252,9 @@ class ImageConverter {
                 imageUris.forEachIndexed { index, uri ->
                     ensureActive()
                     MergeImageSource.open(context, uri).use { source ->
+                        previewedHashes[uri]?.let { hash ->
+                            check(hash == source.sha256) { "Image ${index + 1} changed. Preview it again before exporting." }
+                        }
                         val bitmap = source.decode()
                         try {
                             addImageAsPage(document, bitmap, pageSize, quality, dpi)
@@ -260,6 +295,49 @@ class ImageConverter {
         outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
         outputCallback: suspend (pageNumber: Int, bitmap: Bitmap) -> Unit,
         onProgress: (Float) -> Unit = {},
+    ): Result<Int> = renderPages(context, inputUri, dpi, pageNumbers, outputSize, null, onProgress) { number, page, w, h ->
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            currentCoroutineContext().ensureActive()
+            outputCallback(number, bitmap)
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+    }
+
+    /** The caller owns the destination directory, including cleanup on cancellation. */
+    internal suspend fun pdfToImageFiles(
+        context: Context,
+        inputUri: Uri,
+        format: ImageFormat,
+        dpi: Int,
+        pageNumbers: List<Int>?,
+        outputSize: PdfImageOutputSize,
+        destination: (Int) -> File,
+        onEncoded: suspend (Int, File) -> Unit,
+        pageBoxesPt: List<Pair<Float, Float>> = emptyList(),
+    ): Result<Int> = renderPages(context, inputUri, dpi, pageNumbers, outputSize, format, {}, pageBoxesPt) { number, page, w, h ->
+        val file = destination(number)
+        val job = currentCoroutineContext()
+        PdfPageImageEncoder.write(file, format, dpi, w, h, page.width, page.height, { job.ensureActive() }) { bitmap, matrix ->
+            page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        }
+        job.ensureActive()
+        onEncoded(number, file)
+    }
+
+    private suspend fun renderPages(
+        context: Context,
+        inputUri: Uri,
+        dpi: Int,
+        pageNumbers: List<Int>?,
+        outputSize: PdfImageOutputSize,
+        fileFormat: ImageFormat?,
+        onProgress: (Float) -> Unit,
+        pageBoxesPt: List<Pair<Float, Float>> = emptyList(),
+        render: suspend (Int, PdfRenderer.Page, Int, Int) -> Unit,
     ): Result<Int> = withContext(Dispatchers.IO) {
         var stagedFile: File? = null
         var pfd: ParcelFileDescriptor? = null
@@ -287,95 +365,52 @@ class ImageConverter {
 
             val total = renderer.pageCount
             require(total in 1..10_000) { "Unsupported PDF page count" }
+            require(pageBoxesPt.isEmpty() || pageBoxesPt.size == total) { "PDF renderer page count changed" }
             val pages = pageNumbers ?: (1..total).toList()
             require(
                 pages.isNotEmpty() && pages.size <= total && pages.toSet().size == pages.size &&
                     pages.all { it in 1..total },
             ) { "Invalid or duplicate page numbers" }
 
-            val availMemBytes = runCatching {
-                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                val info = ActivityManager.MemoryInfo()
-                if (am != null) {
-                    am.getMemoryInfo(info)
-                    info.availMem
-                } else -1L
-            }.getOrDefault(-1L)
-
-            if (pages.size == 1) {
-                // Single-page fast path: open the PDFium page once for both validation and rendering.
-                val pageNum = pages[0]
-                ensureActive()
-                renderer.openPage(pageNum - 1).use { page ->
-                    val (targetW, targetH) = PdfImageRasterBudget.resolveDimensions(
-                        widthPt = page.width.toFloat(),
-                        heightPt = page.height.toFloat(),
-                        dpi = dpi,
-                        outputSize = outputSize,
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            fun admit(number: Int, page: PdfRenderer.Page): Pair<Int, Int> {
+                // PdfRenderer rounds points to integers. Use the inspected crop box
+                // for output dimensions so the UI and encoder agree at high DPI.
+                val box = pageBoxesPt.getOrNull(number - 1)
+                val dims = try {
+                    PdfImageRasterBudget.resolveDimensions(
+                        box?.first ?: page.width.toFloat(), box?.second ?: page.height.toFloat(), dpi, outputSize, fileFormat,
                     )
-                    PdfImageRasterBudget.requireMemoryHeadroom(targetW, targetH, availMemBytes)
-                    val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                    try {
-                        bitmap.eraseColor(Color.WHITE)
-                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        ensureActive()
-                        require(
-                            !bitmap.isRecycled &&
-                                bitmap.width in 1..PdfImageRasterBudget.MAX_EDGE_PX &&
-                                bitmap.height in 1..PdfImageRasterBudget.MAX_EDGE_PX &&
-                                bitmap.width.toLong() * bitmap.height <= PdfImageRasterBudget.MAX_TOTAL_PIXELS,
-                        ) { "Renderer exceeded admitted geometry" }
-                        outputCallback(pageNum, bitmap)
-                    } finally {
-                        if (!bitmap.isRecycled) bitmap.recycle()
-                    }
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException("Page $number: ${e.message}", e)
                 }
-                onProgress(1f)
-            } else {
-                // Multi-page: admit every requested page box before emitting the first image,
-                // reporting fractional progress so the bar moves during admission.
-                val targetDims = ArrayList<Pair<Int, Int>>(pages.size)
-                for ((index, pageNum) in pages.withIndex()) {
-                    ensureActive()
-                    renderer.openPage(pageNum - 1).use { page ->
-                        val dims = try {
-                            PdfImageRasterBudget.resolveDimensions(
-                                widthPt = page.width.toFloat(),
-                                heightPt = page.height.toFloat(),
-                                dpi = dpi,
-                                outputSize = outputSize,
-                            )
-                        } catch (e: IllegalArgumentException) {
-                            throw IllegalArgumentException("Page $pageNum: ${e.message}", e)
-                        }
-                        PdfImageRasterBudget.requireMemoryHeadroom(dims.first, dims.second, availMemBytes)
-                        targetDims += dims
-                    }
-                    onProgress(0.05f * (index + 1).toFloat() / pages.size)
+                val info = am?.let { manager ->
+                    runCatching { ActivityManager.MemoryInfo().also(manager::getMemoryInfo) }.getOrNull()
                 }
+                val available = info?.let { (it.availMem - it.threshold).coerceAtLeast(0L) } ?: -1L
+                PdfImageRasterBudget.requireMemoryHeadroom(
+                    dims.first, dims.second, available, fileFormat, am?.isLowRamDevice == true,
+                )
+                return dims
+            }
 
-                for ((index, pageNum) in pages.withIndex()) {
+            // Preflight the full selection before any output. Recheck memory at each
+            // allocation because an earlier page may have taken seconds to encode.
+            val preflight = if (pages.size > 1) 0.05f else 0f
+            if (pages.size > 1) {
+                for ((index, number) in pages.withIndex()) {
                     ensureActive()
-                    val (targetW, targetH) = targetDims[index]
-                    renderer.openPage(pageNum - 1).use { page ->
-                        val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                        try {
-                            bitmap.eraseColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            ensureActive()
-                            require(
-                                !bitmap.isRecycled &&
-                                    bitmap.width in 1..PdfImageRasterBudget.MAX_EDGE_PX &&
-                                    bitmap.height in 1..PdfImageRasterBudget.MAX_EDGE_PX &&
-                                    bitmap.width.toLong() * bitmap.height <= PdfImageRasterBudget.MAX_TOTAL_PIXELS,
-                            ) { "Renderer exceeded admitted geometry" }
-                            outputCallback(pageNum, bitmap)
-                        } finally {
-                            if (!bitmap.isRecycled) bitmap.recycle()
-                        }
-                    }
-                    onProgress(0.05f + 0.95f * (index + 1).toFloat() / pages.size)
+                    renderer.openPage(number - 1).use { admit(number, it) }
+                    onProgress(preflight * (index + 1) / pages.size)
                 }
+            }
+            for ((index, number) in pages.withIndex()) {
+                ensureActive()
+                renderer.openPage(number - 1).use { page ->
+                    val (w, h) = admit(number, page)
+                    render(number, page, w, h)
+                }
+                onProgress(preflight + (1f - preflight) * (index + 1) / pages.size)
             }
             Result.success(pages.size)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {

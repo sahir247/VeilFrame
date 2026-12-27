@@ -151,8 +151,6 @@ class DocumentScannerController(
     internal fun recoveryIdentity(): Pair<String, Int?>? = restoringSessionId?.let { it to restoringPageIndex }
     private var exportJob: Job? = null
     private var checkpointObserver: Job? = null
-    private val pageJobs = ScannerPageJobs(scope)
-
     // Decoupled live analyzer flow: 60fps UI observation without GC pressure
     private val _scannerState = MutableSharedFlow<ScanResult>(
         replay = 1,
@@ -189,6 +187,12 @@ class DocumentScannerController(
     private val cameraExecutor: java.util.concurrent.ExecutorService =
         com.veilframe.app.cv.core.CvRuntime.cameraExecutor
     private var uiState by mutableStateOf(DocumentScannerUiState())
+
+    private val pageJobs = ScannerPageJobs(scope) { pageId, running ->
+        if (session.currentPage?.id == pageId) {
+            uiState = uiState.copy(isDeepUnblurRunning = running)
+        }
+    }
 
     // FairScan optical measures & camera intrinsics
     private var cameraIntrinsics: CameraIntrinsics? = null
@@ -1213,17 +1217,14 @@ class DocumentScannerController(
         }
     }
 
-    private fun renderCurrentPage(
-        onComplete: (() -> Unit)? = null,
-        onError: ((String) -> Unit)? = null,
-    ) {
+    private fun renderCurrentPage(onComplete: (() -> Unit)? = null) {
         val page = session.currentPage ?: return
-        renderPage(page, onComplete, onError = onError)
+        renderPage(page, onComplete)
     }
 
     private fun toggleDeepUnblurOnCurrentPage() {
         val page = session.currentPage ?: return
-        if (uiState.isDeepUnblurRunning) return
+        if (pageJobs.isUnblurring(page.id)) return
         val enable = !page.deepUnblurApplied
         if (!enable) {
             page.deepUnblurApplied = false
@@ -1239,47 +1240,29 @@ class DocumentScannerController(
             ).show()
             return
         }
-        page.deepUnblurApplied = true
-        uiState = uiState.copy(deepUnblurApplied = true, isDeepUnblurRunning = true)
-        renderCurrentPage(
-            onComplete = {
-                uiState = uiState.copy(isDeepUnblurRunning = false)
-            },
-            onError = { message ->
-                if (session.pages.any { it === page }) {
-                    page.deepUnblurApplied = false
-                }
-                uiState = uiState.copy(
-                    deepUnblurApplied = session.currentPage?.deepUnblurApplied == true,
-                    isDeepUnblurRunning = false,
-                )
-                Toast.makeText(
-                    activity,
-                    activity.getString(R.string.vf_ds_deep_unblur_failed, message),
-                    Toast.LENGTH_LONG,
-                ).show()
-                if (session.currentPage === page) renderPage(page)
-            },
-        )
+        // Keep the opt-in provisional. Switching pages must not save an untested
+        // flag or leave a failed model enabled for future exports.
+        renderPage(page, tryUnblur = true)
     }
 
     private fun renderPage(
         page: ScannedPage,
         onComplete: (() -> Unit)? = null,
         textRevision: Long? = null,
-        onError: ((String) -> Unit)? = null,
+        tryUnblur: Boolean = false,
     ) {
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
-        val targetVersion = textRevision ?: ++page.editVersion
+        val targetVersion = textRevision ?: if (tryUnblur) page.editVersion else ++page.editVersion
         val generation = sessionGeneration
         val pageId = page.id
         val borrowed = page.originalBitmapCache?.takeUnless { it.isRecycled }
         val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) },
+            deepUnblurApplied = tryUnblur || page.deepUnblurApplied,
             originalBitmapCache = borrowed, processedBitmapCache = null, thumbnailBitmapCache = null)
-        if (textRevision == null) persistSession()
+        if (textRevision == null && !tryUnblur) persistSession()
         if (session.currentPage === page) updateSelectedPreview()
-        pageJobs.replace(page.id) {
+        pageJobs.replace(page.id, unblur = tryUnblur) {
             if (textRevision != null) {
                 kotlinx.coroutines.delay(300)
                 if (generation != sessionGeneration || page.editVersion != targetVersion) return@replace
@@ -1310,7 +1293,9 @@ class DocumentScannerController(
                 com.veilframe.app.cv.core.CvRuntime.requireAvailable()
                 ctx.ensureActive()
                 try {
-                    renderSnapshot.render(activity, ctx, updateCaches = false)?.also(produced::record)
+                    requireNotNull(renderSnapshot.render(activity, ctx, updateCaches = false)) {
+                        "Original image unavailable"
+                    }.also(produced::record)
                 } finally {
                     renderSnapshot.originalBitmapCache?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
                     renderSnapshot.originalBitmapCache = null
@@ -1319,21 +1304,25 @@ class DocumentScannerController(
 
             job.awaitScannerResult(produced).fold(
                 onOk = { renderedBmp ->
-                    if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion && renderedBmp != null) {
+                    if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion) {
+                        if (tryUnblur) {
+                            page.deepUnblurApplied = true
+                            ++page.editVersion
+                        }
                         page.updateCaches(renderedBmp)
                         persistSession()
                         updateUi()
                         if (session.currentPage?.id == pageId) onComplete?.invoke()
                     } else {
-                        renderedBmp?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
+                        renderedBmp.takeUnless { it === borrowed || it.isRecycled }?.recycle()
                     }
                 },
                 onErr = { err ->
                     android.util.Log.w("VeilFrame.DocScanner", "Render failed for page $pageId: ${err.message}")
-                    if (generation == sessionGeneration && session.currentPage === page && page.editVersion == targetVersion) {
-                        if (onError != null) {
-                            onError(err.message)
-                        } else {
+                    if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion) {
+                        if (tryUnblur) {
+                            Toast.makeText(activity, activity.getString(R.string.vf_ds_deep_unblur_failed, err.message), Toast.LENGTH_LONG).show()
+                        } else if (session.currentPage === page) {
                             Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
                             updateUi()
                         }
@@ -1601,6 +1590,12 @@ class DocumentScannerController(
 
     private fun executeExport(options: DocumentExportEngine.ExportOptions, isCurrentPageOnly: Boolean) {
         if (exportJob?.isActive == true || session.isEmpty) return
+        val pending = if (isCurrentPageOnly) session.currentPage?.let { pageJobs.isUnblurring(it.id) } == true
+            else pageJobs.hasPendingUnblur
+        if (pending) {
+            Toast.makeText(activity, R.string.vf_ds_wait_for_unblur, Toast.LENGTH_LONG).show()
+            return
+        }
         val generation = sessionGeneration
         val snapshot = session.snapshotForExport()
         Toast.makeText(activity, "Compiling document export...", Toast.LENGTH_SHORT).show()
@@ -1722,7 +1717,7 @@ class DocumentScannerController(
             sharpen = currentPage?.adjustSharpen?.toFloat()?.coerceIn(0f, 2f) ?: 0f,
             denoise = currentPage?.adjustDenoise?.toFloat()?.coerceIn(0f, 10f) ?: 0f,
             deepUnblurApplied = currentPage?.deepUnblurApplied == true,
-            isDeepUnblurRunning = uiState.isDeepUnblurRunning && pageJobs.hasPending,
+            isDeepUnblurRunning = currentPage != null && pageJobs.isUnblurring(currentPage.id),
             watermarkText = currentPage?.watermarkText.orEmpty(),
             watermarkPosition = currentPage?.let { ScannerWmPosition.fromValue(it.watermarkPosition) }
                 ?: ScannerWmPosition.BOTTOM_RIGHT,

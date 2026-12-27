@@ -9,8 +9,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.mutableStateOf
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.veilframe.app.R
+import com.veilframe.app.pdf.operations.PageSize
 import com.veilframe.app.pdf.ui.PdfThumbnailLoader
 import com.veilframe.app.ui.compose.pdf.showPdfPagePreviewComposeDialog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -91,7 +93,30 @@ internal class PdfQuickPagePreviews(
         previous?.dismiss()
     }
 
-    fun showDialog(uri: Uri, pageIndex: Int) {
+    fun showDialog(uri: Uri, pageIndex: Int, rotationDegrees: Int = 0) =
+        show(activity.getString(R.string.pdf_preview_page_title, pageIndex + 1)) {
+            thumbnails.loadPageThumbnail(uri, pageIndex, 1080, useCache = false, rotationDegrees = rotationDegrees)
+        }
+
+    fun showImage(
+        uri: Uri, title: String, expectedHash: String?, paper: PageSize?,
+        onPreviewed: (String) -> Unit,
+    ) {
+        val label = if (paper == null) title else activity.getString(R.string.vf_pdf_layout_preview, title)
+        show(label) {
+            var hash: String? = null
+            val image = thumbnails.loadImagePreview(uri, expectedHash, 1440, paper) { hash = it }
+            // Resumption and publication both happen on Main. Cancelled dialogs
+            // cannot update the identity of a later selection.
+            if (image != null) hash?.let(onPreviewed)
+            image
+        }
+    }
+
+    fun showGeneratedFirstPage(load: suspend () -> Bitmap?) =
+        show(activity.getString(R.string.vf_pdf_preview_output_first), load)
+
+    private fun show(title: String, load: suspend () -> Bitmap?) {
         dismissDialog()
         if (activity.isFinishing || activity.isDestroyed) return
         val bitmapState = mutableStateOf<Bitmap?>(null)
@@ -99,7 +124,7 @@ internal class PdfQuickPagePreviews(
         lateinit var current: ComponentDialog
         current = showPdfPagePreviewComposeDialog(
             activity = activity,
-            title = activity.getString(R.string.pdf_preview_page_title, pageIndex + 1),
+            title = title,
             bitmapState = bitmapState,
             loadingState = loadingState,
             onDismissed = {
@@ -113,7 +138,13 @@ internal class PdfQuickPagePreviews(
         )
         dialog = current
         dialogJob = scope.launch(Dispatchers.Main) {
-            val bitmap = thumbnails.loadPageThumbnail(uri, pageIndex, 1080, useCache = false)
+            val bitmap = try {
+                load()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             if (dialog !== current || !current.isShowing) return@launch
             loadingState.value = false
             bitmapState.value = bitmap

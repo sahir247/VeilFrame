@@ -28,6 +28,7 @@ internal sealed interface QuickPdfRequest {
         val pageSize: PageSize = PageSize.A4,
         val quality: Int = 85,
         val dpi: Int = ImageDpiMetadata.DEFAULT_PDF_DPI,
+        val previewedHashes: Map<Uri, String> = emptyMap(),
     ) : QuickPdfRequest
     data class Compress(
         val uri: Uri,
@@ -51,6 +52,7 @@ internal sealed interface QuickPdfRequest {
         val pageNumbers: List<Int>? = null,
         val outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
         val saveIndividually: Boolean = false,
+        val pageBoxesPt: List<Pair<Float, Float>> = emptyList(),
     ) : QuickPdfRequest
 }
 
@@ -189,8 +191,8 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 organizer.removePages(context, request.uri, it, request.pages).getOrThrow()
             }
             is QuickPdfRequest.Rotate -> pdf("${base}_rotated.pdf") {
-                if (request.pages.isEmpty()) rotator.rotateAllPages(context, request.uri, it, request.angle).getOrThrow()
-                else rotator.rotateSpecificPages(context, request.uri, it, request.pages.associateWith { request.angle }).getOrThrow()
+                require(request.pages.isNotEmpty()) { "Select pages to rotate" }
+                rotator.rotateSpecificPages(context, request.uri, it, request.pages.associateWith { request.angle }).getOrThrow()
             }
             is QuickPdfRequest.Reorder -> pdf("${base}_reordered.pdf") {
                 val result = organizer.reorderPages(context, request.uri, it, request.pages).getOrThrow()
@@ -204,6 +206,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                     pageSize = request.pageSize,
                     quality = request.quality,
                     dpi = request.dpi,
+                    previewedHashes = request.previewedHashes,
                 ).getOrThrow()
             }
             is QuickPdfRequest.Compress -> {
@@ -260,16 +263,6 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
             is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,
                 request.identity,request.savedPrint,office) { file,handoff -> publish(true,file,"$base.pdf",handoff) }
             is QuickPdfRequest.PdfImages -> {
-                val compressFmt = when (request.format) {
-                    ImageFormat.PNG -> Bitmap.CompressFormat.PNG
-                    ImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
-                    ImageFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
-                }
-                val quality = when (request.format) {
-                    ImageFormat.PNG -> 100
-                    ImageFormat.JPEG -> 92
-                    ImageFormat.WEBP -> 90
-                }
                 val selectedPages = request.pageNumbers
                 val expectedCount = selectedPages?.size ?: request.expectedPages
                 val sizeTag = when (val sz = request.outputSize) {
@@ -278,37 +271,28 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                     is PdfImageOutputSize.MaxEdgePx -> "_max${sz.maxEdge}px"
                     is PdfImageOutputSize.CustomPx -> "_${sz.widthPx}x${sz.heightPx}"
                 }
-                if (request.saveIndividually) {
-                    val tempDir = File(context.cacheDir, "pdf_img_export_${System.nanoTime()}").apply { mkdirs() }
-                    try {
+                val tempDir = File(context.cacheDir, "pdf_img_export_${System.nanoTime()}")
+                check(tempDir.mkdir()) { "Could not create page staging directory" }
+                try {
+                    suspend fun encodePages(onPage: suspend (Int, File) -> Unit): Int =
+                        images.pdfToImageFiles(
+                            context = context,
+                            inputUri = request.uri,
+                            format = request.format,
+                            dpi = request.dpi,
+                            pageNumbers = selectedPages,
+                            outputSize = request.outputSize,
+                            destination = { page ->
+                                File(tempDir, "${base}_page_${page}_${request.dpi}dpi$sizeTag.${request.format.extension}")
+                            },
+                            onEncoded = onPage,
+                            pageBoxesPt = request.pageBoxesPt,
+                        ).getOrThrow()
+
+                    if (request.saveIndividually) {
                         val savedCount = publishStagedImagesAtomically(
                             expectedCount = expectedCount,
-                            stageAll = { emitFile ->
-                                val rendered = images.pdfToImages(
-                                    context = context,
-                                    inputUri = request.uri,
-                                    format = request.format,
-                                    dpi = request.dpi,
-                                    pageNumbers = selectedPages,
-                                    outputSize = request.outputSize,
-                                    outputCallback = { page, bitmap ->
-                                        currentCoroutineContext().ensureActive()
-                                        val outFile = File(tempDir, "${base}_page_${page}_${request.dpi}dpi$sizeTag.${request.format.extension}")
-                                        var staged = false
-                                        try {
-                                            outFile.outputStream().buffered().use { fos ->
-                                                check(bitmap.compress(compressFmt, quality, fos)) { "Could not encode page $page" }
-                                            }
-                                            ImageDpiMetadata.applyDpiToFile(outFile, request.format.extension, request.dpi)
-                                            emitFile(outFile)
-                                            staged = true
-                                        } finally {
-                                            if (!staged) outFile.delete()
-                                        }
-                                    },
-                                ).getOrThrow()
-                                rendered
-                            },
+                            stageAll = { emitFile -> encodePages { _, file -> emitFile(file) } },
                             publish = { file ->
                                 val cc = currentCoroutineContext()
                                 cc.ensureActive()
@@ -323,33 +307,18 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                             },
                         )
                         onIndividualImagesSaved?.invoke(savedCount, expectedCount, "Pictures/VeilFrame")
-                    } finally {
-                        tempDir.deleteRecursively()
+                    } else {
+                        archive("${base}_images_${request.format.extension}_${request.dpi}dpi$sizeTag.zip", expectedCount) { zip, sequence ->
+                            var entryIndex = 0
+                            encodePages { page, file ->
+                                sequence.accept(++entryIndex)
+                                zip.appendPageImage("${base}_page_$page.${request.format.extension}", file)
+                                file.delete()
+                            }
+                        }
                     }
-                } else {
-                    archive("${base}_images_${request.format.extension}_${request.dpi}dpi$sizeTag.zip", expectedCount) { zip, sequence ->
-                        var entryIndex = 0
-                        images.pdfToImages(
-                            context = context,
-                            inputUri = request.uri,
-                            format = request.format,
-                            dpi = request.dpi,
-                            pageNumbers = selectedPages,
-                            outputSize = request.outputSize,
-                            outputCallback = { page, bitmap ->
-                                entryIndex++
-                                sequence.accept(entryIndex)
-                                currentCoroutineContext().ensureActive()
-                                val entryName = "${base}_page_$page.${request.format.extension}"
-                                val raw = java.io.ByteArrayOutputStream()
-                                check(bitmap.compress(compressFmt, quality, raw)) { "Could not encode page $page" }
-                                val encoded = ImageDpiMetadata.applyDpiToBytes(raw.toByteArray(), request.format.extension, request.dpi)
-                                zip.putNextEntry(ZipEntry(entryName))
-                                zip.write(encoded)
-                                zip.closeEntry()
-                            },
-                        ).getOrThrow()
-                    }
+                } finally {
+                    tempDir.deleteRecursively()
                 }
             }
         }

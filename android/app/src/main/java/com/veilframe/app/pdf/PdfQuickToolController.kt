@@ -19,6 +19,7 @@ import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.EditableMetadata
 import com.veilframe.app.pdf.operations.MergeItem
+import com.veilframe.app.pdf.operations.MergeItemType
 import com.veilframe.app.pdf.operations.MergePageItem
 import com.veilframe.app.pdf.operations.OfficeSourceFormat
 import com.veilframe.app.pdf.operations.PdfFormFiller
@@ -98,6 +99,7 @@ class PdfQuickToolController(
 
     private val selectedUris = mutableListOf<Uri>()
     private val fileNames = mutableMapOf<Uri, String>()
+    private val previewedImages = mutableMapOf<Uri, String>()
     private var primaryDocName: String = "document.pdf"
     private var primaryDocPages: Int = 1
     private var primarySourceHash: String? = null
@@ -236,6 +238,7 @@ class PdfQuickToolController(
         invalidateMergePagePlan()
         selectedUris.clear()
         fileNames.clear()
+        previewedImages.clear()
         primaryDocName = "document.pdf"
         primaryDocPages = 1
         primarySourceHash = null
@@ -263,7 +266,21 @@ class PdfQuickToolController(
             onPickSources = ::requestPickForActiveMode,
             onAddMoreSources = ::requestPickForActiveMode,
             onExecute = { executeActiveOperation() },
-            onPreviewPage = { uri, idx -> pagePreviews.showDialog(uri, idx) },
+            onPreviewPage = { uri, idx ->
+                val item = mergeInspectedSources.firstOrNull { it.uri == uri }
+                if (activeMode == QuickMode.IMAGE_TO_PDF || item?.type == MergeItemType.IMAGE) {
+                    pagePreviews.showImage(
+                        uri, fileNames[uri] ?: activity.getString(R.string.vf_pdf_preview), item?.sourceSha256,
+                        paper = uiState.imageToPdfPageSize.takeIf { activeMode == QuickMode.IMAGE_TO_PDF },
+                    ) { hash ->
+                        if (activeMode == QuickMode.IMAGE_TO_PDF && uri in selectedUris) previewedImages[uri] = hash
+                    }
+                } else {
+                    val angle = if (activeMode == QuickMode.ROTATE && idx + 1 in uiState.rotateSelectedPages)
+                        uiState.rotateAngle.degrees else 0
+                    pagePreviews.showDialog(uri, idx, angle)
+                }
+            },
             onMergeModeChange = { mode ->
                 uiState = uiState.copy(mergeMode = mode)
                 if (activeMode == QuickMode.MERGE) refreshMergePageItems()
@@ -331,7 +348,10 @@ class PdfQuickToolController(
                     uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f
                 ) {
                     runCatching {
-                        PdfImageRasterBudget.resolveDimensions(uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi)
+                        PdfImageRasterBudget.resolveDimensions(
+                            uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi,
+                            fileFormat = uiState.pdfToImageFormat,
+                        )
                     }.getOrNull()
                 } else null
                 uiState = uiState.copy(
@@ -394,6 +414,24 @@ class PdfQuickToolController(
             onMetaProducerChange = { uiState = uiState.copy(metaProducer = it) },
             onStripAllMetadata = ::stripAllMetadata,
             onHtmlInputChange = { uiState = uiState.copy(htmlInput = it) },
+            onPreviewHtml = {
+                val html = uiState.htmlInput.trim()
+                if (activeMode == QuickMode.HTML_TO_PDF && !isExecuting && html.isNotEmpty()) {
+                    pagePreviews.showGeneratedFirstPage {
+                        withContext(Dispatchers.IO) {
+                            var bitmap: Bitmap? = null
+                            // Use the export converter and render inside the staging callback.
+                            // No handoff is claimed, so the PDF is deleted even on cancellation.
+                            quickExecutor.execute(QuickPdfRequest.Html(html), "preview") { complete, file, _, _ ->
+                                if (complete) bitmap = thumbnailLoader.loadPageThumbnail(
+                                    Uri.fromFile(file), 0, 1080, useCache = false,
+                                )
+                            }
+                            bitmap
+                        }
+                    }
+                }
+            },
             onSignColorPreset = ::applySignColor,
             onPickCustomSignColor = {
                 QrColorPickerDialog(
@@ -657,16 +695,8 @@ class PdfQuickToolController(
                     try {
                         val name = queryDocumentName(uri)
                         val (pageCount, sourceHash, pageBoxesPt) = loadMergePdf(activity, uri).use { source ->
-                            val count = source.document.numberOfPages
-                            require(count in 1..10_000) { "Unsupported PDF page count" }
-                            val boxes = ArrayList<Pair<Float, Float>>(count)
-                            for (idx in 0 until count) {
-                                val p = source.document.getPage(idx)
-                                val crop = p.cropBox
-                                val swap = ((p.rotation % 180) + 180) % 180 == 90
-                                boxes += if (swap) crop.height to crop.width else crop.width to crop.height
-                            }
-                            Triple(count, source.sha256, boxes)
+                            val boxes = source.pageBoxes()
+                            Triple(boxes.size, source.sha256, boxes)
                         }
                         val firstPagePts = pageBoxesPt.first()
                         val metadata = if (activeMode == QuickMode.METADATA) {
@@ -689,6 +719,7 @@ class PdfQuickToolController(
                                 pageBoxesPt = pageBoxesPt,
                                 primaryDocMeta = "$pageCount pages total",
                                 isSourceReady = isSourceReady,
+                                rotateSelectedPages = if (activeMode == QuickMode.ROTATE) defaultOrder.toSet() else emptySet(),
                                 splitSelectedPages = if (activeMode == QuickMode.SPLIT) defaultOrder.toSet() else emptySet(),
                                 pdfToImageSelectedPages = if (activeMode == QuickMode.PDF_TO_IMAGE) defaultOrder.toSet() else emptySet(),
                                 pdfToImagePageRangesText = if (activeMode == QuickMode.PDF_TO_IMAGE) "1-$pageCount" else "",
@@ -796,7 +827,11 @@ class PdfQuickToolController(
 
     private fun removeMergeFile(index: Int) {
         if (index !in selectedUris.indices) return
-        selectedUris.removeAt(index)
+        val removed = selectedUris.removeAt(index)
+        if (removed !in selectedUris) {
+            previewedImages.remove(removed)
+            fileNames.remove(removed)
+        }
         invalidateMergePagePlan()
         val hasAny = selectedUris.isNotEmpty()
         isSourceReady = hasAny
@@ -1231,7 +1266,10 @@ class PdfQuickToolController(
                     require(uiState.validDeletion) { "Select pages to delete and keep at least one page" }
                     QuickPdfRequest.Delete(selectedUris.first(), uiState.deletedPages.toSet())
                 }
-                QuickMode.ROTATE -> QuickPdfRequest.Rotate(selectedUris.first(), uiState.rotateSelectedPages.toSet(), uiState.rotateAngle)
+                QuickMode.ROTATE -> {
+                    require(uiState.validRotation) { activity.getString(R.string.vf_pdf_rotate_select_pages) }
+                    QuickPdfRequest.Rotate(selectedUris.first(), uiState.rotateSelectedPages.toSet(), uiState.rotateAngle)
+                }
                 QuickMode.REORDER -> {
                     val order = currentPageOrder()
                     require(order.isNotEmpty()) { "Enter valid, unique page numbers or ranges before exporting" }
@@ -1243,6 +1281,7 @@ class PdfQuickToolController(
                     pageSize = uiState.imageToPdfPageSize,
                     quality = uiState.imageToPdfQuality,
                     dpi = uiState.imageToPdfDpi,
+                    previewedHashes = previewedImages.toMap(),
                 )
                 QuickMode.COMPRESS -> {
                     val rawTarget = uiState.compressTargetMbText.trim()
@@ -1335,21 +1374,22 @@ class PdfQuickToolController(
                         require(fromText.isNotEmpty()) { "Select at least one page to export" }
                         fromText
                     }
+                    val edgeLimit = PdfImageRasterBudget.maxEdge(uiState.pdfToImageFormat)
                     val sizeSpec = when (uiState.pdfToImageSizeMode) {
                         PdfToImageSizeMode.ORIGINAL -> PdfImageOutputSize.Original
                         PdfToImageSizeMode.SCALE_PERCENT -> PdfImageOutputSize.ScalePercent(uiState.pdfToImageScalePercent)
                         PdfToImageSizeMode.MAX_EDGE_PX -> {
                             val edge = uiState.pdfToImageMaxEdgeText.trim().toIntOrNull()
-                            require(edge != null && edge in 64..PdfImageRasterBudget.MAX_EDGE_PX) {
-                                "Enter a max edge between 64 and ${PdfImageRasterBudget.MAX_EDGE_PX} px"
+                            require(edge != null && edge in 64..edgeLimit) {
+                                "Enter a max edge between 64 and $edgeLimit px"
                             }
                             PdfImageOutputSize.MaxEdgePx(edge)
                         }
                         PdfToImageSizeMode.CUSTOM_PX -> {
                             val w = uiState.pdfToImageWidthText.trim().toIntOrNull()
                             val h = uiState.pdfToImageHeightText.trim().toIntOrNull()
-                            require(w != null && h != null && w in 16..PdfImageRasterBudget.MAX_EDGE_PX && h in 16..PdfImageRasterBudget.MAX_EDGE_PX) {
-                                "Enter width and height between 16 and ${PdfImageRasterBudget.MAX_EDGE_PX} px"
+                            require(w != null && h != null && w in 16..edgeLimit && h in 16..edgeLimit) {
+                                "Enter width and height between 16 and $edgeLimit px"
                             }
                             PdfImageOutputSize.CustomPx(w, h, uiState.pdfToImageKeepAspect)
                         }
@@ -1360,9 +1400,13 @@ class PdfQuickToolController(
                             selectedPages = selectedPages,
                             dpi = uiState.pdfToImageDpi,
                             outputSize = sizeSpec,
+                            fileFormat = uiState.pdfToImageFormat,
                         ).getOrThrow()
                     } else if (uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f) {
-                        PdfImageRasterBudget.requireFits(uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi, sizeSpec)
+                        PdfImageRasterBudget.resolveDimensions(
+                            uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi,
+                            sizeSpec, uiState.pdfToImageFormat,
+                        )
                     }
                     QuickPdfRequest.PdfImages(
                         uri = selectedUris.first(),
@@ -1371,6 +1415,7 @@ class PdfQuickToolController(
                         dpi = uiState.pdfToImageDpi,
                         pageNumbers = selectedPages,
                         outputSize = sizeSpec,
+                        pageBoxesPt = uiState.pageBoxesPt,
                         saveIndividually = uiState.pdfToImagePackaging == PdfToImagePackaging.INDIVIDUAL_IMAGES,
                     )
                 }
