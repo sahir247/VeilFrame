@@ -19,6 +19,12 @@ data class PurifyResult(
  */
 object VeilNetNanoNative {
     private const val TAG = "VeilFrame.VeilNetNano"
+    const val DEFAULT_CORE_SIZE = 480
+    /**
+     * VeilNetV2/V3.1 receptive-field radius is 25 px; halo=32 (544x544 tile) eliminates
+     * >1/255 ARM64 NCNN FP16 tile-edge divergence observed on CPH2767 at halo=25..26.
+     */
+    const val DEFAULT_HALO = 32
 
     @Volatile
     private var isInitialized = false
@@ -44,8 +50,8 @@ object VeilNetNanoNative {
     external fun nativePurifyBitmap(
         srcBitmap: Bitmap,
         dstBitmap: Bitmap,
-        coreSize: Int = 480,
-        halo: Int = 16
+        coreSize: Int = DEFAULT_CORE_SIZE,
+        halo: Int = DEFAULT_HALO
     ): Boolean
 
     external fun nativeRelease()
@@ -72,8 +78,8 @@ object VeilNetNanoNative {
         context: Context,
         src: Bitmap,
         useGpu: Boolean = false,
-        coreSize: Int = 480,
-        halo: Int = 16
+        coreSize: Int = DEFAULT_CORE_SIZE,
+        halo: Int = DEFAULT_HALO
     ): PurifyResult {
         if (!ensureInitialized(context, useGpu)) {
             val msg = "VeilNet-Nano initialization failed"
@@ -109,8 +115,8 @@ object VeilNetNanoNative {
         context: Context,
         src: Bitmap,
         useGpu: Boolean = false,
-        coreSize: Int = 480,
-        halo: Int = 16
+        coreSize: Int = DEFAULT_CORE_SIZE,
+        halo: Int = DEFAULT_HALO
     ): Bitmap = purifyResult(context, src, useGpu, coreSize, halo).bitmap
 
     @Synchronized

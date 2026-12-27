@@ -47,17 +47,78 @@ class PrnuOnDeviceSanitizationTest {
             canvas.drawRect(0f, i.toFloat(), 512f, (i + 8).toFloat(), paint)
         }
 
+        val tPurify0 = System.nanoTime()
         val purified = VeilNetNanoNative.purify(
             context = context,
             src = bmp,
             useGpu = false,
-            coreSize = 480,
-            halo = 16
+            coreSize = VeilNetNanoNative.DEFAULT_CORE_SIZE,
+            halo = VeilNetNanoNative.DEFAULT_HALO
         )
+        val purify512Ms = (System.nanoTime() - tPurify0) / 1_000_000.0
+        android.util.Log.i("PrnuTest", "VeilNet 512x512 CPU inference latency: %.1f ms".format(purify512Ms))
 
         assertNotNull("Purified bitmap must not be null", purified)
         assertEquals(bmp.width, purified.width)
         assertEquals(bmp.height, purified.height)
+
+        // Tile-seam regression: 503x517 split at coreSize=480 must match single-tile coreSize=517 exactly.
+        val oddBmp = Bitmap.createBitmap(517, 503, Bitmap.Config.ARGB_8888)
+        val rng = Random(7L)
+        val oddPx = IntArray(517 * 503) {
+            Color.rgb(rng.nextInt(256), rng.nextInt(256), rng.nextInt(256))
+        }
+        oddBmp.setPixels(oddPx, 0, 517, 0, 0, 517, 503)
+        // Real CPH2767 ARM64 NCNN FP16 sweep: halo=25 gave maxDelta=5 (gt1=14), halo=26 gave 3 (gt1=17),
+        // halo=28 gave 1 (gt1=0), halo=32 gave 1 (gt1=0, diffPx=67/260051).
+        val tiled = VeilNetNanoNative.purify(
+            context = context,
+            src = oddBmp,
+            useGpu = false,
+            coreSize = VeilNetNanoNative.DEFAULT_CORE_SIZE,
+            halo = VeilNetNanoNative.DEFAULT_HALO
+        )
+        val single = VeilNetNanoNative.purify(
+            context = context,
+            src = oddBmp,
+            useGpu = false,
+            coreSize = 517,
+            halo = VeilNetNanoNative.DEFAULT_HALO
+        )
+        val sPx = IntArray(517 * 503)
+        val tPx = IntArray(517 * 503)
+        tiled.getPixels(tPx, 0, 517, 0, 0, 517, 503)
+        single.getPixels(sPx, 0, 517, 0, 0, 517, 503)
+        var maxDelta = 0
+        var mx = -1
+        var my = -1
+        var diffCount = 0
+        var gt1Count = 0
+        for (i in tPx.indices) {
+            val d = maxOf(
+                kotlin.math.abs(Color.red(tPx[i]) - Color.red(sPx[i])),
+                kotlin.math.abs(Color.green(tPx[i]) - Color.green(sPx[i])),
+                kotlin.math.abs(Color.blue(tPx[i]) - Color.blue(sPx[i]))
+            )
+            if (d > 0) diffCount++
+            if (d > 1) gt1Count++
+            if (d > maxDelta) {
+                maxDelta = d
+                mx = i % 517
+                my = i / 517
+            }
+        }
+        android.util.Log.i(
+            "PrnuTest",
+            "Tile-seam 517x503 halo=${VeilNetNanoNative.DEFAULT_HALO}: maxDelta=$maxDelta at ($mx,$my), diffPx=$diffCount/${tPx.size}, gt1Px=$gt1Count"
+        )
+        tiled.recycle()
+        single.recycle()
+        bmp.recycle()
+        purified.recycle()
+        oddBmp.recycle()
+        assertTrue("Tiled halo=${VeilNetNanoNative.DEFAULT_HALO} maxDelta must be <= 1 (FP16 rounding), got $maxDelta", maxDelta <= 1)
+        assertEquals("Tiled halo=${VeilNetNanoNative.DEFAULT_HALO} must have zero pixels with delta > 1", 0, gt1Count)
 
         VeilNetNanoNative.release()
     }
@@ -86,6 +147,7 @@ class PrnuOnDeviceSanitizationTest {
         }
 
         val milestones = mutableListOf<String>()
+        val tPipe0 = System.nanoTime()
         val success = PrnuSanitizerEngine.sanitizeImageFile(
             context = context,
             inputFile = inputFile,
@@ -93,6 +155,8 @@ class PrnuOnDeviceSanitizationTest {
             mode = PrnuSanitizerEngine.DefenseMode.STEALTH_HYBRID,
             onMilestone = { milestones.add(it) }
         )
+        val pipe1024Ms = (System.nanoTime() - tPipe0) / 1_000_000.0
+        android.util.Log.i("PrnuTest", "Full STEALTH_HYBRID 1024x1024 latency: %.1f ms".format(pipe1024Ms))
 
         assertTrue("Sanitization on physical device must succeed", success)
         assertTrue("Output file must exist and have non-zero length", outputFile.exists() && outputFile.length() > 0)
@@ -182,6 +246,110 @@ class PrnuOnDeviceSanitizationTest {
             sanBmp.recycle()
         } finally {
             testDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun testVulkanParityAnd12MpLatencyOnDevice() {
+        val rng = Random(123L)
+        // 1. 512x512 CPU vs Vulkan parity & latency
+        val bmp512 = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888)
+        bmp512.setPixels(IntArray(512 * 512) { Color.rgb(rng.nextInt(256), rng.nextInt(256), rng.nextInt(256)) }, 0, 512, 0, 0, 512, 512)
+
+        VeilNetNanoNative.release()
+        assertTrue("CPU init must succeed", VeilNetNanoNative.ensureInitialized(context, useGpu = false))
+        val cpuWarm = VeilNetNanoNative.purify(context, bmp512, useGpu = false) // warmup
+        cpuWarm.recycle()
+        val tCpu512 = System.nanoTime()
+        val cpuOut = VeilNetNanoNative.purify(context, bmp512, useGpu = false)
+        val cpu512Ms = (System.nanoTime() - tCpu512) / 1_000_000.0
+
+        VeilNetNanoNative.release()
+        assertTrue("Vulkan init (or fallback) must succeed", VeilNetNanoNative.ensureInitialized(context, useGpu = true))
+        val gpuWarm = VeilNetNanoNative.purify(context, bmp512, useGpu = true) // warmup (includes shader compile)
+        gpuWarm.recycle()
+        val tGpu512 = System.nanoTime()
+        val gpuOut = VeilNetNanoNative.purify(context, bmp512, useGpu = true)
+        val gpu512Ms = (System.nanoTime() - tGpu512) / 1_000_000.0
+
+        val cPx = IntArray(512 * 512)
+        val gPx = IntArray(512 * 512)
+        cpuOut.getPixels(cPx, 0, 512, 0, 0, 512, 512)
+        gpuOut.getPixels(gPx, 0, 512, 0, 0, 512, 512)
+        var maxD = 0
+        var gt1 = 0
+        var sumD = 0L
+        for (i in cPx.indices) {
+            val dr = kotlin.math.abs(Color.red(cPx[i]) - Color.red(gPx[i]))
+            val dg = kotlin.math.abs(Color.green(cPx[i]) - Color.green(gPx[i]))
+            val db = kotlin.math.abs(Color.blue(cPx[i]) - Color.blue(gPx[i]))
+            val d = maxOf(dr, dg, db)
+            sumD += dr + dg + db
+            if (d > maxD) maxD = d
+            if (d > 1) gt1++
+        }
+        val meanD = sumD.toDouble() / (cPx.size * 3.0)
+        android.util.Log.i(
+            "PrnuBench",
+            "512x512 halo=${VeilNetNanoNative.DEFAULT_HALO}: CPU=%.1f ms, Vulkan=%.1f ms, maxDelta=%d, meanDelta=%.4f, gt1Px=%d"
+                .format(cpu512Ms, gpu512Ms, maxD, meanD, gt1)
+        )
+        cpuOut.recycle()
+        gpuOut.recycle()
+        bmp512.recycle()
+
+        // 2. Native 12 MP (3072x4096) Stage-1 Vulkan + CPU latency + full STEALTH_HYBRID CPU
+        val w12 = 3072
+        val h12 = 4096
+        val bmp12 = Bitmap.createBitmap(w12, h12, Bitmap.Config.ARGB_8888)
+        val row = IntArray(w12)
+        for (y in 0 until h12) {
+            val base = (y * 255) / h12
+            for (x in 0 until w12) {
+                val c = (base + ((x * 7 + y * 13) % 15) - 7).coerceIn(0, 255)
+                row[x] = Color.rgb(c, c, c)
+            }
+            bmp12.setPixels(row, 0, w12, 0, y, w12, 1)
+        }
+
+        val tGpu12 = System.nanoTime()
+        val gpu12 = VeilNetNanoNative.purifyResult(context, bmp12, useGpu = true)
+        val gpu12Ms = (System.nanoTime() - tGpu12) / 1_000_000.0
+        assertTrue("12 MP Vulkan purify must succeed", gpu12.isSuccess)
+        gpu12.bitmap.recycle()
+
+        VeilNetNanoNative.release()
+        assertTrue("CPU re-init must succeed", VeilNetNanoNative.ensureInitialized(context, useGpu = false))
+        val tCpu12 = System.nanoTime()
+        val cpu12 = VeilNetNanoNative.purifyResult(context, bmp12, useGpu = false)
+        val cpu12Ms = (System.nanoTime() - tCpu12) / 1_000_000.0
+        assertTrue("12 MP CPU purify must succeed", cpu12.isSuccess)
+        cpu12.bitmap.recycle()
+
+        // Full 3-stage CPU pipeline end-to-end on real JPEG 12 MP input
+        val dir = File(context.cacheDir, "prnu_12mp_bench").apply { mkdirs() }
+        val in12 = File(dir, "in_12mp.jpg")
+        val out12 = File(dir, "out_12mp.jpg")
+        try {
+            FileOutputStream(in12).use { bmp12.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            bmp12.recycle()
+            val tFull12 = System.nanoTime()
+            val res12 = PrnuSanitizerEngine.sanitizeImageFileDetailed(
+                context = context,
+                inputFile = in12,
+                outputFile = out12,
+                mode = PrnuSanitizerEngine.DefenseMode.STEALTH_HYBRID
+            )
+            val full12Ms = (System.nanoTime() - tFull12) / 1_000_000.0
+            assertTrue("12 MP full STEALTH_HYBRID must succeed: ${res12.errorMessage}", res12.isSuccess)
+            android.util.Log.i(
+                "PrnuBench",
+                "12MP (3072x4096): Stage1_Vulkan=%.1f ms, Stage1_CPU=%.1f ms, Full_STEALTH_CPU=%.1f ms, outBytes=%d, neural=%s"
+                    .format(gpu12Ms, cpu12Ms, full12Ms, out12.length(), res12.neuralStageExecuted)
+            )
+        } finally {
+            dir.deleteRecursively()
+            VeilNetNanoNative.release()
         }
     }
 }

@@ -33,12 +33,12 @@ import kotlin.math.roundToInt
  * Its single-image residual comparison is a diagnostic heuristic only and must never be
  * represented as verification that sensor PRNU or camera attribution has been removed.
  *
- * Implements the 3-Stage Master Defense Pipeline:
- *  - Stage 1: VeilNet-Nano on-device neural pre-scrambler (sliding halo-padded NCNN inference)
- *             neutralizing deep attribution networks (MISLnet, ResNet101, ConvNeXt).
- *  - Stage 2: Vectorized Fused Coarse-Grid Remap (OpenCV) with asymmetric scaling (sx != sy),
- *             subtle low-frequency coordinate micro-warp, 3x3 color twist & gamma LUT.
- *  - Stage 3: Clean Container Re-Encoding using standard IJG quantization tables (randomized Q 86-91)
+ * Implements the 3-Stage Defense Pipeline:
+ *  - Stage 1: VeilNet on-device neural pre-pass (sliding halo-padded NCNN inference, halo=32).
+ *  - Stage 2: Smooth asymmetric geometric remap (sx != sy, mild rotation, optical radial k1,
+ *             resolution-invariant 12x12 strain-capped low-frequency displacement grid),
+ *             subtle 3x3 color twist, chroma smoothing & luminance S-curve LUT.
+ *  - Stage 3: Clean container re-encoding using standard IJG quantization tables (randomized Q 86-92)
  *             purging camera maker notes, vendor quant tables, ICC profiles, and EXIF/XMP tags.
  */
 object PrnuSanitizerEngine {
@@ -244,24 +244,24 @@ object PrnuSanitizerEngine {
             var currentBmp = srcBmp
             var neuralStageExecuted = false
 
-            // STAGE 1: VeilNet-Nano NCNN neural purification (Stealth mode)
+            // STAGE 1: VeilNet NCNN neural purification (Stealth mode)
             if (mode == DefenseMode.STEALTH_HYBRID) {
-                onMilestone?.invoke("[PRNU] Stage 1: VeilNet-Nano neural manifold purification...")
+                onMilestone?.invoke("[PRNU] Stage 1: VeilNet-Nano neural pre-pass...")
                 val res = VeilNetNanoNative.purifyResult(
                     context = context,
                     src = currentBmp,
                     useGpu = false,
-                    coreSize = 480,
-                    halo = 16
+                    coreSize = VeilNetNanoNative.DEFAULT_CORE_SIZE,
+                    halo = VeilNetNanoNative.DEFAULT_HALO
                 )
                 purifiedBmp = res.bitmap
                 currentBmp = purifiedBmp
                 neuralStageExecuted = res.isSuccess
                 if (res.isSuccess) {
-                    onMilestone?.invoke("[PRNU] Stage 1 complete: Deep attribution manifolds scrambled.")
+                    onMilestone?.invoke("[PRNU] Stage 1 complete: Neural pre-pass applied.")
                 } else {
                     Log.w(TAG, "VeilNet-Nano neural inference unavailable: ${res.errorMessage}")
-                    onMilestone?.invoke("[PRNU] Stage 1 degraded: Neural inference unavailable. Proceeding with Stage 2 geometric scrambling.")
+                    onMilestone?.invoke("[PRNU] Stage 1 degraded: Neural inference unavailable. Proceeding with Stage 2 geometric remap.")
                 }
             }
 
@@ -286,12 +286,12 @@ object PrnuSanitizerEngine {
             }
             applyFusedCoarseRemap(processingMat, remappedMat, remapStrength)
 
-            // Non-linear color perturbation & chroma decorrelation (crushes attribution manifolds)
+            // Non-linear color perturbation & chroma decorrelation
             if (mode == DefenseMode.STEALTH_HYBRID || mode == DefenseMode.HIGH_DEFENSE || mode == DefenseMode.HIGH_SUPPRESSION) {
                 applyColorManifoldTwist(remappedMat)
                 applyChromaSmoothingAndSCurve(remappedMat)
             }
-            onMilestone?.invoke("[PRNU] Stage 2 complete: Sensor geometry & demosaicing lattice scrambled.")
+            onMilestone?.invoke("[PRNU] Stage 2 complete: Smooth geometric remap and chroma/tone pass applied.")
 
             // STAGE 3: Clean Container Re-Encoding
             // Re-encode at high visual fidelity (88-92)
@@ -434,89 +434,233 @@ object PrnuSanitizerEngine {
         }
     }
 
+    internal data class SmoothWarpParams(
+        val effSx: Double,
+        val effSy: Double,
+        val angleRad: Double,
+        val k1: Double,
+        val shiftX: Double,
+        val shiftY: Double,
+        val gridN: Int,
+        val targetRmsPx: Float,
+        val strainCap: Float,
+        val minGap: Double
+    )
+
+    internal fun sampleSmoothWarpParams(
+        amplitudePx: Float,
+        width: Int,
+        height: Int,
+        random: java.util.Random = rng
+    ): SmoothWarpParams {
+        val amp = amplitudePx.coerceIn(0.75f, 1.25f)
+        val sLo: Double
+        val sHi: Double
+        val minGap: Double
+        val rotDeg: Double
+        val k1Lo: Double
+        val k1Hi: Double
+        val baseRmsAt1024: Double
+        val strainCap: Float
+
+        when {
+            amp <= 0.90f -> { // STANDARD_FUSED_REMAP (gentler)
+                sLo = 0.980; sHi = 0.994; minGap = 0.005
+                rotDeg = 0.20; k1Lo = 0.008; k1Hi = 0.016
+                baseRmsAt1024 = 2.0; strainCap = 0.035f
+            }
+            amp <= 1.05f -> { // STEALTH_HYBRID (verified s2_smooth_12_r32)
+                sLo = 0.974; sHi = 0.992; minGap = 0.007
+                rotDeg = 0.30; k1Lo = 0.012; k1Hi = 0.024
+                baseRmsAt1024 = 3.2; strainCap = 0.045f
+            }
+            else -> { // HIGH_SUPPRESSION / HIGH_DEFENSE
+                val extra = ((amp - 1.0f) * 0.8f).coerceIn(0.0f, 0.2f).toDouble()
+                sLo = (0.974 - extra * 0.02).coerceAtLeast(0.968)
+                sHi = 0.991
+                minGap = 0.007
+                rotDeg = (0.30 + extra * 0.25).coerceAtMost(0.35)
+                k1Lo = 0.012; k1Hi = 0.026
+                baseRmsAt1024 = (3.2 + extra * 3.0).coerceAtMost(3.8)
+                strainCap = 0.050f
+            }
+        }
+
+        val sa = sLo + random.nextDouble() * (sHi - minGap - sLo)
+        val sbMin = maxOf(sa + minGap, sLo + minGap)
+        val sb = sbMin + random.nextDouble() * (sHi - sbMin).coerceAtLeast(0.0)
+        val sx = if (random.nextBoolean()) sa else sb
+        val sy = if (sx == sa) sb else sa
+
+        val angleRad = Math.toRadians((random.nextDouble() * 2.0 - 1.0) * rotDeg)
+        val ca = kotlin.math.cos(angleRad)
+        val saR = kotlin.math.sin(angleRad)
+        val k1Mag = k1Lo + random.nextDouble() * (k1Hi - k1Lo)
+        val k1 = if (random.nextBoolean()) k1Mag else -k1Mag
+
+        val shiftX = random.nextDouble() - 0.5
+        val shiftY = random.nextDouble() - 0.5
+
+        // Compute exact worst-case corner magnitude so rotated + radial-distorted coordinates stay strictly in-bounds.
+        // Scale both axes by the same factor so asymmetric scale separation (sx != sy) is never collapsed.
+        val cx0 = maxOf(1.0, (width - 1) * 0.5)
+        val cy0 = maxOf(1.0, (height - 1) * 0.5)
+        val safeShiftX = kotlin.math.abs(shiftX) / cx0
+        val safeShiftY = kotlin.math.abs(shiftY) / cy0
+        val cornerRad = 1.0 + k1 * (2.0 - 0.5) // r^2 = 2 at normalized corners
+        val maxAbsRotX = kotlin.math.abs(ca) + kotlin.math.abs(saR)
+        val maxAbsRotY = kotlin.math.abs(saR) + kotlin.math.abs(ca)
+        val maxFactor = maxOf(1.0, cornerRad)
+        val limX = (0.996 - safeShiftX).coerceAtLeast(0.5) / (maxAbsRotX * maxFactor)
+        val limY = (0.996 - safeShiftY).coerceAtLeast(0.5) / (maxAbsRotY * maxFactor)
+        val fitScale = minOf(1.0, limX / sx, limY / sy)
+        val effSx = sx * fitScale
+        val effSy = sy * fitScale
+
+        val scaleRef = maxOf(0.5, minOf(width, height) / 1024.0)
+        val targetRmsPx = (baseRmsAt1024 * scaleRef).toFloat()
+
+        return SmoothWarpParams(
+            effSx = effSx,
+            effSy = effSy,
+            angleRad = angleRad,
+            k1 = k1,
+            shiftX = shiftX,
+            shiftY = shiftY,
+            gridN = 12,
+            targetRmsPx = targetRmsPx,
+            strainCap = strainCap,
+            minGap = minGap
+        )
+    }
+
+    internal fun computeBaseWarpPoint(
+        x: Int,
+        y: Int,
+        width: Int,
+        height: Int,
+        params: SmoothWarpParams
+    ): Pair<Float, Float> {
+        val cx0 = (width - 1) * 0.5
+        val cy0 = (height - 1) * 0.5
+        val nx = if (cx0 > 0.0) (x - cx0) / cx0 else 0.0
+        val ny = if (cy0 > 0.0) (y - cy0) / cy0 else 0.0
+        val r2 = nx * nx + ny * ny
+        val rad = 1.0 + params.k1 * (r2 - 0.5)
+        val ca = kotlin.math.cos(params.angleRad)
+        val sa = kotlin.math.sin(params.angleRad)
+        val rx = (ca * nx - sa * ny) * params.effSx * rad
+        val ry = (sa * nx + ca * ny) * params.effSy * rad
+        return (rx * cx0 + cx0 + params.shiftX).toFloat() to (ry * cy0 + cy0 + params.shiftY).toFloat()
+    }
+
     /**
-     * Applies vectorized Fused Coarse-Grid Remap (Roadmap Line 85):
-     *  - Asymmetric fractional scale sx != sy in [0.955, 0.975]
-     *  - Off-center random translation crop
-     *  - Coarse noise grid (1/8 resolution) bicubically upsampled
+     * Applies smooth zero-squiggle geometric remap (verified s2_smooth_12_r32 design):
+     *  - Asymmetric fractional scale (sx != sy) preserving visual framing (no black borders)
+     *  - Mild random rotation and smooth optical radial lens distortion (k1)
+     *  - Resolution-invariant 12x12 low-frequency bicubic displacement field with hard strain cap
+     *    so printed text and straight architectural lines remain crisp across 512px to 12 MP+
      *  - Single-pass Imgproc.remap with INTER_CUBIC and BORDER_REFLECT_101.
      */
     fun applyFusedCoarseRemap(srcMat: Mat, dstMat: Mat, amplitudePx: Float = 1.0f) {
-        val width = srcMat.cols()
-        val height = srcMat.rows()
+        val outW = srcMat.cols()
+        val outH = srcMat.rows()
+        if (outW < 2 || outH < 2) {
+            srcMat.copyTo(dstMat)
+            return
+        }
 
         val mats = mutableListOf<Mat>()
         try {
-            // Full resolution preservation (zero cropping, zero aspect distortion)
-            val outW = width
-            val outH = height
-            val subpixelShiftX = (rng.nextFloat() * 0.8f) - 0.4f // -0.4 .. +0.4 px
-            val subpixelShiftY = (rng.nextFloat() * 0.8f) - 0.4f // -0.4 .. +0.4 px
+            val params = sampleSmoothWarpParams(amplitudePx, outW, outH, rng)
+            val gn = params.gridN
+            val coarseX = Mat(gn, gn, CvType.CV_32F).also { mats.add(it) }
+            val coarseY = Mat(gn, gn, CvType.CV_32F).also { mats.add(it) }
 
-            // Smooth elastic noise grid upsampled bicubically
-            val gridW = (outW / 16).coerceAtLeast(16)
-            val gridH = (outH / 16).coerceAtLeast(16)
-
-            val coarseX = Mat(gridH, gridW, CvType.CV_32F).also { mats.add(it) }
-            val coarseY = Mat(gridH, gridW, CvType.CV_32F).also { mats.add(it) }
-
-            // Target Gaussian micro-displacement (RMS 0.68 - 0.78 px) to defeat PRNU and 6-strip matching
-            val targetRms = (0.70f * amplitudePx).coerceIn(0.40f, 0.85f)
-            val rawX = FloatArray(gridW * gridH) { rng.nextGaussian().toFloat() }
-            val rawY = FloatArray(gridW * gridH) { rng.nextGaussian().toFloat() }
+            val rawX = FloatArray(gn * gn) { rng.nextGaussian().toFloat() }
+            val rawY = FloatArray(gn * gn) { rng.nextGaussian().toFloat() }
             coarseX.put(0, 0, rawX)
             coarseY.put(0, 0, rawY)
 
-            // Gaussian smoothing on coarse grid to eliminate sharp kinks
-            Imgproc.GaussianBlur(coarseX, coarseX, Size(5.0, 5.0), 1.5, 1.5, Core.BORDER_REFLECT_101)
-            Imgproc.GaussianBlur(coarseY, coarseY, Size(5.0, 5.0), 1.5, 1.5, Core.BORDER_REFLECT_101)
+            Imgproc.GaussianBlur(coarseX, coarseX, Size(5.0, 5.0), 1.4, 1.4, Core.BORDER_REFLECT_101)
+            Imgproc.GaussianBlur(coarseY, coarseY, Size(5.0, 5.0), 1.4, 1.4, Core.BORDER_REFLECT_101)
 
-            // Normalize after smoothing to ensure true target RMS micro-displacement
             val meanX = MatOfDouble().also { mats.add(it) }
             val stdX = MatOfDouble().also { mats.add(it) }
             val meanY = MatOfDouble().also { mats.add(it) }
             val stdY = MatOfDouble().also { mats.add(it) }
-
             Core.meanStdDev(coarseX, meanX, stdX)
             Core.meanStdDev(coarseY, meanY, stdY)
 
-            val mX = meanX.toArray()[0].toFloat()
-            val sX = stdX.toArray()[0].toFloat()
-            val mY = meanY.toArray()[0].toFloat()
-            val sY = stdY.toArray()[0].toFloat()
+            val mX = meanX.toArray()[0]
+            val sX = stdX.toArray()[0]
+            val mY = meanY.toArray()[0]
+            val sY = stdY.toArray()[0]
 
-            Core.subtract(coarseX, Scalar(mX.toDouble()), coarseX)
-            Core.multiply(coarseX, Scalar((targetRms / (sX + 1e-6f)).toDouble()), coarseX)
-
-            Core.subtract(coarseY, Scalar(mY.toDouble()), coarseY)
-            Core.multiply(coarseY, Scalar((targetRms / (sY + 1e-6f)).toDouble()), coarseY)
+            Core.subtract(coarseX, Scalar(mX), coarseX)
+            Core.multiply(coarseX, Scalar(params.targetRmsPx.toDouble() / (sX + 1e-6)), coarseX)
+            Core.subtract(coarseY, Scalar(mY), coarseY)
+            Core.multiply(coarseY, Scalar(params.targetRmsPx.toDouble() / (sY + 1e-6)), coarseY)
 
             val mapX = Mat(outH, outW, CvType.CV_32F).also { mats.add(it) }
             val mapY = Mat(outH, outW, CvType.CV_32F).also { mats.add(it) }
             Imgproc.resize(coarseX, mapX, Size(outW.toDouble(), outH.toDouble()), 0.0, 0.0, Imgproc.INTER_CUBIC)
             Imgproc.resize(coarseY, mapY, Size(outW.toDouble(), outH.toDouble()), 0.0, 0.0, Imgproc.INTER_CUBIC)
+            coarseX.release()
+            coarseY.release()
+            mats.remove(coarseX)
+            mats.remove(coarseY)
 
-            // Vectorized grid coordinates with 0.8% isotropic inward zoom (Leak A Fix: crushes 6-strip block PCE)
-            val isoScale = 0.992f // Uniform 0.8% inward zoom preserving exact 1:1 aspect ratio
-            val marginX = (1.0f - isoScale) * 0.5f * outW + subpixelShiftX
-            val marginY = (1.0f - isoScale) * 0.5f * outH + subpixelShiftY
-            val rowIndices = FloatArray(outW) { marginX + it.toFloat() * isoScale }
-            val colIndices = FloatArray(outH) { marginY + it.toFloat() * isoScale }
+            // Row-by-row strain check + in-place base coordinate merge keeps peak native RAM to 2 float mats.
+            val rowBuf = FloatArray(outW)
+            val prevYBuf = FloatArray(outW)
+            var peakGrad = 0f
+            for (y in 0 until outH) {
+                mapX.get(y, 0, rowBuf)
+                for (x in 1 until outW) {
+                    val g = kotlin.math.abs(rowBuf[x] - rowBuf[x - 1])
+                    if (g > peakGrad) peakGrad = g
+                }
+                mapY.get(y, 0, rowBuf)
+                if (y > 0) {
+                    for (x in 0 until outW) {
+                        val g = kotlin.math.abs(rowBuf[x] - prevYBuf[x])
+                        if (g > peakGrad) peakGrad = g
+                    }
+                }
+                System.arraycopy(rowBuf, 0, prevYBuf, 0, outW)
+            }
+            val elasticScale = if (peakGrad > params.strainCap && peakGrad > 1e-6f) {
+                params.strainCap / peakGrad
+            } else {
+                1.0f
+            }
 
-            val rowMat = Mat(1, outW, CvType.CV_32F).also { mats.add(it) }
-            val colMat = Mat(outH, 1, CvType.CV_32F).also { mats.add(it) }
-            rowMat.put(0, 0, rowIndices)
-            colMat.put(0, 0, colIndices)
+            val cx0 = (outW - 1) * 0.5
+            val cy0 = (outH - 1) * 0.5
+            val ca = kotlin.math.cos(params.angleRad)
+            val sa = kotlin.math.sin(params.angleRad)
+            val normX = DoubleArray(outW) { x -> (x - cx0) / cx0 }
+            val rowXOut = FloatArray(outW)
+            val rowYOut = FloatArray(outW)
 
-            val baseGridX = Mat().also { mats.add(it) }
-            val baseGridY = Mat().also { mats.add(it) }
-            Core.repeat(rowMat, outH, 1, baseGridX)
-            Core.repeat(colMat, 1, outW, baseGridY)
+            for (y in 0 until outH) {
+                val ny = (y - cy0) / cy0
+                val ny2 = ny * ny
+                mapX.get(y, 0, rowXOut)
+                mapY.get(y, 0, rowYOut)
+                for (x in 0 until outW) {
+                    val nx = normX[x]
+                    val rad = 1.0 + params.k1 * (nx * nx + ny2 - 0.5)
+                    val bx = ((ca * nx - sa * ny) * params.effSx * rad * cx0 + cx0 + params.shiftX).toFloat()
+                    val by = ((sa * nx + ca * ny) * params.effSy * rad * cy0 + cy0 + params.shiftY).toFloat()
+                    rowXOut[x] = bx + rowXOut[x] * elasticScale
+                    rowYOut[x] = by + rowYOut[x] * elasticScale
+                }
+                mapX.put(y, 0, rowXOut)
+                mapY.put(y, 0, rowYOut)
+            }
 
-            Core.add(mapX, baseGridX, mapX)
-            Core.add(mapY, baseGridY, mapY)
-
-            // Single bicubic remap pass: 100% resolution preserved, zero aspect distortion
             Imgproc.remap(srcMat, dstMat, mapX, mapY, Imgproc.INTER_CUBIC, Core.BORDER_REFLECT_101)
         } finally {
             mats.forEach {
