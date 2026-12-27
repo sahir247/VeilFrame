@@ -191,8 +191,10 @@ class VeilNetV2(nn.Module):
     Profiled 3.26x faster than dilated depthwise-separable + Hardswish on RTX 4050.
     """
 
-    def __init__(self, channels: int = 24, max_eps: float = 8.0 / 255.0, flat_floor: float = 0.40, midtone_floor: float = 0.25):
+    def __init__(self, channels: int = 24, max_eps: float = 8.0 / 255.0, flat_floor: float = 0.40, midtone_floor: float = 0.25,
+                 bound_delta: bool = False):
         super().__init__()
+        self.bound_delta = bound_delta
         self.max_eps = max_eps
         self.flat_floor = flat_floor
         self.midtone_floor = midtone_floor
@@ -200,7 +202,7 @@ class VeilNetV2(nn.Module):
             nn.Conv2d(3, channels, 3, padding=1, bias=True),
             nn.LeakyReLU(0.1, inplace=True),
         )
-        # Local multi-scale context via dilated dense 3x3 residuals (RF radius ~ 22 px, odd-size safe!)
+        # Local multi-scale context via dilated dense 3x3 residuals (longest path including the smoothed tail has radius 25)
         self.b1 = _LocalResBlock(channels, dilation=1)
         self.b2 = _LocalResBlock(channels, dilation=2)
         self.b3 = _LocalResBlock(channels, dilation=4)
@@ -234,6 +236,10 @@ class VeilNetV2(nn.Module):
         learned_gate = torch.sigmoid(self.gate_tail(f)) * 0.65 + 0.35
 
         delta = (0.65 * hf_delta + 0.35 * mf_delta) * (midtone * edge * learned_gate) * self.max_eps
+        # Subtracting the pooled response can exceed the tanh range. Keep the
+        # original V2 / V2.1 graph for their existing checkpoints.
+        if self.bound_delta:
+            delta = torch.clamp(delta, -self.max_eps, self.max_eps)
         return torch.clamp(x + delta, 0.0, 1.0)
 
 

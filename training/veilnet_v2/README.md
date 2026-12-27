@@ -1,8 +1,45 @@
-# VeilNet V2 / V2.1 PRNU & Forensic Attribution Training Pipeline
+# VeilNet training and evaluation for V2, V2.1 and V2.2
 
 Standalone, reproducible training, benchmarking, PNNX/NCNN FP16 export, and black-box evaluation pipeline for VeilFrame's on-device `VeilNet` purifier (`in0 -> out0`, RGB `[0, 1]`, drop-in compatible with `android/app/src/main/cpp/veilnet_jni.cpp`).
 
-Raw datasets, temporary archive chunks, uint8 patch caches, and `.pth`/`.pt`/`.ncnn.*` binaries are excluded from git via `.gitignore`. All small JSON reports and training histories from the completed runs live in `reports/`.
+Raw datasets, temporary archive chunks, uint8 patch caches, and `.pth`/`.pt`/`.ncnn.*` binaries are excluded from git via `.gitignore`. Historical V2 and V2.1 reports live in `reports/`. New V2.1 and V2.2 runs stay in the local lab.
+
+## V2.2 candidate and paired comparison
+
+Keep the original V2.1 checkpoint and both NCNN files in the existing lab. Run this command from the repository root with the training environment from section 3. It reuses the original FODB manifest, patch cache and five trained critics.
+
+```powershell
+ml-venv\Scripts\python.exe -u training\veilnet_v2\train_v21.py --profile v22 --lab-dir scratch\veilnet_v2_lab
+```
+
+The default run takes 16 epochs with 280 optimizer steps each. Results go to `scratch/veilnet_v2_lab/runs/veilnet_v22/`. A new training run requires a fresh directory. Use `--tag veilnet_v22_b` for another trial. No command here copies a model into Android assets.
+
+- Add `--train-only` to stop after validation. Add `--eval-only` to the original command to export a selected checkpoint and evaluate it separately. Keep the same profile, lab directory and tag. Export restores the saved architecture and pixel budget.
+- The baseline files are `weights/veilnet_v21.ncnn.param` and `weights/veilnet_v21.ncnn.bin` under the lab directory. Use `--baseline-dir` to point at a different folder containing those files. A fresh V2.1 run with the updated trainer puts them in `runs/veilnet_v21/`.
+- On a GPU with limited memory, try `--batch-size 2 --grad-accum 4 --eval-batch-size 8`. This keeps eight training patches per optimizer step. It changes the number of patches sharing each random transform and the adaptive critic batch size. Use the same evaluation settings for both candidates. Epoch timings and peak CUDA allocation are recorded in the history.
+- Run the offline regression suite with `ml-venv\Scripts\python.exe -m unittest discover -s training\veilnet_v2 -p test_train_v22.py`.
+
+### Training settings
+
+| Setting | V2.1 | V2.2 candidate |
+|---|---:|---:|
+| Width and parameters | 24, 43,951 | 24, 43,951 |
+| Residual scale | 10/255 | 8/255 with a hard per-channel cap |
+| Perceptual loss weight | 6.5 | 10 |
+| MSE penalty | 4,500 above the batch threshold of 0.000251 | 6,500 per patch above the MSE equivalent of 36.8 dB |
+| SSIM loss | 18 × (1 − SSIM) | Same plus 48 × max(0, 0.955 − SSIM) per patch |
+| Validation gate | PSNR ≥ 35.8, SSIM ≥ 0.945, LPIPS ≤ 0.11 | PSNR ≥ 36.5, SSIM ≥ 0.950, LPIPS ≤ 0.05 |
+
+These are starting settings for a new experiment. The saved V2.1 validation history has just one qualifying epoch. Its highest SSIM was 0.94524. The V2.2 loss gives extra weight to patches below the target while keeping the same network width. V2.2 includes reflected borders and straight-through 8-bit rounding during training. The shared SSIM implementation now gives identical black patches 1.0. This correction changes new validation scores slightly.
+
+The trainer selects the lowest validation score among eligible epochs. The score uses Ensemble A, simulated JPEG, perceptual error and a single-level db4 proxy. No eligible epoch means no best checkpoint or export. The history still records every completed epoch. The final photo report uses real JPEG, a separate four-level wavelet-Wiener evaluator and scikit-image SSIM. Interpret validation and photo metrics separately.
+
+### How to choose the production candidate
+
+1. Compare `v21_*` and `v22_*` in the **same** `veilnet_v22_final_eval.json`. The paired evaluation uses the same 81 FODB probes, 26 other phones per probe, random transforms and adaptive training indices. Both sides use tiled NCNN FP16 outputs for the adaptive training and test samples. The original historical reports used a different protocol. The paired pass takes extra CPU time.
+2. Check `visual_per_device` for exceptions hidden by the mean. Inspect dark scenes, skin tones, gradients, text and fine detail. Review Stage 1 and the full output separately. The geometric remap in Stage 2 affects pixel-aligned metrics. The OpenCV simulation approximates the phone pipeline.
+3. Compare full-pipeline scale-search hit rate, TPR at 5% FPR, held-out critics and adaptive accuracy. Keep V2.1 if V2.2's quality gain costs a material regression in these measures. Use a separate set of previously unseen phones and scenes for release confirmation. Repeated tuning on the reported test data would invalidate it as a final check.
+4. Verify the exact candidate binary on Android. The longest network path needs a 25-pixel halo around the 480-pixel core. The lab checks odd dimensions, export error and split tiles. Repeat these checks on the phone, confirm the neural pass executed, and measure cold startup, p50/p95 latency, peak memory and sustained performance at native resolution. The existing Android model and halo remain unchanged.
 
 ---
 
@@ -27,7 +64,7 @@ Raw datasets, temporary archive chunks, uint8 patch caches, and `.pth`/`.pt`/`.n
 - Used in evaluation: `12` real OnePlus 15R (`CPH2767`) JPEGs grouped to the dominant raw shape (`3072x4096`, `6` matched frames: `3` enroll / `3` probes). Because only 3 mixed daylight/night scenes are available, PRNU sits at the noise floor even clean (`1.52`), so this set validates **OOD visual quality only**, not OnePlus 15R PRNU erasure.
 
 ### Extracted 27-Smartphone FODB Split (`split_manifest.json`)
-Scene-disjoint split by image sequence index: first `16` images per device are reserved strictly for unbiased PRNU enrollment (`enroll/`, never seen during training); the remainder splits `70%` train / `15%` val / `15%` test.
+Each device reserves the first 16 images by sequence index for PRNU enrollment. The rest are split into 70% training, 15% validation and 15% test images. This separates files. It does not establish scene independence across phones.
 
 Totals: **`27` devices, `3,851` images (`enroll=432`, `train=2,375`, `val=504`, `test=540`).**
 
@@ -76,7 +113,7 @@ Totals: **`27` devices, `3,851` images (`enroll=432`, `train=2,375`, `val=504`, 
 | `prnu_eval.py` | Exact 4-level `db4` wavelet-Wiener denoising + `zero_mean_total` + same-shape circular FFT Goljan-Fridrich/Polimi `compute_signed_pce` + `compute_6strip_max_pce` + `compute_multiscale_search_pce` |
 | `preflight_check.py` | Verifies `KL(Uniform || p)` loss sign, AMP stability, and OOD baseline |
 | `train_lab.py` | Phased CLI (`--phase smoke|cache|critics|bench|train|export|eval|all`): patch cache, 5-critic training, RTX 4050 FP32/FP16/BF16 benchmark + `torch.profiler`, V2 training, PNNX/NCNN export, black-box eval |
-| `train_v21.py` | VeilNet V2.1 trainer, exporter, and full black-box evaluator adding `Db4FlatPrnuLoss` + frozen AlexNet `LPIPS` + relaxed `flat_floor=0.85, midtone_floor=0.55`, `max_eps=10/255` |
+| `train_v21.py` | Shared V2.1 and V2.2 trainer, checkpoint selection, FP16 export and paired evaluation |
 | `diag_v21.py` | Tile-seam check (`halo=16/24/32` on real photo vs white noise) + classic filter (`Gaussian`, `bilateral`, `NLM`) `db4` PRNU physics test |
 | `requirements.txt` | Exact tested Python package versions (`torch 2.11.0+cu128`, `pnnx`, `ncnn`, `timm`, `lpips`, `PyWavelets`) |
 | `reports/` | Consolidated JSON metrics, precision benchmark, export parity, and epoch-by-epoch validation histories |
@@ -183,7 +220,7 @@ Key findings:
 ml-venv\Scripts\python.exe -u training\veilnet_v2\train_v21.py --epochs 16 --steps-per-epoch 280 --channels 24 --max-eps 10.0 --tag veilnet_v21
 ```
 Key upgrades over V2:
-- Added exact differentiable 1-level Daubechies-4 (`db4`) flat-region PRNU residual loss (`Db4FlatPrnuLoss`: flat-masked `ZNCC^2` + flat residual energy ratio + flat 2x2 Bayer phase).
+- Added a differentiable 1-level Daubechies-4 (`db4`) proxy loss (`Db4FlatPrnuLoss`: flat-masked `ZNCC^2` + flat residual energy ratio + flat 2x2 Bayer phase).
 - Added frozen AlexNet `LPIPS` perceptual loss (`6.5x`).
 - Relaxed gating floors (`flat_floor=0.85`, `midtone_floor=0.55`, `max_eps=10/255`).
 - Checkpointing strictly on held-out `val/` under `PSNR >= 35.8 dB`, `SSIM >= 0.945`, `LPIPS <= 0.11`.
@@ -196,12 +233,12 @@ Key upgrades over V2:
 - Fixed `KL(Uniform || p)` sign (`-mean(log p_i) - log(C)` minimized, not negated).
 - Numerically safe `SafeBayarConv2d` (`softplus` + FP32 L1 normalization) and all critic BatchNorm layers frozen in `.eval()` during purifier optimization.
 - Exact same-shape circular FFT Goljan-Fridrich/Polimi PCE (avoids zero-padded border energy inflation) plus multi-scale zoom search (`0.985..1.015`).
-- Strict separation between Ensemble A (white-box training), Ensemble B (black-box jury), `enroll/` (16 shots/device), and `test/` (unseen scenes).
+- Separate training and evaluation critics, enrollment images and test files.
 - Critic evaluation runs on the actual exported **NCNN FP16** binary rather than PyTorch weights alone.
 
 ---
 
-## 6. Verified Results Summary (`reports/veilnet_v21_final_eval.json`)
+## 6. Historical results (`reports/veilnet_v21_final_eval.json`)
 
 ### Export Parity (`VeilNet V2.1`, `43,951` params, `5,368 B` `.param` + `88,588 B` `.bin`)
 - `512x512`: `max_err=0.00007`, `mean_err=0.000002`, `PSNR=107.71 dB`
@@ -220,6 +257,9 @@ Key upgrades over V2:
 | `v21_full_s1s2` | 0.5656 | 13.6% | 1.73 | 4.72 | 17.56 | 7.4% |
 
 ### Visual Quality (`512x512` held-out crops)
+
+**Sampling limitation.** The original V2.1 evaluator stopped collecting visual metrics after 27 probes. With three consecutive images per phone, this covered the first nine phones. The original PRNU loop continued across all 27. Use the new paired report for model selection.
+
 | Dataset / Mode | PSNR | SSIM | dE00 | LPIPS (lower=better) |
 |---|---:|---:|---:|---:|
 | FODB `old_stage1` | 40.33 dB | 0.9793 | 2.85 | 0.0619 |

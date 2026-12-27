@@ -1,20 +1,14 @@
-"""
-VeilNet V2.1 Trainer / Exporter / Full Black-Box Evaluator.
-
-Fixes the two honest weaknesses exposed by V2 evaluation:
-1. Adds exact differentiable Daubechies-4 (db4) flat-region PRNU residual loss (both ZNCC^2
-   and flat high-pass energy suppression) so Stage 1 removes true sensor noise like NLM
-   instead of only perturbing image edges.
-2. Adds frozen AlexNet LPIPS perceptual loss so outputs stay visually indistinguishable
-   (targeting LPIPS <= 0.06 instead of V2's 0.1614).
-3. Relaxes flat/midtone gating floors (0.85 / 0.55) and supports max_eps=10/255 while
-   strictly guarding PSNR >= 36.0 dB and SSIM >= 0.955.
-"""
+"""Train and evaluate the V2.1 or V2.2 VeilNet candidate in an isolated run."""
 import argparse
+from dataclasses import asdict, dataclass
+import hashlib
 import json
 import math
 import os
+from pathlib import Path
+import re
 import sys
+import tempfile
 import time
 
 import numpy as np
@@ -34,15 +28,12 @@ from models import VeilNetV2, SRMBayarNet, count_params
 from jpeg_eot import RealWorldEOT, real_jpeg_recompress_np, apply_stage2_opencv
 from prnu_eval import estimate_fingerprint_from_flats, evaluate_corpus_prnu, center_crop_pad, compute_multiscale_search_pce
 from train_lab import (
-    CACHE_DIR,
     CRITIC_SPECS,
-    MANIFEST_PATH,
     OLD_NCNN_DIR,
     OOD_ONEPLUS15R_DIR,
-    REPORTS_DIR,
-    WEIGHTS_DIR,
     DiffSSIM,
     PatchDataset,
+    _ncnn_forward,
     _run_ncnn_tiled,
     _visual_metrics,
     chroma_and_flat_tv_loss,
@@ -53,11 +44,75 @@ from train_lab import (
 )
 
 
+# head + four residual blocks + tail + 7- and 15-pixel pooling radii
+HALO = 1 + (2 + 3 + 5 + 3) + 1 + 3 + 7
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    eps_u8: float
+    min_psnr: float
+    min_ssim: float
+    max_lpips: float
+    lpips_weight: float
+
+    def accepts(self, metrics):
+        return (metrics["psnr"] >= self.min_psnr and metrics["ssim"] >= self.min_ssim
+                and metrics["lpips"] <= self.max_lpips)
+
+
+V21 = Profile("v21", 10.0, 35.8, 0.945, 0.11, 6.5)
+V22 = Profile("v22", 8.0, 36.5, 0.950, 0.05, 10.0)
+
+
+def quality_penalty(mse, ssim, perceptual, profile):
+    # Penalize individual V2.2 patches before reducing. A smooth patch must
+    # not pay for the error budget of a different patch in the same batch.
+    if profile == V22:
+        hinge = 6500.0 * F.relu(mse - 10.0 ** (-36.8 / 10.0)).mean()
+        hinge = hinge + 48.0 * F.relu(0.955 - ssim).mean()
+    else:
+        hinge = 4500.0 * F.relu(mse.mean() - 2.51e-4)
+    return 18.0 * (1.0 - ssim.mean()) + profile.lpips_weight * perceptual.mean() + hinge
+
+
+def stage1(vn, x, profile):
+    if profile == V21:
+        return vn(x)
+    # The sensor model sees reflected pixels at image boundaries on Android.
+    # Match its uint8 rounding in the forward pass and pass gradients through.
+    padded = F.pad(x, (HALO,) * 4, mode="reflect")
+    out = vn(padded)[:, :, HALO:-HALO, HALO:-HALO].float()
+    rounded = torch.floor(out * 255.0 + 0.5) / 255.0
+    return out + (rounded - out).detach()
+
+
+def load_critic(name, classes, lab, device):
+    # The fine-tuned checkpoint already includes the entire backbone.
+    model = CRITIC_SPECS[name][1](classes, pretrained=False)
+    state = torch.load(lab / "weights" / f"critic_{name}.pth", map_location="cpu", weights_only=True)
+    model.load_state_dict(state)
+    return model.eval().requires_grad_(False).to(device)
+
+
+def write_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, allow_nan=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def selection_score(vm):
+    raw = float(np.mean(list(vm["acc_raw"].values())))
+    jpg = float(np.mean(list(vm["acc_jpg85"].values())))
+    return (0.45 * raw + 0.45 * jpg + 45.0 * vm["db4_flat_zncc2"]
+            + 15.0 * vm["db4_flat_eratio"] + 80.0 * vm["lpips"])
+
+
 class Db4FlatPrnuLoss(nn.Module):
     """
-    Exact 1-level 2D Daubechies-4 (db4) DWT high-pass residual loss weighted to flat/smooth regions.
-    Directly targets the exact physical PRNU residual W = I - F(I) extracted by db4 wavelet-Wiener,
-    without wasting gradient energy on high-contrast object edges!
+    One-level db4 proxy on smooth regions. The independent evaluation uses
+    multilevel wavelet-Wiener residuals and enrolled sensor references.
     """
 
     def __init__(self):
@@ -110,8 +165,9 @@ class Db4FlatPrnuLoss(nn.Module):
             energy_ratio = (e_pur / e_orig).clamp(0.0, 2.0).mean()
 
             # 3) Also suppress 2x2 Bayer phase difference in flat regions
-            ph_o = (o[:, :, 0::2, 0::2] - o[:, :, 1::2, 1::2]) * w_flat[:, :, :o.shape[2]//2, :o.shape[3]//2]
-            ph_p = (p[:, :, 0::2, 0::2] - p[:, :, 1::2, 1::2]) * w_flat[:, :, :o.shape[2]//2, :o.shape[3]//2]
+            h, w = w_flat.shape[-2:]
+            ph_o = (o[:, :, :2*h:2, :2*w:2] - o[:, :, 1::2, 1::2]) * w_flat
+            ph_p = (p[:, :, :2*h:2, :2*w:2] - p[:, :, 1::2, 1::2]) * w_flat
             ph_o = ph_o - ph_o.mean(dim=(2, 3), keepdim=True)
             ph_p = ph_p - ph_p.mean(dim=(2, 3), keepdim=True)
             ph_z2 = ((ph_o * ph_p).sum(dim=(2, 3)) / torch.sqrt(
@@ -122,60 +178,58 @@ class Db4FlatPrnuLoss(nn.Module):
 
 
 @torch.no_grad()
-def eval_val(vn, critics, lpips_fn, db4_fn, val_loader, device):
+def eval_val(vn, critics, lpips_fn, db4_fn, val_loader, device, profile=V21):
     vn.eval()
     ssim_fn = DiffSSIM().to(device)
     jpeg = RealWorldEOT(q_min=85.0, q_max=85.0).jpeg.to(device)
-    psnr_s, ssim_s, lpips_s, z2_s, er_s, nb = 0.0, 0.0, 0.0, 0.0, 0.0, 0
-    hits_raw = {k: 0 for k in critics}
-    hits_jpg = {k: 0 for k in critics}
+    amp = device.type == "cuda" and torch.cuda.is_bf16_supported()
+    names = ("psnr", "ssim", "lpips", "db4_flat_zncc2", "db4_flat_eratio")
+    sums = torch.zeros(len(names), device=device, dtype=torch.float64)
+    hits = torch.zeros((2, len(critics)), device=device, dtype=torch.long)
     total = 0
     for x8, y in val_loader:
         x = x8.to(device, non_blocking=True).float() / 255.0
         y = y.to(device, non_blocking=True)
-        pur = vn(x)
+        pur = stage1(vn, x, profile)
         pur_j = jpeg(pur, quality=85.0)
-        mse = F.mse_loss(pur, x, reduction="none").mean(dim=(1, 2, 3))
-        psnr_s += (10.0 * torch.log10(1.0 / mse.clamp_min(1e-10))).mean().item()
-        ssim_s += ssim_fn(pur, x).item()
-        lpips_s += lpips_fn(pur * 2.0 - 1.0, x * 2.0 - 1.0).mean().item()
+        mse = (pur - x).square().mean(dim=(1, 2, 3))
+        psnr = (-10.0 * torch.log10(mse.clamp_min(1e-10))).mean()
+        lp = lpips_fn(pur * 2.0 - 1.0, x * 2.0 - 1.0).mean()
         z2, er, _ = db4_fn(pur, x)
-        z2_s += z2.item()
-        er_s += er.item()
-        nb += 1
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-            for k, c in critics.items():
-                hits_raw[k] += (c(pur)[0].argmax(1) == y).sum().item()
-                hits_jpg[k] += (c(pur_j)[0].argmax(1) == y).sum().item()
+        sums += torch.stack([psnr, ssim_fn(pur, x), lp, z2, er]).double() * y.size(0)
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
+            for idx, c in enumerate(critics.values()):
+                hits[0, idx] += (c(pur)[0].argmax(1) == y).sum()
+                hits[1, idx] += (c(pur_j)[0].argmax(1) == y).sum()
         total += y.size(0)
-    return {
-        "psnr": psnr_s / nb,
-        "ssim": ssim_s / nb,
-        "lpips": lpips_s / nb,
-        "db4_flat_zncc2": z2_s / nb,
-        "db4_flat_eratio": er_s / nb,
-        "acc_raw": {k: 100.0 * v / total for k, v in hits_raw.items()},
-        "acc_jpg85": {k: 100.0 * v / total for k, v in hits_jpg.items()},
-    }
+    if total == 0:
+        raise ValueError("Empty validation cache")
+    # Transfer the aggregates only once per epoch, including partial batches.
+    raw, jpg = (hits.double() * (100.0 / total)).tolist()
+    return {**dict(zip(names, (sums / total).tolist())),
+            "acc_raw": dict(zip(critics, raw)), "acc_jpg85": dict(zip(critics, jpg))}
 
 
-def train_v21(epochs=16, batch_size=4, grad_accum=2, steps_per_epoch=280, channels=24, max_eps_u8=10.0, tag="veilnet_v21"):
+def train(lab, run, profile, model_args, device, epochs=16, steps_per_epoch=280,
+          batch_size=4, grad_accum=2, eval_batch_size=32):
     set_seed(42)
-    device = torch.device("cuda")
-    train_ds = PatchDataset(os.path.join(CACHE_DIR, "train_p256.pt"))
-    val_ds = PatchDataset(os.path.join(CACHE_DIR, "val_p256.pt"))
+    tag = run.name
+    if run.exists():
+        raise FileExistsError(f"Choose a fresh run directory. Already exists: {run}")
+    train_ds = PatchDataset(lab / "patch_cache/train_p256.pt")
+    val_ds = PatchDataset(lab / "patch_cache/val_p256.pt")
     nc = train_ds.num_classes
-    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, pin_memory=True, drop_last=True)
-    val_loader = DataLoader(val_ds, batch_size=16, shuffle=False, pin_memory=True)
-
-    critics_a = {}
-    for name in ("srm_bayar", "convnext_tiny", "efficientnet_b0"):
-        m = CRITIC_SPECS[name][1](nc).to(device)
-        m.load_state_dict(torch.load(os.path.join(WEIGHTS_DIR, f"critic_{name}.pth"), map_location=device, weights_only=True))
-        m.eval()
-        for p in m.parameters():
-            p.requires_grad_(False)
-        critics_a[name] = m
+    if nc != val_ds.num_classes or not len(val_ds):
+        raise ValueError("Empty validation cache or class count mismatch")
+    if min(steps_per_epoch, epochs, batch_size, grad_accum, eval_batch_size) < 1:
+        raise ValueError("Epochs, steps, batch size and gradient accumulation must be positive")
+    if steps_per_epoch * batch_size * grad_accum > len(train_ds):
+        raise ValueError("Insufficient cached patches for the requested optimizer steps per epoch")
+    pin = device.type == "cuda"
+    train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, pin_memory=pin, drop_last=True)
+    val_loader = DataLoader(val_ds, batch_size=min(eval_batch_size, 16), shuffle=False, pin_memory=pin)
+    critics_a = {name: load_critic(name, nc, lab, device)
+                 for name, spec in CRITIC_SPECS.items() if spec[0] == "A"}
 
     lpips_fn = lpips.LPIPS(net="alex").to(device).eval()
     for p in lpips_fn.parameters():
@@ -184,18 +238,32 @@ def train_v21(epochs=16, batch_size=4, grad_accum=2, steps_per_epoch=280, channe
     ssim_fn = DiffSSIM().to(device)
     eot = RealWorldEOT(q_min=72.0, q_max=95.0).to(device)
 
-    vn = VeilNetV2(channels=channels, max_eps=max_eps_u8 / 255.0, flat_floor=0.85, midtone_floor=0.55).to(device)
-    print(f"=== TRAINING {tag} (ch={channels}, params={count_params(vn):,}, eps={max_eps_u8}/255, flat_floor=0.85, mid_floor=0.55, LPIPS+db4_flat!) ===")
+    vn = VeilNetV2(**model_args).to(device)
+    print(f"Training {tag}, {count_params(vn):,} parameters, {model_args}")
+    # Exclusive creation keeps a prior run (including a failed one) untouched.
+    run.mkdir(parents=True, exist_ok=False)
+    config = dict(profile=asdict(profile), model=model_args, epochs=epochs, seed=42,
+                  steps_per_epoch=steps_per_epoch, batch_size=batch_size, grad_accum=grad_accum,
+                  eval_batch_size=eval_batch_size)
+    manifest = lab / "dataset/split_manifest.json"
+    if manifest.exists():
+        manifest_bytes = manifest.read_bytes()
+        config["manifest_sha256"] = hashlib.sha256(manifest_bytes).hexdigest()
+    write_json(run / "config.json", config)
     opt = torch.optim.AdamW(vn.parameters(), lr=6e-4, weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=epochs, eta_min=2e-5)
 
-    best_score = 1e9
-    best_path = os.path.join(WEIGHTS_DIR, f"{tag}_best.pth")
+    best_score = math.inf
+    best_path = run / f"{tag}_best.pth"
     history = []
     t0 = time.time()
     max_micro = steps_per_epoch * grad_accum
+    amp = device.type == "cuda" and torch.cuda.is_bf16_supported()
 
     for ep in range(1, epochs + 1):
+        if device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(device)
+        epoch_start = time.perf_counter()
         vn.train()
         ramp = min(1.0, ep / 3.0)
         opt.zero_grad(set_to_none=True)
@@ -206,10 +274,10 @@ def train_v21(epochs=16, batch_size=4, grad_accum=2, steps_per_epoch=280, channe
             x = x8.to(device, non_blocking=True).float() / 255.0
             y = y.to(device, non_blocking=True)
             eot_params = eot.sample_params(x)
-            with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                pur = vn(x)
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
+                pur = stage1(vn, x, profile)
 
-            # Decoupled 1x EOT critic backward (pure dedicated VRAM < 1.8 GB!)
+            # Backpropagate one critic at a time to bound peak memory.
             pur_for_eot = pur.detach().float().requires_grad_(True)
             p_e = eot.apply(pur_for_eot, eot_params)
             pe_d = p_e.detach().float().requires_grad_(True)
@@ -220,14 +288,14 @@ def train_v21(epochs=16, batch_size=4, grad_accum=2, steps_per_epoch=280, channe
             pur_raw_d = pur.detach().float().requires_grad_(True) if do_raw else None
             for name, crit in critics_a.items():
                 w_c = 1.2 if name == "srm_bayar" else 1.0
-                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
                     with torch.no_grad():
                         _, f_o = crit(x_e_d)
                     lp, f_p = crit(pe_d)
                     lc_eot = (ramp * (1.8 * (w_c / 3.2)) / grad_accum) * uniform_attack_loss(lp, f_p, f_o, y)
                 lc_eot.backward()
                 if do_raw:
-                    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
                         with torch.no_grad():
                             _, f_o_r = crit(x)
                         lp_r, f_p_r = crit(pur_raw_d)
@@ -239,45 +307,47 @@ def train_v21(epochs=16, batch_size=4, grad_accum=2, steps_per_epoch=280, channe
             if do_raw:
                 grad_from_critics = grad_from_critics + pur_raw_d.grad.detach()
 
-            # FP32 quality + LPIPS perceptual + exact flat-region db4 PRNU denoising/decorrelation!
+            # Keep the small image residuals and quality metrics in FP32.
             pur_f = pur.float()
             l1 = F.l1_loss(pur_f, x)
-            l_ssim = 1.0 - ssim_fn(pur_f, x)
-            mse = F.mse_loss(pur_f, x)
-            l_mse_hinge = 4500.0 * F.relu(mse - 2.51e-4)  # guard PSNR >= 36.0 dB
+            ssim = ssim_fn(pur_f, x, per_image=True)
+            mse = (pur_f - x).square().mean(dim=(1, 2, 3))
             l_chroma, l_tv = chroma_and_flat_tv_loss(pur_f, x)
-            l_lpips = lpips_fn(pur_f * 2.0 - 1.0, x * 2.0 - 1.0).mean()
+            lp = lpips_fn(pur_f * 2.0 - 1.0, x * 2.0 - 1.0)
             z2_f, e_ratio, ph_z2 = db4_fn(pur_f, x)
 
             loss_vn = (
-                12.0 * l1
-                + 18.0 * l_ssim
-                + l_mse_hinge
-                + 8.0 * l_chroma
-                + 6.0 * l_tv
-                + 6.5 * l_lpips
+                12.0 * l1 + quality_penalty(mse, ssim, lp, profile)
+                + 8.0 * l_chroma + 6.0 * l_tv
                 + ramp * (14.0 * z2_f + 4.5 * e_ratio + 4.0 * ph_z2)
             ) / grad_accum + (pur_f * grad_from_critics).sum()
             loss_vn.backward()
 
             micro_idx += 1
             if micro_idx % grad_accum == 0:
-                torch.nn.utils.clip_grad_norm_(vn.parameters(), 2.0)
+                torch.nn.utils.clip_grad_norm_(vn.parameters(), 2.0, error_if_nonfinite=True)
                 opt.step()
                 opt.zero_grad(set_to_none=True)
         sched.step()
 
-        vm = eval_val(vn, critics_a, lpips_fn, db4_fn, val_loader, device)
-        history.append({"epoch": ep, **vm})
+        vm = eval_val(vn, critics_a, lpips_fn, db4_fn, val_loader, device, profile)
         mean_raw = float(np.mean(list(vm["acc_raw"].values())))
         mean_jpg = float(np.mean(list(vm["acc_jpg85"].values())))
-        # Balanced score: attribution + real db4 flat PRNU correlation + flat energy + LPIPS!
-        score = 0.45 * mean_raw + 0.45 * mean_jpg + 45.0 * vm["db4_flat_zncc2"] + 15.0 * vm["db4_flat_eratio"] + 80.0 * vm["lpips"]
-        qual_ok = vm["psnr"] >= 35.8 and vm["ssim"] >= 0.945 and vm["lpips"] <= 0.11
+        score = selection_score(vm)
+        if not all(math.isfinite(x) for x in (score, vm["psnr"], vm["ssim"])):
+            raise RuntimeError(f"Non-finite validation metrics at epoch {ep}")
+        row = {"epoch": ep, "score": score, "qualified": profile.accepts(vm),
+               "epoch_seconds": time.perf_counter() - epoch_start, **vm}
+        if device.type == "cuda":
+            row["peak_allocated_mib"] = torch.cuda.max_memory_allocated(device) / 2**20
+        history.append(row)
+        write_json(run / f"{tag}_train_history.json", history)
         mark = ""
-        if qual_ok and score < best_score:
+        if row["qualified"] and score < best_score:
             best_score = score
-            torch.save(vn.state_dict(), best_path)
+            tmp = best_path.with_suffix(".tmp")
+            torch.save({"state_dict": vn.state_dict(), "config": config, "validation": row}, tmp)
+            tmp.replace(best_path)
             mark = " *BEST*"
         print(
             f"[Ep {ep:02d}/{epochs}] PSNR={vm['psnr']:.2f}dB SSIM={vm['ssim']:.4f} LPIPS={vm['lpips']:.4f} "
@@ -287,196 +357,275 @@ def train_v21(epochs=16, batch_size=4, grad_accum=2, steps_per_epoch=280, channe
             f"[{time.time()-t0:.0f}s]{mark}"
         )
 
-    if not os.path.isfile(best_path):
-        torch.save(vn.state_dict(), best_path)
-    json.dump(history, open(os.path.join(REPORTS_DIR, f"{tag}_train_history.json"), "w"), indent=2)
-    print(f"Done! Best checkpoint: {best_path} (score={best_score:.3f})")
+    if best_score == math.inf:
+        raise RuntimeError(f"No epoch passed {profile.name} quality gates. See history in {run}. Export skipped.")
+    print(f"Best checkpoint {best_path} (score={best_score:.3f})")
 
 
-def export_and_eval_v21(channels=24, max_eps_u8=10.0, tag="veilnet_v21"):
-    best_pth = os.path.join(WEIGHTS_DIR, f"{tag}_best.pth")
-    m = VeilNetV2(channels=channels, max_eps=max_eps_u8 / 255.0, flat_floor=0.85, midtone_floor=0.55).eval()
-    m.load_state_dict(torch.load(best_pth, map_location="cpu", weights_only=True))
+def load_ncnn(directory, tag):
+    net = ncnn.Net()
+    net.opt.use_fp16_packed = True
+    net.opt.use_fp16_storage = True
+    net.opt.use_fp16_arithmetic = True
+    for ext, load in (("param", net.load_param), ("bin", net.load_model)):
+        path = directory / f"{tag}.ncnn.{ext}"
+        if not path.is_file() or load(str(path)) != 0:
+            raise RuntimeError(f"Could not load {path}")
+    return net
 
-    cwd = os.getcwd()
-    try:
-        os.chdir(WEIGHTS_DIR)
-        pnnx.export(m, f"{tag}.pt", (torch.rand(1, 3, 512, 512),), fp16=True)
-    finally:
-        os.chdir(cwd)
 
-    v21_ncnn = ncnn.Net()
-    v21_ncnn.opt.use_fp16_packed = True
-    v21_ncnn.opt.use_fp16_storage = True
-    v21_ncnn.opt.use_fp16_arithmetic = True
-    assert v21_ncnn.load_param(os.path.join(WEIGHTS_DIR, f"{tag}.ncnn.param")) == 0
-    assert v21_ncnn.load_model(os.path.join(WEIGHTS_DIR, f"{tag}.ncnn.bin")) == 0
-
-    print(f"\n=== EXPORT PARITY ({tag}) ===")
-    set_seed(7)
-    exp_rep = {"params": count_params(m), "bin_bytes": os.path.getsize(os.path.join(WEIGHTS_DIR, f"{tag}.ncnn.bin")), "param_bytes": os.path.getsize(os.path.join(WEIGHTS_DIR, f"{tag}.ncnn.param")), "parity": {}}
-    for lbl, shp in [("512x512", (1, 3, 512, 512)), ("277x319", (1, 3, 277, 319))]:
-        xt = torch.rand(*shp)
-        with torch.no_grad():
-            yt = m(xt).numpy()[0]
-        ex = v21_ncnn.create_extractor()
-        ex.input("in0", ncnn.Mat(np.ascontiguousarray(xt.numpy()[0])))
-        _, mo = ex.extract("out0")
-        diff = np.abs(yt - np.array(mo))
-        psnr = 10.0 * math.log10(1.0 / max(float(np.mean(diff ** 2)), 1e-12))
-        exp_rep["parity"][lbl] = {"max_err": float(diff.max()), "mean_err": float(diff.mean()), "psnr_db": psnr}
-        print(f"  Parity [{lbl}]: max_err={diff.max():.5f} mean_err={diff.mean():.6f} PSNR={psnr:.2f} dB")
-
-    # Full honest black-box eval comparing Clean vs Legacy vs V2 vs V2.1!
-    device = torch.device("cuda")
-    manifest = json.load(open(MANIFEST_PATH))
-    devs = manifest["devices"]
-    nc = len(devs)
-
-    print(f"\n=== FULL BLACK-BOX EVAL ({tag}, {nc} Phones + Unseen OnePlus 15R) ===")
-    flat_by = {d: [] for d in devs}
-    test_by = {d: [] for d in devs}
-    for r in manifest["flat"]:
-        flat_by[r["device"]].append(r["path"])
-    for r in manifest["test"]:
-        test_by[r["device"]].append(r["path"])
-    ref_fps = {d: estimate_fingerprint_from_flats([load_rgb_u8(p, False) for p in flat_by[d][:16]], (1024, 1024)) for d in devs}
-    probe_crops = {d: [center_crop_pad(load_rgb_u8(p, False), 1024, 1024) for p in test_by[d][:3]] for d in devs}
-
-    all_critics = {}
-    for name, (grp, builder, _, _, _) in CRITIC_SPECS.items():
-        cm = builder(nc).to(device)
-        cm.load_state_dict(torch.load(os.path.join(WEIGHTS_DIR, f"critic_{name}.pth"), map_location=device, weights_only=True))
-        cm.eval()
-        all_critics[name] = (grp, cm)
-
-    old_net = ncnn.Net()
-    old_net.opt.use_fp16_packed = True
-    old_net.opt.use_fp16_storage = True
-    old_net.opt.use_fp16_arithmetic = True
-    old_ok = old_net.load_param(os.path.join(OLD_NCNN_DIR, "veilnet_nano.ncnn.param")) == 0 and old_net.load_model(os.path.join(OLD_NCNN_DIR, "veilnet_nano.ncnn.bin")) == 0
-
-    lpips_fn = lpips.LPIPS(net="alex").to(device).eval()
-
-    modes = ["clean", "stage2_only", "v21_stage1", "v21_stage1_jpg85", "v21_full_s1s2"] + (["old_stage1", "old_full_s1s2"] if old_ok else [])
-    probes_by_mode = {mm: {d: [] for d in devs} for mm in modes}
-    vis_by_mode = {mm: [] for mm in modes if mm != "clean"}
-
-    seed_ctr = 0
-    for d in devs:
-        for im in probe_crops[d]:
-            seed_ctr += 1
-            s1 = _run_ncnn_tiled(v21_ncnn, im, core=480, halo=24)
-            vm = {
-                "clean": im,
-                "stage2_only": apply_stage2_opencv(im, seed=seed_ctr),
-                "v21_stage1": s1,
-                "v21_stage1_jpg85": real_jpeg_recompress_np(s1, 85),
-                "v21_full_s1s2": apply_stage2_opencv(s1, seed=seed_ctr),
-            }
-            if old_ok:
-                so = _run_ncnn_tiled(old_net, im, core=480, halo=16)
-                vm["old_stage1"] = so
-                vm["old_full_s1s2"] = apply_stage2_opencv(so, seed=seed_ctr)
-            for mm in modes:
-                probes_by_mode[mm][d].append(vm[mm])
-            if len(vis_by_mode["v21_stage1"]) < nc:
-                c_vis = center_crop_pad(im, 512, 512)
-                for mm in vis_by_mode:
-                    vis_by_mode[mm].append(_visual_metrics(c_vis, center_crop_pad(vm[mm], 512, 512), lpips_fn, device))
-
-    report = {"tag": tag, "export": exp_rep, "prnu": {}, "visual": {}, "critics_test_patch": {}, "adaptive_attacker": {}, "oneplus_15r_ood": {}}
-    print("\n--- INDEPENDENT WAVELET-WIENER PRNU (db4, enroll/ vs held-out test/) ---")
-    for mm in modes:
-        res = evaluate_corpus_prnu(ref_fps, probes_by_mode[mm], crop_hw=(512, 512), run_scale_search=True)
-        report["prnu"][mm] = res
-        print(
-            f"  {mm:16s} | AUC={res['auc']:.4f} TPR@5%={res['tpr_at_fpr5']*100:5.1f}% "
-            f"same_sPCE={res['mean_same_spce']:7.2f} 6strip={res['mean_6strip_max_spce']:7.2f} "
-            f"scaleSearch={res['mean_scale_search_spce']:7.2f} (hit60={res['scale_search_hit_pce60']*100:4.1f}%)"
-        )
-
-    print(f"\n--- VISUAL QUALITY (Held-out 512x512 across {nc} phones) ---")
-    for mm, rows in vis_by_mode.items():
-        agg = {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
-        report["visual"][mm] = agg
-        print(f"  {mm:16s} | PSNR={agg['psnr']:5.2f} dB | SSIM={agg['ssim']:.4f} | dE00={agg['deltaE00']:.2f} | LPIPS={agg['lpips']:.4f}")
-
-    # Real NCNN FP16 critic eval on held-out test_p256.pt
-    test_ds = PatchDataset(os.path.join(CACHE_DIR, "test_p256.pt"))
-    p_s1, p_j, p_f, s2_o, o_s1, o_f = [], [], [], [], [], []
-    for i in range(test_ds.patches.shape[0]):
-        u8 = test_ds.patches[i].numpy().transpose(1, 2, 0)
-        s1p = _run_ncnn_tiled(v21_ncnn, u8, core=256, halo=24)
-        p_s1.append(s1p.transpose(2, 0, 1))
-        p_j.append(real_jpeg_recompress_np(s1p, 85).transpose(2, 0, 1))
-        p_f.append(apply_stage2_opencv(s1p, seed=10_000 + i).transpose(2, 0, 1))
-        s2_o.append(apply_stage2_opencv(u8, seed=10_000 + i).transpose(2, 0, 1))
-        if old_ok:
-            op = _run_ncnn_tiled(old_net, u8, core=256, halo=16)
-            o_s1.append(op.transpose(2, 0, 1))
-            o_f.append(apply_stage2_opencv(op, seed=10_000 + i).transpose(2, 0, 1))
-
-    mt = {
-        "clean": test_ds.patches,
-        "v21_stage1": torch.from_numpy(np.stack(p_s1)),
-        "v21_stage1_jpg85": torch.from_numpy(np.stack(p_j)),
-        "v21_full_s1s2": torch.from_numpy(np.stack(p_f)),
-        "stage2_only": torch.from_numpy(np.stack(s2_o)),
-    }
-    if old_ok:
-        mt["old_stage1"] = torch.from_numpy(np.stack(o_s1))
-        mt["old_full_s1s2"] = torch.from_numpy(np.stack(o_f))
-    print(f"\n--- DEEP FORENSIC CRITIC ACCURACY ({nc} phones, random chance = {100.0/nc:.1f}%) ---")
-    for cname, (grp, crit) in all_critics.items():
-        row = {}
-        line = f"  [{grp}] {cname:16s}:"
-        for mm in modes:
-            acc = eval_critic(crit, DataLoader(torch.utils.data.TensorDataset(mt[mm], test_ds.labels), batch_size=32), device)
-            row[mm] = acc
-            line += f" {mm}={acc:5.1f}%"
-        report["critics_test_patch"][cname] = {"group": grp, **row}
-        print(line)
-
-    # Adaptive SRMBayarNet attacker (8 ep)
-    print("\n--- ADAPTIVE ATTACKER (Fresh SRMBayarNet, 8 ep) ---")
-    vn_gpu = VeilNetV2(channels=channels, max_eps=max_eps_u8 / 255.0, flat_floor=0.85, midtone_floor=0.55).to(device).eval()
-    vn_gpu.load_state_dict(torch.load(best_pth, map_location=device, weights_only=True))
-    train_ds = PatchDataset(os.path.join(CACHE_DIR, "train_p256.pt"))
-    idx_sub = torch.randperm(train_ds.labels.shape[0])[:2000]
-    ax_list = []
+def check_parity(model, net):
+    results = {}
+    gen = torch.Generator().manual_seed(7)
     with torch.no_grad():
-        for st in range(0, idx_sub.numel(), 32):
-            bx = train_ds.patches[idx_sub[st:st + 32]].to(device).float() / 255.0
-            ax_list.append((vn_gpu(bx).clamp(0, 1) * 255.0).round().to(torch.uint8).cpu())
-    a_s1 = torch.cat(ax_list, dim=0)
-    a_y = train_ds.labels[idx_sub]
-    a_j = torch.from_numpy(np.stack([real_jpeg_recompress_np(t.numpy().transpose(1, 2, 0), 85).transpose(2, 0, 1) for t in a_s1]))
-    a_f = torch.from_numpy(np.stack([apply_stage2_opencv(t.numpy().transpose(1, 2, 0), seed=20_000 + i).transpose(2, 0, 1) for i, t in enumerate(a_s1)]))
-    for mk, tx in [("v21_stage1", a_s1), ("v21_stage1_jpg85", a_j), ("v21_full_s1s2", a_f)]:
-        set_seed(99)
-        adap = SRMBayarNet(nc).to(device)
-        opt_a = torch.optim.AdamW(adap.parameters(), lr=1e-3)
-        dl = DataLoader(torch.utils.data.TensorDataset(tx, a_y), batch_size=32, shuffle=True)
-        for _ in range(8):
-            adap.train()
-            for bx, by in dl:
-                opt_a.zero_grad(set_to_none=True)
-                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                    loss = F.cross_entropy(adap(bx.to(device).float() / 255.0)[0], by.to(device))
-                loss.backward()
-                opt_a.step()
-        acc = eval_critic(adap, DataLoader(torch.utils.data.TensorDataset(mt[mk], test_ds.labels), batch_size=32), device)
-        report["adaptive_attacker"][mk] = acc
-        print(f"  Adaptive SRMBayarNet on {mk:16s}: {acc:5.1f}% (random = {100.0/nc:.1f}%)")
-        del adap, opt_a
-        torch.cuda.empty_cache()
+        for h, w in ((512, 512), (277, 319)):
+            x = torch.rand(1, 3, h, w, generator=gen)
+            y = model(x).numpy()[0]
+            diff = np.abs(y - _ncnn_forward(net, x.numpy()[0]))
+            if not np.isfinite(diff).all() or diff.max() > 0.5 / 255:
+                raise RuntimeError(f"NCNN parity failed for {h}x{w}, maximum error {diff.max()}")
+            psnr = -10.0 * math.log10(max(float(np.mean(diff ** 2)), 1e-12))
+            results[f"{h}x{w}"] = dict(max_err=float(diff.max()), mean_err=float(diff.mean()), psnr_db=psnr)
+    return results
+
+
+def check_tiles(net):
+    # Include incomplete last tiles on both axes with the same reflected exterior.
+    rgb = np.random.default_rng(7).integers(0, 256, (503, 517, 3), dtype=np.uint8)
+    tiled = _run_ncnn_tiled(net, rgb, core=480, halo=HALO)
+    full = _run_ncnn_tiled(net, rgb, core=517, halo=HALO)
+    err = np.abs(tiled.astype(np.int16) - full)
+    if err.max() > 1:
+        raise RuntimeError(f"Tiled NCNN differs by up to {err.max()} RGB levels")
+    return dict(halo=HALO, core=480, max_u8=int(err.max()), changed_channels=int(np.count_nonzero(err)))
+
+
+def export_candidate(run, model, tag):
+    # A failed pnnx conversion must never reuse artifacts from a prior export.
+    with tempfile.TemporaryDirectory(dir=run) as tmp:
+        folder = Path(tmp).resolve()
+        cwd = Path.cwd()
+        try:
+            os.chdir(folder)
+            pnnx.export(model, f"{tag}.pt", (torch.rand(1, 3, 512, 512),), fp16=True)
+        finally:
+            os.chdir(cwd)
+        net = load_ncnn(folder, tag)
+        report = dict(params=count_params(model), parity=check_parity(model, net), tiles=check_tiles(net))
+        for ext in ("param", "bin"):
+            path = folder / f"{tag}.ncnn.{ext}"
+            report[f"{ext}_bytes"] = path.stat().st_size
+            path.replace(run / path.name)
+    print(f"FP16 export verified for {tag} {report}")
+    return net, report
+
+
+def load_candidate(run, profile):
+    tag = run.name
+    best = run / f"{tag}_best.pth"
+    checkpoint = torch.load(best, map_location="cpu", weights_only=True)
+    config = checkpoint["config"]
+    vm = checkpoint["validation"]
+    if (config["profile"] != asdict(profile) or not profile.accepts(vm)
+            or not math.isfinite(selection_score(vm))):
+        raise ValueError("Checkpoint does not match the selected training profile or gates")
+    # max_eps and the gating floors are plain floats, absent from state_dict.
+    model = VeilNetV2(**config["model"]).eval()
+    model.load_state_dict(checkpoint["state_dict"])
+    return model, dict(config=config, validation=vm)
+
+
+def probe_paths(manifest):
+    devices = manifest["devices"]
+    if len(set(devices)) != len(devices) or len(devices) < 2:
+        raise ValueError("Expected distinct device labels in the split manifest")
+    groups = {"flat": {d: [] for d in devices}, "test": {d: [] for d in devices}}
+    seen = set()
+    for split in ("train", "val", "flat", "test"):
+        for item in manifest[split]:
+            path = os.path.normcase(os.path.abspath(item["path"]))
+            if path in seen:
+                raise ValueError(f"Repeated image in split manifest: {path}")
+            seen.add(path)
+            label = item["label"]
+            if not 0 <= label < len(devices) or devices[label] != item["device"]:
+                raise ValueError(f"Incorrect device label for {path}")
+            if split in groups:
+                groups[split][item["device"]].append(path)
+    for d in devices:
+        if len(groups["flat"][d]) < 16 or len(groups["test"][d]) < 3:
+            raise ValueError(f"{d} requires 16 enrollment and 3 test images")
+    return {d: (groups["flat"][d][:16], groups["test"][d][:3]) for d in devices}
+
+
+def variants(im, models, seed, *, references=True):
+    # Identical inputs and random transforms for each candidate.
+    outputs = {"clean": im, "stage2_only": apply_stage2_opencv(im, seed=seed)} if references else {}
+    for key, (net, halo) in models.items():
+        s1 = _run_ncnn_tiled(net, im, core=480, halo=halo)
+        outputs[f"{key}_stage1"] = s1
+        outputs[f"{key}_stage1_jpg85"] = real_jpeg_recompress_np(s1, 85)
+        outputs[f"{key}_full_s1s2"] = apply_stage2_opencv(s1, seed=seed)
+    return outputs
+
+
+def average_metrics(rows):
+    return {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
+
+
+def evaluate_photos(report, manifest, models, lpips_fn, device):
+    paths = probe_paths(manifest)
+    probes, refs = {}, {}
+    per_device = {}
+    seed = 0
+    for index, (d, (enroll, test)) in enumerate(paths.items(), start=1):
+        if index == 1 or index % 5 == 0 or index == len(paths):
+            print(f"Evaluating photo quality on device {index}/{len(paths)}")
+        # Decode one full-resolution photo at a time. A crop view would otherwise
+        # keep its entire source photo alive for the duration of the evaluation.
+        crops = [center_crop_pad(load_rgb_u8(path, False), 1024, 1024).copy() for path in enroll]
+        refs[d] = estimate_fingerprint_from_flats(crops, (1024, 1024))
+        visual = {}
+        for path in test:
+            seed += 1
+            im = center_crop_pad(load_rgb_u8(path, False), 1024, 1024).copy()
+            orig = center_crop_pad(im, 512, 512)
+            for mode, result in variants(im, models, seed).items():
+                probes.setdefault(mode, {}).setdefault(d, []).append(result)
+                if mode != "clean":
+                    metrics = _visual_metrics(orig, center_crop_pad(result, 512, 512), lpips_fn, device)
+                    visual.setdefault(mode, []).append(metrics)
+        per_device[d] = {key: average_metrics(rows) for key, rows in visual.items()}
+
+    report["visual_per_device"] = per_device
+    report["visual_probe_count"] = seed
+    for mode, images in probes.items():
+        if mode != "clean":
+            report["visual"][mode] = average_metrics([row[mode] for row in per_device.values()])
+            print(f"{mode} across {len(paths)} phones, {seed} probes: {report['visual'][mode]}")
+        result = evaluate_corpus_prnu(refs, images, crop_hw=(512, 512),
+                                      run_scale_search=True, all_impostors=True)
+        report["prnu"][mode] = result
+        print(f"{mode} AUC={result['auc']:.4f} TPR@5%={result['tpr_at_fpr5']:.1%} "
+              f"scaleSearch={result['mean_scale_search_spce']:.2f}")
+
+
+def patch_variants(patches, models, first_seed, *, references=True):
+    # Preallocate to avoid stacking a second copy of every transformed patch.
+    outputs = {"clean": patches} if references else {}
+    for i, patch in enumerate(patches):
+        if i % 200 == 0:
+            print(f"NCNN {', '.join(models)} patch {i + 1}/{len(patches)}")
+        im = patch.numpy().transpose(1, 2, 0)
+        for key, result in variants(im, models, first_seed + i, references=references).items():
+            if key == "clean":
+                continue
+            if key not in outputs:
+                outputs[key] = torch.empty_like(patches)
+            outputs[key][i].copy_(torch.from_numpy(result.transpose(2, 0, 1)))
+    return outputs
+
+
+def adaptive_accuracy(train_x, train_y, test_x, test_y, classes, device, batch_size):
+    set_seed(99)
+    adap = SRMBayarNet(classes).to(device)
+    opt = torch.optim.AdamW(adap.parameters(), lr=1e-3)
+    dl = DataLoader(torch.utils.data.TensorDataset(train_x, train_y), batch_size=batch_size, shuffle=True)
+    amp = device.type == "cuda" and torch.cuda.is_bf16_supported()
+    for _ in range(8):
+        adap.train()
+        for bx, by in dl:
+            opt.zero_grad(set_to_none=True)
+            with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=amp):
+                loss = F.cross_entropy(adap(bx.to(device).float() / 255.0)[0], by.to(device))
+            loss.backward()
+            opt.step()
+    test_loader = DataLoader(torch.utils.data.TensorDataset(test_x, test_y), batch_size=batch_size)
+    return eval_critic(adap, test_loader, device)
+
+
+def evaluate_patches(report, lab, models, classes, device, batch_size):
+    ds = PatchDataset(lab / "patch_cache/test_p256.pt")
+    if ds.num_classes != classes or not len(ds):
+        raise ValueError("Invalid test patch cache")
+    test = patch_variants(ds.patches, models, 10_000)
+    for name, spec in CRITIC_SPECS.items():
+        critic = load_critic(name, classes, lab, device)
+        row = {"group": spec[0]}
+        for mode, patches in test.items():
+            loader = DataLoader(torch.utils.data.TensorDataset(patches, ds.labels), batch_size=batch_size)
+            row[mode] = eval_critic(critic, loader, device)
+        report["critics_test_patch"][name] = row
+        print(f"{name} {row}")
+        del critic
+
+    train_ds = PatchDataset(lab / "patch_cache/train_p256.pt")
+    if train_ds.num_classes != classes or not len(train_ds):
+        raise ValueError("Invalid training patch cache")
+    idx = torch.randperm(len(train_ds), generator=torch.Generator().manual_seed(7))[:2000]
+    patches, labels = train_ds.patches[idx], train_ds.labels[idx]
+    del train_ds
+    for key, model in models.items():
+        if key == "old":
+            continue
+        # The adaptive model must train on the same tiled FP16 and uint8 pipeline
+        # it sees at test time. Every candidate gets the same patches and seeds.
+        transformed = patch_variants(patches, {key: model}, 20_000, references=False)
+        for mode in list(transformed):
+            acc = adaptive_accuracy(transformed.pop(mode), labels, test[mode], ds.labels, classes, device, batch_size)
+            report["adaptive_attacker"][mode] = acc
+            print(f"Adaptive SRMBayarNet {mode} {acc:.2f}%")
+
+
+def export_and_eval(lab, run, profile, device, baseline_dir, model_args, eval_batch_size):
+    tag = run.name
+    if profile == V21 and not (run / "config.json").exists():
+        # Compatibility with pre-profile V2.1 state_dict files. Only read the original.
+        best = lab / "weights" / f"{tag}_best.pth"
+        model = VeilNetV2(**model_args).eval()
+        model.load_state_dict(torch.load(best, map_location="cpu", weights_only=True))
+        metadata = {"legacy_state_dict": True, "model": model_args}
+        run.mkdir(parents=True, exist_ok=True)
+    else:
+        model, metadata = load_candidate(run, profile)
+    manifest_bytes = (lab / "dataset/split_manifest.json").read_bytes()
+    manifest = json.loads(manifest_bytes)
+    manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
+    if metadata.get("config", {}).get("manifest_sha256", manifest_hash) != manifest_hash:
+        raise ValueError("The split manifest changed since training. Use the original dataset.")
+    net, exp_rep = export_candidate(run, model, tag)
+    models = {profile.name: (net, HALO)}
+    if profile == V22:
+        models["v21"] = (load_ncnn(baseline_dir, "veilnet_v21"), HALO)
+    elif (Path(OLD_NCNN_DIR) / "veilnet_nano.ncnn.param").exists():
+        models["old"] = (load_ncnn(Path(OLD_NCNN_DIR), "veilnet_nano"), 16)
+
+    set_seed(7)
+    report = {
+        "tag": tag, "checkpoint": metadata, "export": exp_rep,
+        "manifest_sha256": manifest_hash, "eval_batch_size": eval_batch_size,
+        "prnu": {}, "visual": {}, "critics_test_patch": {}, "adaptive_attacker": {},
+        "oneplus_15r_ood": {},
+    }
+    if profile == V22:
+        report["baseline_tiles"] = check_tiles(models["v21"][0])
+        report["model_sha256"] = {
+            key: {ext: hashlib.sha256((folder / f"{name}.ncnn.{ext}").read_bytes()).hexdigest()
+                  for ext in ("param", "bin")}
+            for key, folder, name in (("v21", baseline_dir, "veilnet_v21"), ("v22", run, tag))
+        }
+        if report["model_sha256"]["v21"] == report["model_sha256"]["v22"]:
+            raise RuntimeError("Candidate and baseline files are identical")
+    lpips_fn = lpips.LPIPS(net="alex").to(device).eval()
+    evaluate_photos(report, manifest, models, lpips_fn, device)
+    write_json(run / f"{tag}_photo_eval.json", report)
+    evaluate_patches(report, lab, models, len(manifest["devices"]), device, eval_batch_size)
 
     # Unseen OnePlus 15R OOD visual quality
     if os.path.isdir(OOD_ONEPLUS15R_DIR):
         from collections import Counter
         loaded = [(f, load_rgb_u8(os.path.join(OOD_ONEPLUS15R_DIR, f), False)) for f in sorted(os.listdir(OOD_ONEPLUS15R_DIR)) if f.lower().endswith(".jpg")]
-        dom_shape = Counter(im.shape[:2] for _, im in loaded).most_common(1)[0][0]
+        dom_shape = Counter(im.shape[:2] for _, im in loaded).most_common(1)[0][0] if loaded else None
         matched = [(f, im) for f, im in loaded if im.shape[:2] == dom_shape]
         if len(matched) >= 4:
             half = len(matched) // 2
@@ -484,34 +633,76 @@ def export_and_eval_v21(channels=24, max_eps_u8=10.0, tag="veilnet_v21"):
             op_probes = [center_crop_pad(im, 1024, 1024) for _, im in matched[half:]]
             print(f"\n--- UNSEEN OOD: OnePlus 15R (CPH2767, shape={dom_shape}, {half} enroll / {len(op_probes)} probes) ---")
             op_res = {}
-            for mm in ("clean", "v21_stage1", "v21_full_s1s2"):
-                pces, vr = [], []
-                for idx, im in enumerate(op_probes):
-                    proc = im if mm == "clean" else (_run_ncnn_tiled(v21_ncnn, im, 480, 24) if mm == "v21_stage1" else apply_stage2_opencv(_run_ncnn_tiled(v21_ncnn, im, 480, 24), seed=999 + idx))
-                    pces.append(compute_multiscale_search_pce(proc, k_op, crop_hw=(512, 512))[0])
+            for idx, im in enumerate(op_probes):
+                for mm, proc in variants(im, models, 999 + idx).items():
+                    if mm != "clean" and not mm.endswith(("_stage1", "_full_s1s2")):
+                        continue
+                    row = op_res.setdefault(mm, {"pces": [], "visual": []})
+                    row["pces"].append(compute_multiscale_search_pce(proc, k_op, crop_hw=(512, 512))[0])
                     if mm != "clean":
-                        vr.append(_visual_metrics(center_crop_pad(im, 512, 512), center_crop_pad(proc, 512, 512), lpips_fn, device))
-                op_res[mm] = {"mean_scale_search_spce": float(np.mean(pces)), "max_scale_search_spce": float(np.max(pces))}
-                if vr:
-                    op_res[mm]["visual"] = {k: float(np.mean([r[k] for r in vr])) for k in vr[0]}
-                print(f"  {mm:14s}: scaleSearch={op_res[mm]['mean_scale_search_spce']:5.2f} (max={op_res[mm]['max_scale_search_spce']:5.2f})" +
-                      (f" | PSNR={op_res[mm]['visual']['psnr']:.2f}dB SSIM={op_res[mm]['visual']['ssim']:.4f} dE00={op_res[mm]['visual']['deltaE00']:.2f} LPIPS={op_res[mm]['visual']['lpips']:.4f}" if vr else ""))
-            report["oneplus_15r_ood"] = op_res
+                        row["visual"].append(_visual_metrics(center_crop_pad(im, 512, 512),
+                                                            center_crop_pad(proc, 512, 512), lpips_fn, device))
+            for mm, row in op_res.items():
+                result = {"mean_scale_search_spce": float(np.mean(row["pces"])),
+                          "max_scale_search_spce": float(np.max(row["pces"]))}
+                if row["visual"]:
+                    result["visual"] = average_metrics(row["visual"])
+                report["oneplus_15r_ood"][mm] = result
 
-    out_json = os.path.join(REPORTS_DIR, f"{tag}_final_eval.json")
-    json.dump(report, open(out_json, "w"), indent=2)
-    print(f"\nSaved -> {out_json}")
+    out_json = run / f"{tag}_final_eval.json"
+    write_json(out_json, report)
+    print(f"Saved {out_json}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--profile", choices=("v21", "v22"), default="v21")
+    ap.add_argument("--lab-dir", type=Path, default=Path(LAB_DIR), help="Directory with dataset, patch_cache and weights")
+    ap.add_argument("--baseline-dir", type=Path, help="Folder containing the saved veilnet_v21.ncnn.param and .bin")
+    ap.add_argument("--epochs", type=int, default=16)
+    ap.add_argument("--steps-per-epoch", type=int, default=280)
+    ap.add_argument("--batch-size", type=int, default=4)
+    ap.add_argument("--grad-accum", type=int, default=2)
+    ap.add_argument("--eval-batch-size", type=int, default=32, help="Batch size for both adaptive and fixed critics")
+    ap.add_argument("--channels", type=int)
+    ap.add_argument("--max-eps", type=float)
+    ap.add_argument("--tag", help="Unique run name under LAB_DIR/runs")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--eval-only", action="store_true")
+    group.add_argument("--train-only", action="store_true")
+    args = ap.parse_args()
+    if args.eval_batch_size < 1:
+        ap.error("--eval-batch-size must be positive")
+    profile = V22 if args.profile == "v22" else V21
+    tag = args.tag or f"veilnet_{profile.name}"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", tag):
+        ap.error("Use only letters, digits, hyphens and underscores in a tag, starting with a letter or digit")
+    lab = args.lab_dir.resolve()
+    run = lab / "runs" / tag
+    baseline = args.baseline_dir.resolve() if args.baseline_dir else lab / "weights"
+    if not args.eval_only and run.exists():
+        ap.error(f"Run already exists at {run}. Use --eval-only or a new --tag.")
+    if args.eval_only and (run / "config.json").exists() and (args.max_eps is not None or args.channels is not None):
+        ap.error("Export uses the model settings saved in the checkpoint. Omit --channels and --max-eps.")
+    eps = profile.eps_u8 if args.max_eps is None else args.max_eps
+    if not 0 < eps <= 255 or (args.channels is not None and args.channels < 1):
+        ap.error("Expected 0 < max-eps <= 255 and positive model width")
+    if profile == V22 and (run.resolve() == baseline or tag.lower() == "veilnet_v21"):
+        ap.error("V2.2 needs a separate run from the V2.1 baseline")
+    if profile == V22 and not args.train_only:
+        for ext in ("param", "bin"):
+            path = baseline / f"veilnet_v21.ncnn.{ext}"
+            if not path.is_file():
+                ap.error(f"Missing {path}. Provide --baseline-dir or use --train-only.")
+    model_args = dict(channels=args.channels or 24, max_eps=eps / 255.0, flat_floor=0.85,
+                      midtone_floor=0.55, bound_delta=profile == V22)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if not args.eval_only:
+        train(lab, run, profile, model_args, device, args.epochs, args.steps_per_epoch,
+              args.batch_size, args.grad_accum, args.eval_batch_size)
+    if not args.train_only:
+        export_and_eval(lab, run, profile, device, baseline, model_args, args.eval_batch_size)
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--epochs", type=int, default=16)
-    ap.add_argument("--steps-per-epoch", type=int, default=280)
-    ap.add_argument("--channels", type=int, default=24)
-    ap.add_argument("--max-eps", type=float, default=10.0)
-    ap.add_argument("--tag", default="veilnet_v21")
-    ap.add_argument("--eval-only", action="store_true")
-    args = ap.parse_args()
-    if not args.eval_only:
-        train_v21(epochs=args.epochs, steps_per_epoch=args.steps_per_epoch, channels=args.channels, max_eps_u8=args.max_eps, tag=args.tag)
-    export_and_eval_v21(channels=args.channels, max_eps_u8=args.max_eps, tag=args.tag)
+    main()

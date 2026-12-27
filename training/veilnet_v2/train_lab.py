@@ -132,7 +132,7 @@ class DiffSSIM(nn.Module):
         self.register_buffer("window", g2)
         self.pad = ksize // 2
 
-    def forward(self, x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, y: torch.Tensor, *, per_image=False) -> torch.Tensor:
         w = self.window.to(device=x.device, dtype=x.dtype)
         mx = F.conv2d(x, w, padding=self.pad, groups=3)
         my = F.conv2d(y, w, padding=self.pad, groups=3)
@@ -142,7 +142,9 @@ class DiffSSIM(nn.Module):
         c1, c2 = 0.01 ** 2, 0.03 ** 2
         num = (2 * mx * my + c1) * (2 * sxy + c2)
         den = (mx * mx + my * my + c1) * (sx + sy + c2)
-        return (num / (den + 1e-8)).mean()
+        # An additive 1e-8 makes identical black pixels score only 0.9.
+        values = num / den.clamp_min(1e-12)
+        return values.mean(dim=(1, 2, 3)) if per_image else values.mean()
 
 
 def _haar_subbands(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -347,27 +349,31 @@ def phase_cache(train_patches_per_img: int = 4, val_patches_per_img: int = 2, pa
 # ---------------------------------------------------------------------------
 CRITIC_SPECS = {
     # Ensemble A (white-box training critics) — batch sizes tuned cleanly for ~3.2 GB free VRAM on RTX 4050
-    "srm_bayar": ("A", lambda nc: SRMBayarNet(nc), 14, 1e-3, 16),
-    "convnext_tiny": ("A", lambda nc: TimmForensicCritic("convnext_tiny", nc, pretrained=True), 10, 2e-4, 12),
-    "efficientnet_b0": ("A", lambda nc: TimmForensicCritic("efficientnet_b0", nc, pretrained=True), 10, 4e-4, 16),
+    "srm_bayar": ("A", lambda nc, pretrained=True: SRMBayarNet(nc), 14, 1e-3, 16),
+    "convnext_tiny": ("A", lambda nc, pretrained=True: TimmForensicCritic("convnext_tiny", nc, pretrained=pretrained), 10, 2e-4, 12),
+    "efficientnet_b0": ("A", lambda nc, pretrained=True: TimmForensicCritic("efficientnet_b0", nc, pretrained=pretrained), 10, 4e-4, 16),
     # Ensemble B (strictly held-out black-box evaluation jury)
-    "resnet50": ("B", lambda nc: TimmForensicCritic("resnet50", nc, pretrained=True), 10, 3e-4, 12),
-    "densenet121": ("B", lambda nc: TimmForensicCritic("densenet121", nc, pretrained=True), 10, 3e-4, 12),
+    "resnet50": ("B", lambda nc, pretrained=True: TimmForensicCritic("resnet50", nc, pretrained=pretrained), 10, 3e-4, 12),
+    "densenet121": ("B", lambda nc, pretrained=True: TimmForensicCritic("densenet121", nc, pretrained=pretrained), 10, 3e-4, 12),
 }
 
 
 @torch.no_grad()
 def eval_critic(model: nn.Module, loader: DataLoader, device: torch.device) -> float:
     model.eval()
-    correct, total = 0, 0
+    correct = torch.zeros((), dtype=torch.long, device=device)
+    total = 0
+    bf16 = torch.device(device).type == "cuda" and torch.cuda.is_bf16_supported()
     for x8, y in loader:
         x = x8.to(device, non_blocking=True).float() / 255.0
         y = y.to(device, non_blocking=True)
-        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=bf16):
             logits, _ = model(x)
-        correct += (logits.argmax(dim=1) == y).sum().item()
+        correct += (logits.argmax(dim=1) == y).sum()
         total += y.size(0)
-    return 100.0 * correct / max(1, total)
+    if total == 0:
+        raise ValueError("Cannot report critic accuracy for an empty dataset")
+    return 100.0 * correct.item() / total
 
 
 def phase_critics(only: str | None = None):
@@ -850,25 +856,36 @@ def phase_export(channels: int = 24, max_eps_u8: float = 8.0, tag: str = "veilne
 # ---------------------------------------------------------------------------
 # Phase 4: Honest Held-Out Black-Box Evaluation (incl. Old vs V2 + OnePlus 15R!)
 # ---------------------------------------------------------------------------
-def _run_ncnn_tiled(net, img_rgb_u8: np.ndarray, core: int = 480, halo: int = 16) -> np.ndarray:
+def _ncnn_forward(net, chw: np.ndarray) -> np.ndarray:
     import ncnn
+    ex = net.create_extractor()
+    if ex.input("in0", ncnn.Mat(chw)) != 0:
+        raise RuntimeError("NCNN rejected in0")
+    status, output = ex.extract("out0")
+    if status != 0:
+        raise RuntimeError(f"NCNN extraction failed ({status})")
+    result = np.array(output)
+    if result.shape != chw.shape or not np.isfinite(result).all():
+        raise RuntimeError(f"Invalid NCNN output (expected finite {chw.shape}, got {result.shape})")
+    return result
+
+
+def _run_ncnn_tiled(net, img_rgb_u8: np.ndarray, core: int = 480, halo: int = 16) -> np.ndarray:
     h, w = img_rgb_u8.shape[:2]
     out = np.empty_like(img_rgb_u8)
-    for y0 in range(0, h, core):
-        ch = min(core, h - y0)
-        th = ch + 2 * halo
-        for x0 in range(0, w, core):
-            cw = min(core, w - x0)
-            tw = cw + 2 * halo
-            ys = np.array([min(max(0, abs(y0 - halo + ty)), h - 1) if y0 - halo + ty < 0 else (2 * h - 2 - (y0 - halo + ty) if y0 - halo + ty >= h else y0 - halo + ty) for ty in range(th)])
-            xs = np.array([min(max(0, abs(x0 - halo + tx)), w - 1) if x0 - halo + tx < 0 else (2 * w - 2 - (x0 - halo + tx) if x0 - halo + tx >= w else x0 - halo + tx) for tx in range(tw)])
-            tile = img_rgb_u8[ys[:, None], xs[None, :]].astype(np.float32) / 255.0
-            chw = np.ascontiguousarray(tile.transpose(2, 0, 1))
-            ex = net.create_extractor()
-            ex.input("in0", ncnn.Mat(chw))
-            _, mout = ex.extract("out0")
-            yn = np.clip(np.array(mout).transpose(1, 2, 0), 0.0, 1.0)
-            out[y0:y0 + ch, x0:x0 + cw] = np.clip(np.rint(yn[halo:halo + ch, halo:halo + cw] * 255.0), 0, 255).astype(np.uint8)
+    # JNI reflects coordinates repeatedly, including for images smaller than the halo.
+    padded = cv2.copyMakeBorder(img_rgb_u8, halo, halo, halo, halo, cv2.BORDER_REFLECT_101)
+    for y in range(0, h, core):
+        ch = min(core, h - y)
+        for x in range(0, w, core):
+            cw = min(core, w - x)
+            tile = padded[y:y + ch + 2 * halo, x:x + cw + 2 * halo]
+            chw = np.ascontiguousarray(tile.transpose(2, 0, 1), dtype=np.float32)
+            chw *= np.float32(1.0 / 255.0)
+            result = _ncnn_forward(net, chw)
+            rgb = result[:, halo:halo + ch, halo:halo + cw].transpose(1, 2, 0)
+            # Android casts after adding 0.5. np.rint rounds ties to even.
+            out[y:y + ch, x:x + cw] = np.clip(rgb * 255.0 + 0.5, 0, 255).astype(np.uint8)
     return out
 
 

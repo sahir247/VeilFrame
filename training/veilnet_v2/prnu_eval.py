@@ -4,7 +4,7 @@ Independent Wavelet-Wiener PRNU Evaluator (Lukas-Fridrich 2006 / Polimi prnu-pyt
 Features:
 - 4-level db4 2D DWT BayesShrink/MAP Wiener denoising (exact sensor noise residual W = I - F(I))
 - Zero-mean total (ZM) row/column artifact suppression to remove CFA/JPEG periodicities
-- Linear zero-padded FFT cross-correlation signed PCE (sPCE) with 11x11 peak exclusion box
+- Circular FFT cross-correlation signed PCE (sPCE) with 11x11 peak exclusion box
 - 6-strip local block max sPCE
 - Multi-scale search sPCE (defeats fixed isotropic micro-zoom tricks like isoScale=0.992)
 - Multi-device enrollment (Flat/) vs strictly held-out natural probe (test/) ROC/AUC evaluation
@@ -202,6 +202,7 @@ def evaluate_corpus_prnu(
     probe_images_by_dev: dict[str, list[np.ndarray]],
     crop_hw: tuple[int, int] = (512, 512),
     run_scale_search: bool = False,
+    all_impostors: bool = False,
 ) -> dict:
     """Evaluate enrolled Flat/ fingerprints against held-out natural probes (ROC/AUC, sPCE, 6-strip)."""
     devs = sorted(ref_fps.keys())
@@ -226,10 +227,11 @@ def evaluate_corpus_prnu(
             if run_scale_search:
                 p_sc, _ = compute_multiscale_search_pce(im, ref_fps[d], crop_hw=crop_hw)
                 same_scale.append(p_sc)
-            # Sample 3 deterministic impostor cameras per probe for balanced fast ROC/AUC
+            # Reserve the three-camera shortcut for quick diagnostics.
             others = [od for od in devs if od != d]
             step = max(1, len(others) // 3)
-            for od in others[::step][:3]:
+            impostors = others if all_impostors else others[::step][:3]
+            for od in impostors:
                 diff_scores.append(compute_signed_pce(wq, k_crops[od], aligned_zero_shift=True))
 
     y_true = [1] * len(same_scores) + [0] * len(diff_scores)

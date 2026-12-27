@@ -13,3 +13,4 @@ __pycache__/
 *.pnnx.param
 *.ncnn.bin
 *.ncnn.param
+runs/
