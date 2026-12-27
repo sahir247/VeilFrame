@@ -24,6 +24,12 @@ The review compared the branch against `1645a942` on main and traced selected hi
 
 The GPU request can fall back to CPU during initialization or execution. Benchmark output now reports the configured backend after the pass. This does not measure individual kernel placement. All 12 MP passes and the three requested sweep sizes remain. A 1,024 × 1,024 photo that needs no scaling remains valid until comparison finishes. No attribution or speed result is inferred from a missing fixture or pending emulator run.
 
+### Software Vulkan and emulator coverage
+
+The [superseded OpenCV job](https://github.com/sahir247/VeilFrame/actions/runs/52164180802/job/161304555539) selected SwiftShader. Its last progress report showed 14 of 130 tests complete. NCNN then opened Vulkan devices, with no further test completion logged for about 41 minutes before cancellation. This observation does not establish a deadlock. VeilNet previously enabled Vulkan for any enumerated adapter. It now checks the default adapter type, device and driver, releases its GPU lease and uses bounded native CPU inference on CPU or known software adapters. Virtual hardware passthrough remains eligible. A [native policy test](../../android/app/src/test/cpp/veilnet_backend_test.cpp) covers nine adapter cases. The emulator still exercises all 12 MP passes. A CPU fallback run cannot validate phone GPU latency or parity.
+
+The connected test filter now includes the parent PDF package containing the Quick Hub tests as well as the operations package. Check the new emulator report for both the comparison cleanup fixture and the raster seam test.
+
 ## Export memory and image fidelity
 
 At 600 DPI the old bitmap and ZIP paths could retain a full RGBA page and several encoded byte arrays. The [file encoder](../../android/app/src/main/java/com/veilframe/app/pdf/operations/PdfPageImageEncoder.kt) uses one bitmap of at most 8 MiB for PNG and JPEG. Strips overlap by four rows on either side of an interior boundary. A 64 KiB buffer copies each completed file into the ZIP. These are buffer sizes, not a limit on total process memory. Complex page content, PDFium and codecs can allocate more.

@@ -3,6 +3,7 @@
 #include <android/bitmap.h>
 #include <android/asset_manager_jni.h>
 #include "net.h"
+#include "veilnet_backend.h"
 #include "bitmap_scope.h"
 #include "vulkan_gpu_lifecycle.h"
 #include "jni_utf_scope.h"
@@ -64,19 +65,20 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeInit(
         if (useGpu) {
             g_veilnet_gpu_lease = veilframe::GpuInstanceLease(true);
             if (g_veilnet_gpu_lease.is_acquired() && ncnn::get_gpu_count() > 0) {
-                g_veilnet->opt.use_vulkan_compute = true;
-                g_is_gpu = true;
-                LOGI("VeilNet-Nano using Vulkan GPU compute acceleration");
-            } else {
-                g_veilnet_gpu_lease.reset();
-                LOGW("Vulkan GPU compute unavailable; falling back to CPU");
-                g_veilnet->opt.use_vulkan_compute = false;
-                g_is_gpu = false;
+                const int index = ncnn::get_default_gpu_index();
+                if (index >= 0 && index < ncnn::get_gpu_count()) {
+                    const auto& device = ncnn::get_gpu_info(index);
+                    g_is_gpu = !veilframe::veilnet_software_vulkan(
+                        device.type(), device.device_name(), device.driver_name());
+                    if (!g_is_gpu) LOGI("Software Vulkan adapter detected, using native CPU inference");
+                }
             }
-        } else {
-            g_veilnet->opt.use_vulkan_compute = false;
-            g_is_gpu = false;
+            if (!g_is_gpu) {
+                g_veilnet_gpu_lease.reset();
+                LOGW("Hardware Vulkan unavailable, falling back to CPU");
+            }
         }
+        g_veilnet->opt.use_vulkan_compute = g_is_gpu;
 
         g_veilnet->opt.lightmode = true;
         g_veilnet->opt.num_threads = 4;
