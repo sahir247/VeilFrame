@@ -1,0 +1,20 @@
+{
+  "model": {
+    "channels": 32,
+    "max_eps": 0.03137254901960784,
+    "flat_floor": 0.85,
+    "midtone_floor": 0.55,
+    "bound_delta": true
+  },
+  "epochs": 12,
+  "steps_per_epoch": 280,
+  "batch_size": 4,
+  "grad_accum": 2,
+  "critics": [
+    "srm_bayar",
+    "convnext_tiny",
+    "efficientnet_b0",
+    "dct_spectral"
+  ],
+  "manifest_sha256": "633ae4f454a46c1a7c50c1fe9ec83a304f8a28a501bb6b9f99986089c3152a3d"
+}

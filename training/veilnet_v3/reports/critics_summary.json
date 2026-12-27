@@ -1,0 +1,27 @@
+{
+  "srm_bayar": {
+    "group": "A",
+    "val_acc": 41.947565543071164,
+    "test_acc": 47.773972602739725
+  },
+  "convnext_tiny": {
+    "group": "A",
+    "val_acc": 50.18726591760299,
+    "test_acc": 54.10958904109589
+  },
+  "efficientnet_b0": {
+    "group": "A",
+    "val_acc": 48.87640449438202,
+    "test_acc": 51.54109589041096
+  },
+  "resnet50": {
+    "group": "B",
+    "val_acc": 41.57303370786517,
+    "test_acc": 47.08904109589041
+  },
+  "densenet121": {
+    "group": "B",
+    "val_acc": 46.81647940074907,
+    "test_acc": 51.36986301369863
+  }
+}
