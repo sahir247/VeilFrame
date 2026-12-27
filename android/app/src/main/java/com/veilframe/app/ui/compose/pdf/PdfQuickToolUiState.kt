@@ -172,6 +172,7 @@ class PdfQuickToolCallbacks(
     val onSplitInvert: () -> Unit,
 
     // Compress
+    val onCompareCompression: () -> Unit,
     val onCompressImageOnlyChange: (Boolean) -> Unit,
     val onCompressQualityChange: (Float) -> Unit,
     val onCompressTargetMbChange: (String) -> Unit,

@@ -54,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Collections
+import kotlin.math.roundToInt
 
 /**
  * Controller managing all 14 specialized PDF Suite quick tools backed by pure Compose M3 Expressive UI.
@@ -308,6 +309,7 @@ class PdfQuickToolController(
                 val all = (1..primaryDocPages).toSet()
                 uiState = uiState.copy(splitSelectedPages = all - uiState.splitSelectedPages)
             },
+            onCompareCompression = { executeActiveOperation(previewCompression = true) },
             onCompressImageOnlyChange = { uiState = uiState.copy(compressImageOnly = it) },
             onCompressQualityChange = { uiState = uiState.copy(compressQuality = it) },
             onCompressTargetMbChange = { uiState = uiState.copy(compressTargetMbText = it) },
@@ -1153,7 +1155,12 @@ class PdfQuickToolController(
         }
     }
 
-    private fun executeActiveOperation(rasterConfirmed: Boolean = false, xlsxPrintLayout: Boolean? = null) {
+    private fun executeActiveOperation(
+        rasterConfirmed: Boolean = false,
+        xlsxPrintLayout: Boolean? = null,
+        previewCompression: Boolean = false,
+    ) {
+        if (previewCompression && activeMode != QuickMode.COMPRESS) return
         if (restoreReviewRequired || pendingRestoredDraft != null) {
             Toast.makeText(activity, R.string.pdf_restore_review_required, Toast.LENGTH_LONG).show()
             return
@@ -1215,14 +1222,14 @@ class PdfQuickToolController(
             val source = selectedUris.firstOrNull()
             showVfConfirmDialog(
                 activity = activity,
-                title = "Create an image-only PDF?",
+                title = if (previewCompression) activity.getString(R.string.vf_pdf_compare_raster) else "Create an image-only PDF?",
                 message = "Every page will be rendered to a JPEG at the selected quality. Searchable text, vectors, forms, links, attachments, and signatures will not be preserved.",
-                confirmLabel = "Create image-only PDF",
+                confirmLabel = if (previewCompression) activity.getString(R.string.vf_pdf_preview) else "Create image-only PDF",
                 cancelLabel = "Cancel",
                 isDestructive = true,
                 onConfirm = {
                     if (generation == selectionGeneration && activeMode == QuickMode.COMPRESS && selectedUris.firstOrNull() == source && uiState.compressImageOnly) {
-                        executeActiveOperation(rasterConfirmed = true)
+                        executeActiveOperation(rasterConfirmed = true, previewCompression = previewCompression)
                     }
                 },
             )
@@ -1288,11 +1295,15 @@ class PdfQuickToolController(
                     val targetBytes = if (!uiState.compressImageOnly && rawTarget.isNotEmpty()) {
                         val mb = rawTarget.toDoubleOrNull()
                         require(mb != null && mb.isFinite() && mb > 0.0) { "Enter a valid positive target size in MB" }
-                        (mb * 1024.0 * 1024.0).toLong().coerceAtLeast(1024L)
+                        val bytes = mb * 1024.0 * 1024.0
+                        require(bytes >= 1.0 && bytes < Long.MAX_VALUE.toDouble()) {
+                            activity.getString(R.string.vf_pdf_target_size_invalid)
+                        }
+                        bytes.toLong()
                     } else null
                     QuickPdfRequest.Compress(
                         uri = selectedUris.first(),
-                        quality = uiState.compressQuality.toInt(),
+                        quality = uiState.compressQuality.roundToInt(),
                         raster = uiState.compressImageOnly && rasterConfirmed,
                         targetSizeBytes = targetBytes,
                     )
@@ -1424,6 +1435,15 @@ class PdfQuickToolController(
         } catch (e: Exception) {
             recycledBitmap?.recycle()
             Toast.makeText(activity, e.message ?: "Invalid export request", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (previewCompression) {
+            if (request is QuickPdfRequest.Compress && expectedSourceHash != null) {
+                pagePreviews.showCompression(quickExecutor, request, expectedSourceHash)
+            } else {
+                Toast.makeText(activity, R.string.vf_pdf_preview_unavailable, Toast.LENGTH_SHORT).show()
+            }
             return
         }
 

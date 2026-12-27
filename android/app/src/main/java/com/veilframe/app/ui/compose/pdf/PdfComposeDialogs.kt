@@ -11,7 +11,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.annotation.DrawableRes
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
@@ -56,7 +59,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -72,6 +79,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.veilframe.app.R
+import com.veilframe.app.pdf.PdfPagePreviewResult
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 
 data class PdfQuickToolOptionItem(
@@ -387,16 +395,18 @@ fun showFileActionsComposeSheet(
 }
 
 /** Replaces `dialog_pdf_page_preview.xml`. */
-fun showPdfPagePreviewComposeDialog(
+internal fun showPdfPagePreviewComposeDialog(
     activity: AppCompatActivity,
     title: String,
-    bitmapState: State<Bitmap?>,
-    loadingState: State<Boolean>,
+    resultState: State<PdfPagePreviewResult?>,
     onDismissed: () -> Unit,
 ): ComponentDialog {
     val dialog = createTransparentComposeDialog(activity) { dlg ->
-        val bitmap by bitmapState
-        val isLoading by loadingState
+        val result = resultState.value
+        val comparison = result?.comparison
+        var before by remember { mutableStateOf(false) }
+        var actualPixels by remember { mutableStateOf(false) }
+        val bitmap = if (before) comparison?.original else result?.bitmap
 
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -421,31 +431,60 @@ fun showPdfPagePreviewComposeDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                     )
+                    if (bitmap != null) {
+                        val zoomLabel = stringResource(
+                            if (actualPixels) R.string.vf_pdf_export_fit else R.string.vf_pdf_preview_pixels_action,
+                        )
+                        TextButton(
+                            onClick = { actualPixels = !actualPixels },
+                            modifier = Modifier.semantics { contentDescription = zoomLabel },
+                        ) {
+                            Text(stringResource(if (actualPixels) R.string.vf_pdf_export_fit else R.string.vf_pdf_preview_pixels))
+                        }
+                    }
                     IconButton(onClick = { dlg.dismiss() }) {
                         Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_close))
+                    }
+                }
+                if (comparison != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (original in listOf(true, false)) {
+                            val bytes = if (original) comparison.sourceBytes else comparison.outputBytes
+                            val label = stringResource(
+                                if (original) R.string.vf_pdf_compare_original else R.string.vf_pdf_compare_output,
+                                android.text.format.Formatter.formatFileSize(activity, bytes),
+                            )
+                            FilterChip(
+                                selected = before == original,
+                                onClick = { before = original },
+                                label = { Text(label, modifier = Modifier.padding(vertical = 6.dp)) },
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            )
+                        }
                     }
                 }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 240.dp, max = 520.dp)
+                        .weight(1f, fill = false)
+                        .heightIn(min = 180.dp, max = 520.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 ) {
                     when {
-                        isLoading -> LoadingIndicator(modifier = Modifier.size(40.dp))
-                        bitmap != null -> Image(
-                            bitmap = bitmap!!.asImageBitmap(),
+                        result == null -> LoadingIndicator(modifier = Modifier.size(40.dp))
+                        bitmap == null -> Text(
+                            text = result.error ?: stringResource(R.string.vf_pdf_preview_unavailable),
+                            modifier = Modifier.padding(16.dp).verticalScroll(rememberScrollState()),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        actualPixels -> PdfPixelPreview(bitmap, title)
+                        else -> Image(
+                            bitmap = bitmap.asImageBitmap(),
                             contentDescription = title,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(8.dp),
-                        )
-                        else -> Icon(
-                            painter = painterResource(R.drawable.ic_pdf_file),
-                            contentDescription = stringResource(R.string.vf_pdf_preview_unavailable),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(48.dp),
                         )
                     }
                 }
@@ -454,6 +493,33 @@ fun showPdfPagePreviewComposeDialog(
     }
     dialog.setOnDismissListener { onDismissed() }
     return dialog
+}
+
+/** Pan the bounded preview at native bitmap resolution. Switching sides
+ * keeps the location, without asking PDFium for another decode on every drag. */
+@Composable
+private fun PdfPixelPreview(bitmap: Bitmap, title: String) {
+    val image = remember(bitmap) { bitmap.asImageBitmap() }
+    var pan by remember { mutableStateOf(Offset.Zero) }
+    Canvas(
+        Modifier.fillMaxSize()
+            .semantics { contentDescription = title }
+            .pointerInput(image.width, image.height) {
+                detectDragGestures { change, delta ->
+                    change.consume()
+                    val maxX = ((image.width - size.width) / 2f).coerceAtLeast(0f)
+                    val maxY = ((image.height - size.height) / 2f).coerceAtLeast(0f)
+                    pan = Offset((pan.x + delta.x).coerceIn(-maxX, maxX), (pan.y + delta.y).coerceIn(-maxY, maxY))
+                }
+            },
+    ) {
+        val x = (size.width - image.width) / 2f
+        val y = (size.height - image.height) / 2f
+        drawImage(image, Offset(
+            kotlin.math.round(x + pan.x.coerceIn(minOf(x, 0f), maxOf(-x, 0f))),
+            kotlin.math.round(y + pan.y.coerceIn(minOf(y, 0f), maxOf(-y, 0f))),
+        ))
+    }
 }
 
 /** Replaces `dialog_pdf_cert_details.xml`. */

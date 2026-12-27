@@ -17,6 +17,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal data class PdfPageComparison(val original: Bitmap, val sourceBytes: Long, val outputBytes: Long)
+internal data class PdfPagePreviewResult(
+    val bitmap: Bitmap?,
+    val comparison: PdfPageComparison? = null,
+    val error: String? = null,
+)
 
 /** Main-thread request identity, independent of the current document identity. */
 internal class PdfPreviewRequestGate {
@@ -116,38 +124,56 @@ internal class PdfQuickPagePreviews(
     fun showGeneratedFirstPage(load: suspend () -> Bitmap?) =
         show(activity.getString(R.string.vf_pdf_preview_output_first), load)
 
-    private fun show(title: String, load: suspend () -> Bitmap?) {
+    fun showCompression(
+        executor: PdfQuickOperationExecutor,
+        request: QuickPdfRequest.Compress,
+        expectedSourceHash: String,
+    ) = showResult(activity.getString(R.string.vf_pdf_compare_page_one)) {
+        withContext(Dispatchers.IO) {
+            var preview = PdfPagePreviewResult(null)
+            executor.previewCompression(request, expectedSourceHash) { source, sourceBytes, output ->
+                val original = thumbnails.loadPageThumbnail(source, 0, 1080, useCache = false)
+                    ?: return@previewCompression
+                val compressed = thumbnails.loadPageThumbnail(Uri.fromFile(output), 0, 1080, useCache = false)
+                    ?: return@previewCompression
+                preview = PdfPagePreviewResult(compressed, PdfPageComparison(original, sourceBytes, output.length()))
+            }
+            preview
+        }
+    }
+
+    private fun show(title: String, load: suspend () -> Bitmap?) =
+        showResult(title) { PdfPagePreviewResult(load()) }
+
+    private fun showResult(title: String, load: suspend () -> PdfPagePreviewResult) {
         dismissDialog()
         if (activity.isFinishing || activity.isDestroyed) return
-        val bitmapState = mutableStateOf<Bitmap?>(null)
-        val loadingState = mutableStateOf(true)
+        val result = mutableStateOf<PdfPagePreviewResult?>(null)
         lateinit var current: ComponentDialog
         current = showPdfPagePreviewComposeDialog(
             activity = activity,
             title = title,
-            bitmapState = bitmapState,
-            loadingState = loadingState,
+            resultState = result,
             onDismissed = {
                 if (dialog === current) {
                     dialog = null
                     dialogJob?.cancel()
                     dialogJob = null
                 }
-                bitmapState.value = null
+                result.value = null
             },
         )
         dialog = current
         dialogJob = scope.launch(Dispatchers.Main) {
-            val bitmap = try {
+            val loaded = try {
                 load()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                null
+            } catch (failure: Exception) {
+                PdfPagePreviewResult(null, error = (failure as? IllegalStateException)?.message)
             }
             if (dialog !== current || !current.isShowing) return@launch
-            loadingState.value = false
-            bitmapState.value = bitmap
+            result.value = loaded
         }
     }
 }

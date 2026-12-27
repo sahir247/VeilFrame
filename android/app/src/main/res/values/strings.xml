@@ -355,6 +355,16 @@
     </plurals>
     <string name="vf_pdf_rotate_select_pages">Select at least one page to rotate.</string>
     <string name="vf_pdf_preview_output_first">Preview first output page</string>
+    <string name="vf_pdf_compare_compression">Compare before and after</string>
+    <string name="vf_pdf_compare_explanation">Compresses the full document once to compare file sizes and preview page 1. Nothing is saved.</string>
+    <string name="vf_pdf_compare_raster">Preview an image-only PDF?</string>
+    <string name="vf_pdf_compare_page_one">Compare page 1</string>
+    <string name="vf_pdf_compare_original">Original\n%1$s</string>
+    <string name="vf_pdf_compare_output">Output\n%1$s</string>
+    <string name="vf_pdf_preview_pixels">1:1</string>
+    <string name="vf_pdf_preview_pixels_action">Show preview at actual pixel size</string>
+    <string name="vf_pdf_target_size_invalid">Enter a target size of at least one byte within the supported range.</string>
+    <string name="vf_pdf_target_quality_auto">Quality adjusts to the target size. Clear the target or choose a preset to set quality manually.</string>
     <string name="vf_pdf_preview_source_first">Preview first source page</string>
     <string name="vf_pdf_layout_preview">Page layout · %1$s</string>
     <string name="vf_pdf_rotation_angle">Rotation angle</string>

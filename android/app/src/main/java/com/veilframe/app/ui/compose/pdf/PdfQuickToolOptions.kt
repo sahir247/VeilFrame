@@ -113,6 +113,7 @@ internal fun PdfCompressPanel(
                 modifier = Modifier.padding(14.dp),
             )
         }
+        val targetsSize = !state.compressImageOnly && state.compressTargetMbText.isNotBlank()
         Text(stringResource(R.string.vf_pdf_presets), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
@@ -121,7 +122,7 @@ internal fun PdfCompressPanel(
                 stringResource(R.string.vf_pdf_preset_high_quality) to 85f,
             ).forEach { (label, presetQ) ->
                 FilterChip(
-                    selected = state.compressTargetMbText.isBlank() && abs(state.compressQuality - presetQ) < 1f,
+                    selected = !targetsSize && state.compressQuality.roundToInt() == presetQ.toInt(),
                     onClick = {
                         cb.onCompressTargetMbChange("")
                         cb.onCompressQualityChange(presetQ)
@@ -137,7 +138,15 @@ internal fun PdfCompressPanel(
             q <= 65 -> stringResource(R.string.vf_pdf_compress_balanced_pct, q)
             else -> stringResource(R.string.vf_pdf_compress_high_pct, q)
         }
-        QuickSlider(stringResource(R.string.vf_pdf_image_quality), qualityLabel, state.compressQuality, 10f..95f, cb.onCompressQualityChange)
+        if (targetsSize) {
+            Text(
+                stringResource(R.string.vf_pdf_target_quality_auto),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            QuickSlider(stringResource(R.string.vf_pdf_image_quality), qualityLabel, state.compressQuality, 10f..95f, cb.onCompressQualityChange)
+        }
         if (!state.compressImageOnly) {
             OutlinedTextField(
                 value = state.compressTargetMbText,
@@ -149,6 +158,16 @@ internal fun PdfCompressPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        OutlinedButton(
+            onClick = cb.onCompareCompression,
+            enabled = state.isSourceReady && !state.isExecuting,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text(stringResource(R.string.vf_pdf_compare_compression)) }
+        Text(
+            stringResource(R.string.vf_pdf_compare_explanation),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
