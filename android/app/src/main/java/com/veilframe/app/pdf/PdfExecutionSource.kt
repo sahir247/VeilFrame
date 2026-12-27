@@ -15,6 +15,7 @@ import java.util.Locale
 /** One verified, privately owned copy. Never reopen the mutable provider URI during execution. */
 internal class PdfExecutionSource private constructor(private val file: File) : Closeable {
     val uri: Uri get() = Uri.fromFile(file)
+    val sizeBytes: Long get() = file.length()
     override fun close() { file.delete() }
 
     companion object {

@@ -68,6 +68,21 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
     private val html by lazy { HtmlToPdfConverter() }
     private val office by lazy { OfficeConverter() }
 
+    /** Render both sides from one checked snapshot, without exposing a save handoff.
+     * The temporary PDF and snapshot are owned only until [inspect] returns. */
+    suspend fun previewCompression(
+        request: QuickPdfRequest.Compress,
+        expectedSourceHash: String,
+        inspect: suspend (source: Uri, sourceBytes: Long, output: File) -> Unit,
+    ) {
+        PdfExecutionSource.open(context, request.uri, expectedSourceHash).use { snapshot ->
+            executeVerified(request.copy(uri = snapshot.uri), "preview", null) { complete, file, _, _ ->
+                check(complete) { "No compressed PDF was produced" }
+                inspect(snapshot.uri, snapshot.sizeBytes, file)
+            }
+        }
+    }
+
     suspend fun execute(request: QuickPdfRequest, displayStem: String,
         expectedSourceHash: String? = null,
         onIndividualImagesSaved: (suspend (savedCount: Int, totalCount: Int, folderLabel: String) -> Unit)? = null,

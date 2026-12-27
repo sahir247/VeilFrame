@@ -41,6 +41,45 @@ class PdfQuickHubFixesDeviceTest {
     }
 
     @Test
+    fun compressionPreviewPinsBothFilesAndCleansUpOnDismissal() = runBlocking {
+        val source = File.createTempFile("preview_fixture_", ".pdf", context.cacheDir)
+        try {
+            createSyntheticPdf(source)
+            val hash = sha256Hex(source)
+            val request = QuickPdfRequest.Compress(Uri.fromFile(source), 65, false)
+            val executor = PdfQuickOperationExecutor(context, PdfSigner(context))
+            for (dismiss in listOf(false, true)) {
+                val borrowed = mutableListOf<File>()
+                val result = runCatching {
+                    executor.previewCompression(request, hash) { input, bytes, output ->
+                        val snapshot = File(requireNotNull(input.path))
+                        assertTrue(snapshot != source && output != source)
+                        assertEquals(hash, sha256Hex(snapshot))
+                        assertEquals(source.length(), bytes)
+                        assertTrue(output.length() in 1..bytes)
+                        PDDocument.load(output).use { assertEquals(2, it.numberOfPages) }
+                        borrowed.add(snapshot)
+                        borrowed.add(output)
+                        if (dismiss) throw kotlinx.coroutines.CancellationException("Preview dismissed")
+                    }
+                }
+                if (dismiss) assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+                else result.getOrThrow()
+                assertEquals(2, borrowed.size)
+                assertTrue(borrowed.none { it.exists() })
+                assertEquals(hash, sha256Hex(source))
+            }
+            source.appendText("changed")
+            val changed = runCatching {
+                executor.previewCompression(request, hash) { _, _, _ -> error("Changed source accepted") }
+            }
+            assertTrue(changed.exceptionOrNull() is java.io.IOException)
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
     fun metadataCompressAndPdfToImagesWorkEndToEnd() = runBlocking {
         val dir = File(context.cacheDir, "pdf_hub_fixes_test_${System.nanoTime()}").apply { mkdirs() }
         val src = File(dir, "synthetic_hub_source.pdf")
