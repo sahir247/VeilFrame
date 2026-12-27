@@ -228,7 +228,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                                 val reqMb = String.format(java.util.Locale.US, "%.2f", request.targetSizeBytes / (1024.0 * 1024.0))
                                 val bestMb = String.format(java.util.Locale.US, "%.2f", err.smallestAchievableSize / (1024.0 * 1024.0))
                                 throw IllegalStateException(
-                                    "Could not reach $reqMb MB. Smallest structure-preserving size is $bestMb MB."
+                                    "Could not reach $reqMb MB. Smallest size tested was $bestMb MB."
                                 )
                             }
                             res.getOrThrow()

@@ -84,7 +84,6 @@ class PdfCompressor {
         onProgress: (Float) -> Unit = {}
     ): Result<CompressionResult> = withContext(Dispatchers.IO) {
         val startTime = System.currentTimeMillis()
-        var tempFile: File? = null
         var operationDir: File? = null
         try {
             require(targetSizeBytes > 0) { "Target size must be positive" }
@@ -93,7 +92,7 @@ class PdfCompressor {
 
             operationDir = createOperationDirectory(context)
             val cacheDir = operationDir
-            tempFile = File(cacheDir, "source.pdf")
+            val tempFile = File(cacheDir, "source.pdf")
             context.contentResolver.openInputStream(inputUri)?.use { input ->
                 FileOutputStream(tempFile).use { output ->
                     copyCompressionStream(input, output)
@@ -118,108 +117,68 @@ class PdfCompressor {
                 )
             }
 
-            // Binary search setup
-            var low = 0 // Best quality
-            var high = 100 // Max compression
-            var bestFile: File? = tempFile
-            var bestQuality = -1
+            var bestFile = tempFile
             var bestSize = originalSize
-            var bestStrategy = CompressionStrategy.IMAGE_OPTIMIZATION
-            val maxIterations = 6
-            var iterationCount = 0
-
-            while (low <= high && iterationCount < maxIterations) {
+            searchTargetCompression { intensity, progress ->
                 ensureActive()
-                val mid = (low + high) / 2
-                iterationCount++
-
-                val currentProgress = 0.05f + 0.85f * (iterationCount.toFloat() / maxIterations)
-                onProgress(currentProgress)
-
-                val profile = profileFromSlider(mid) ?: profileFromLevel(CompressionLevel.MEDIUM)
-
-                val currentStrategy = CompressionStrategy.IMAGE_OPTIMIZATION
-                val optFile = tryImageOptimization(context, tempFile, profile, {})
-
-
-                // Preserve document structure; rasterization requires a separate explicit opt-in.
-
-                if (optFile != null) {
-                    val currentSize = optFile.length()
-
-                    if (currentSize <= targetSizeBytes) {
-                        // Success for this target size. We can try for better quality (lower mid)
-                        if (bestFile != null && bestFile != tempFile) bestFile.delete()
-                        bestFile = optFile
-                        bestQuality = mid
-                        bestSize = currentSize
-                        bestStrategy = currentStrategy
-                        high = mid - 1
-                    } else {
-                        // We need more compression (higher mid)
-                        if (bestFile == null || currentSize < bestSize) {
-                            // Keep it as a fallback in case we can't reach the target
-                            if (bestFile != null && bestFile != tempFile) bestFile.delete()
-                            bestFile = optFile
-                            bestSize = currentSize
-                            bestQuality = mid
-                            bestStrategy = currentStrategy
-                        } else {
-                            optFile.delete()
-                        }
-                        low = mid + 1
-                    }
+                onProgress(0.05f + 0.85f * progress)
+                val profile = requireNotNull(profileFromSlider(intensity))
+                val candidate = tryImageOptimization(context, tempFile, profile, {})
+                    ?: return@searchTargetCompression false
+                val size = candidate.length()
+                val fits = size <= targetSizeBytes
+                // Prefer the lowest compression that fits. Until one fits,
+                // retain the smallest tested candidate for the failure report.
+                if (fits || size < bestSize) {
+                    if (bestFile != tempFile) bestFile.delete()
+                    bestFile = candidate
+                    bestSize = size
                 } else {
-                    // Compression failed for this parameter, try more compression
-                    low = mid + 1
+                    candidate.delete()
                 }
+                fits
             }
 
             onProgress(0.95f)
+            val pages = requirePageCount(bestFile, originalPages)
+            val isTargetReached = bestSize <= targetSizeBytes
+            ensureActive()
 
-            if (bestFile != null) {
-                val pages = requirePageCount(bestFile, originalPages)
-                val isTargetReached = bestSize <= targetSizeBytes
-                ensureActive()
-
-                return@withContext if (isTargetReached) {
-                    bestFile.inputStream().use { copyCompressionStream(it, outputStream) }
-                    outputStream.flush()
-                    onProgress(1.0f)
-                    Result.success(
-                        CompressionResult(
-                            originalSize = originalSize,
-                            compressedSize = bestSize,
-                            compressionRatio = bestSize.toFloat() / originalSize,
-                            timeTakenMs = System.currentTimeMillis() - startTime,
-                            pagesProcessed = pages,
-                            strategyUsed = bestStrategy
-                        )
+            return@withContext if (isTargetReached) {
+                bestFile.inputStream().use { copyCompressionStream(it, outputStream) }
+                outputStream.flush()
+                onProgress(1.0f)
+                Result.success(
+                    CompressionResult(
+                        originalSize = originalSize,
+                        compressedSize = bestSize,
+                        compressionRatio = bestSize.toFloat() / originalSize,
+                        timeTakenMs = System.currentTimeMillis() - startTime,
+                        pagesProcessed = pages,
+                        strategyUsed = CompressionStrategy.IMAGE_OPTIMIZATION
                     )
-                } else {
-                    // Let the caller handle the failure or fallback
-                    // Transfer the best candidate out of the operation directory.
-                    // The exception's recipient owns this one independently named file.
-                    val fallback = File.createTempFile("compress_fallback_", ".pdf", context.cacheDir)
-                    try {
-                        Files.move(bestFile.toPath(), fallback.toPath(), StandardCopyOption.REPLACE_EXISTING)
-                    } catch (failure: Exception) {
-                        fallback.delete()
-                        throw failure
-                    }
-                    Result.failure(
-                        TargetSizeNotReachedException(
-                            message = "Could not reach target size. Smallest size among tested settings is ${bestSize} bytes.",
-                            smallestAchievableSize = bestSize,
-                            fallbackFile = fallback,
-                            originalSize = originalSize,
-                            strategyUsed = bestStrategy,
-                            pagesProcessed = pages
-                        )
-                    )
-                }
+                )
             } else {
-                return@withContext Result.failure(IllegalStateException("Compression failed at all levels."))
+                // Let the caller handle the failure or fallback
+                // Transfer the best candidate out of the operation directory.
+                // The exception's recipient owns this one independently named file.
+                val fallback = File.createTempFile("compress_fallback_", ".pdf", context.cacheDir)
+                try {
+                    Files.move(bestFile.toPath(), fallback.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                } catch (failure: Exception) {
+                    fallback.delete()
+                    throw failure
+                }
+                Result.failure(
+                    TargetSizeNotReachedException(
+                        message = "Could not reach target size. Smallest size among tested settings is ${bestSize} bytes.",
+                        smallestAchievableSize = bestSize,
+                        fallbackFile = fallback,
+                        originalSize = originalSize,
+                        strategyUsed = CompressionStrategy.IMAGE_OPTIMIZATION,
+                        pagesProcessed = pages
+                    )
+                )
             }
 
         } catch (e: CancellationException) {

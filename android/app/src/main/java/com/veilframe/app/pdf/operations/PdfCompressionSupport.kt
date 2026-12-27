@@ -182,6 +182,23 @@ internal fun requireCompressionStructure(
 /** UI expresses quality (0..100, higher = better); legacy engine profile uses compression intensity (0..100, higher = smaller). */
 internal fun qualitySliderToCompressionPercent(quality: Int): Int = 100 - quality.coerceIn(0, 100)
 
+/**
+ * Search the inclusive 0..100 intensity range. 101 choices take up to seven
+ * probes. The progress estimate must never decide when to stop searching.
+ * Return true from [fits] only for an actual candidate within the byte limit.
+ */
+internal inline fun searchTargetCompression(fits: (intensity: Int, progress: Float) -> Boolean) {
+    var low = 0
+    var high = 100
+    val maxProbes = Int.SIZE_BITS - (high - low + 1).countLeadingZeroBits()
+    var probes = 0
+    while (low <= high) {
+        val mid = (low + high) / 2
+        probes++
+        if (fits(mid, probes.toFloat() / maxProbes)) high = mid - 1 else low = mid + 1
+    }
+}
+
 internal object PdfCompressionProfiles {
     fun fromLevel(level: CompressionLevel): CompressionProfile {
         val scale = when (level) {
