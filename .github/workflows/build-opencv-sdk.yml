@@ -26,6 +26,9 @@ on:
       - '.github/workflows/build-opencv-sdk.yml'
       - 'android/opencv-sdk/**'
 
+permissions:
+  contents: read
+
 # Only the newest revision of a PR needs a full custom SDK rebuild.
 # Earlier revisions are superseded; cancelling them avoids repeated upstream
 # Maven requests and Gradle jobs on hosted runner IPs.
