@@ -40,14 +40,13 @@ class DocumentScannerAnalysisPolicyTest {
     }
 
     @Test
-    fun `scanner controller uses CAPTURE_MODE_MAXIMIZE_QUALITY and bounded 640x480 analysis`() {
+    fun `scanner controller uses still capture policy and bounded 640x480 analysis`() {
         val candidates = listOf(
             File("src/main/java/com/veilframe/app/document/DocumentScannerController.kt"),
             File("android/app/src/main/java/com/veilframe/app/document/DocumentScannerController.kt")
         )
         val source = candidates.first { it.exists() }.readText()
-        assertTrue(source.contains("CAPTURE_MODE_MAXIMIZE_QUALITY"))
-        assertFalse(source.contains("CAPTURE_MODE_MINIMIZE_LATENCY"))
+        assertTrue(source.contains("ScannerStillCapture.builder()"))
         assertTrue(source.contains("Size(640, 480)"))
         assertTrue(source.contains("prepareAnalysisBitmap(rawBitmap, rotation)"))
     }

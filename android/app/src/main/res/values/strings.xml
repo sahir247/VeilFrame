@@ -1090,6 +1090,9 @@
         <item quantity="other">Done (%1$d pages)</item>
     </plurals>
     <string name="vf_ds_cam_capture_cd">Capture scan</string>
+    <string name="vf_ds_cam_capturing">Capturing… Hold still</string>
+    <string name="vf_ds_cam_adding_page">Adding page…</string>
+    <string name="vf_ds_cam_decode_failed">Could not process captured frame — try again</string>
     <string name="vf_ds_cam_done">Done</string>
 
     <!-- Remaining PDF Screens, Picker & Model Dialog -->

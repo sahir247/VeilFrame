@@ -80,6 +80,12 @@ internal fun DocumentScannerCameraScreen(
     cb: DocumentScannerCallbacks,
 ) {
     val motion = MaterialTheme.motionScheme
+    val pending = state.shutterState.pending
+    val status = when (state.shutterState) {
+        ScannerShutterState.CAPTURING -> stringResource(R.string.vf_ds_cam_capturing)
+        ScannerShutterState.ADDING_PAGE -> stringResource(R.string.vf_ds_cam_adding_page)
+        else -> state.stabilizerState.label
+    }
 
     Box(
         modifier = Modifier
@@ -147,7 +153,7 @@ internal fun DocumentScannerCameraScreen(
             )
             Spacer(Modifier.width(8.dp))
             AnimatedContent(
-                targetState = state.stabilizerState.label,
+                targetState = status,
                 transitionSpec = {
                     fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
                 },
@@ -163,14 +169,14 @@ internal fun DocumentScannerCameraScreen(
                     maxLines = 1,
                 )
             }
-            IconButton(onClick = cb.onFlipCamera, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = cb.onFlipCamera, enabled = !pending, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_rotate),
                     contentDescription = stringResource(R.string.vf_ds_cam_flip_cd),
                     tint = Color.White,
                 )
             }
-            IconButton(onClick = cb.onToggleFlash, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = cb.onToggleFlash, enabled = !pending, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(if (state.isFlashOn) R.drawable.ic_flash_on else R.drawable.ic_flash_off),
                     contentDescription = stringResource(if (state.isFlashOn) R.string.vf_ds_cam_flash_off_cd else R.string.vf_ds_cam_flash_on_cd),
@@ -203,6 +209,7 @@ internal fun DocumentScannerCameraScreen(
                 }
                 ToggleButton(
                     checked = activeIdx == idx,
+                    enabled = !pending,
                     onCheckedChange = { cb.onSetZoom(ratio) },
                     shapes = shapes,
                     colors = ToggleButtonDefaults.colors(
@@ -232,7 +239,7 @@ internal fun DocumentScannerCameraScreen(
                 .background(Color.Black.copy(alpha = 0.6f))
                 .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
-            IconButton(onClick = cb.onImportPhotos, modifier = Modifier.size(48.dp)) {
+            IconButton(onClick = cb.onImportPhotos, enabled = !pending, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_tab_image),
                     contentDescription = stringResource(R.string.vf_ds_import_cd),
@@ -241,7 +248,7 @@ internal fun DocumentScannerCameraScreen(
             }
 
             MorphingShutterButton(
-                enabled = state.shutterEnabled,
+                enabled = state.shutterState == ScannerShutterState.READY,
                 isStable = state.stabilizerState == ScannerTrackingState.STABLE,
                 onClick = cb.onShutter,
             )
@@ -249,6 +256,8 @@ internal fun DocumentScannerCameraScreen(
             val doneCd = pluralStringResource(R.plurals.vf_ds_cam_done_cd, state.pageCount, state.pageCount)
             Surface(
                 onClick = cb.onCloseCamera,
+                // Closing via Done must never discard a still that has not reached the session.
+                enabled = !pending,
                 color = if (state.pageCount > 0) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.16f),
                 contentColor = if (state.pageCount > 0) MaterialTheme.colorScheme.onPrimary else Color.White,
                 shape = CircleShape,
@@ -256,6 +265,7 @@ internal fun DocumentScannerCameraScreen(
                     .heightIn(min = 48.dp)
                     .semantics {
                         contentDescription = doneCd
+                        liveRegion = LiveRegionMode.Polite
                     },
             ) {
                 Row(

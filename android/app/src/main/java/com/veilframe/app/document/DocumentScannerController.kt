@@ -7,14 +7,11 @@ import android.content.ContentValues
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.ImageFormat
 import android.graphics.Matrix
 import android.graphics.PointF
-import android.graphics.Rect
-import android.graphics.YuvImage
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -34,6 +31,7 @@ import com.veilframe.app.ui.compose.scanner.DocumentScannerComposeScreen
 import com.veilframe.app.ui.compose.scanner.DocumentScannerUiState
 import com.veilframe.app.ui.compose.scanner.FocusRingEvent
 import com.veilframe.app.ui.compose.scanner.ScannerFilterOption
+import com.veilframe.app.ui.compose.scanner.ScannerShutterState
 import com.veilframe.app.ui.compose.scanner.ScannerThumbnailUiItem
 import com.veilframe.app.ui.compose.scanner.ScannerTrackingState
 import com.veilframe.app.ui.compose.scanner.ScannerWmPosition
@@ -89,10 +87,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.opencv.core.Point
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -351,6 +346,7 @@ class DocumentScannerController(
             onCameraPreviewReady = { previewView ->
                 cameraPreviewView = previewView
                 previewView.setOnTouchListener { v, event ->
+                    if (isCapturing) return@setOnTouchListener true
                     scaleGestureDetector?.onTouchEvent(event)
                     if (event.action == MotionEvent.ACTION_UP && scaleGestureDetector?.isInProgress != true) {
                         handleTapToFocus(event.x, event.y)
@@ -429,8 +425,9 @@ class DocumentScannerController(
         }
         registerThermalGovernor()
         retireCameraBinding()
+        previewLoader?.clear()
         val expectedSession = viewfinderSessionId.get()
-        uiState = uiState.copy(isCameraOpen = true, shutterEnabled = false, pageCount = session.pageCount)
+        uiState = uiState.copy(isCameraOpen = true, shutterState = ScannerShutterState.UNBOUND, pageCount = session.pageCount)
 
         startScannerStateCollection()
 
@@ -460,7 +457,7 @@ class DocumentScannerController(
         quadOverlayView?.clear()
         quadOverlayView = null
         stopScannerStateCollection()
-        uiState = uiState.copy(isCameraOpen = false, shutterEnabled = false, focusRing = null)
+        uiState = uiState.copy(isCameraOpen = false, shutterState = ScannerShutterState.UNBOUND, focusRing = null)
         if (refreshUi) updateUi()
     }
 
@@ -481,8 +478,8 @@ class DocumentScannerController(
         // Resetting that flag here would allow an old worker to unlock a newer frame.
         quadStabilizer.reset()
         lastStabState = QuadStabilizer.State.SEARCHING
-        isCapturing = false
-        uiState = uiState.copy(shutterEnabled = false, stabilizerState = ScannerTrackingState.SEARCHING, focusRing = null)
+        activeCapture = null
+        uiState = uiState.copy(shutterState = ScannerShutterState.UNBOUND, stabilizerState = ScannerTrackingState.SEARCHING, focusRing = null)
         runCatching { camera?.cameraControl?.enableTorch(false) }
         val cases = ownedCameraCases
         ownedCameraCases = emptyList()
@@ -529,21 +526,7 @@ class DocumentScannerController(
                 cameraPreviewView?.surfaceProvider?.let(it::setSurfaceProvider)
             }
 
-        val imageCaptureBuilder = ImageCapture.Builder()
-            .setResolutionSelector(
-                ResolutionSelector.Builder()
-                    .setResolutionStrategy(
-                        ResolutionStrategy(
-                            Size(4400, 3300),
-                            ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
-                        )
-                    )
-                    .setAspectRatioStrategy(
-                        AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
-                    )
-                    .build()
-            )
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        val imageCaptureBuilder = ScannerStillCapture.builder()
 
         Camera2Interop.Extender(imageCaptureBuilder)
             .setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
@@ -596,7 +579,7 @@ class DocumentScannerController(
             imageCapture = capture
             updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
             setCameraZoom(currentZoomRatio)
-            uiState = uiState.copy(shutterEnabled = true)
+            uiState = uiState.copy(shutterState = ScannerShutterState.READY)
         } catch (fallbackEx: Exception) {
             retireCameraBinding()
             Toast.makeText(activity, "Camera binding error: ${fallbackEx.message}", Toast.LENGTH_SHORT).show()
@@ -812,11 +795,9 @@ class DocumentScannerController(
     private val quadStabilizer = QuadStabilizer()
     private var lastStabState = QuadStabilizer.State.SEARCHING
 
-    // Phase 2: capture discipline — analysis pauses during capture so the
-    // shared single-thread executor is never double-booked, and teardown
-    // never races an in-flight shutter.
-    @Volatile
-    private var isCapturing = false
+    // Main owns the ticket. The analyzer and the still worker only read it.
+    @Volatile private var activeCapture: Any? = null
+    private val isCapturing: Boolean get() = activeCapture != null
 
     private fun toggleFlash() {
         val cam = camera ?: return
@@ -828,62 +809,97 @@ class DocumentScannerController(
     private fun takeCameraScan() {
         val capture = imageCapture ?: return
         if (isCapturing) return
+        val tappedAt = SystemClock.elapsedRealtime()
+        val ticket = Any()
         val cameraGeneration = viewfinderSessionId.get()
         val documentGeneration = sessionGeneration
         val documentId = session.id
-        fun acceptsCapture(): Boolean = acceptsCamera(cameraGeneration) &&
+        val intrinsics = cameraIntrinsics
+        val useFocusDistance = canUseFocusDistance
+        fun acceptsCapture(): Boolean = activeCapture === ticket && acceptsCamera(cameraGeneration) &&
             sessionGeneration == documentGeneration && session.id == documentId
+        activeCapture = ticket
+        uiState = uiState.copy(shutterState = ScannerShutterState.CAPTURING)
         quadOverlayView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        isCapturing = true
-        uiState = uiState.copy(shutterEnabled = false)
 
         fun finishCapture() {
-            isCapturing = false
-            uiState = uiState.copy(shutterEnabled = imageCapture != null)
+            if (activeCapture !== ticket) return
+            activeCapture = null
+            uiState = uiState.copy(shutterState = ScannerShutterState.READY)
         }
 
         try {
-            capture.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
+            capture.takePicture(ScannerStillCapture.executor, object : ImageCapture.OnImageCapturedCallback() {
+                private var startedAt: Long? = null
+
+                override fun onCaptureStarted() {
+                    startedAt = SystemClock.elapsedRealtime()
+                }
+
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    if (viewfinderSessionId.get() != cameraGeneration) {
+                    val deliveredAt = SystemClock.elapsedRealtime()
+                    if (activeCapture !== ticket || viewfinderSessionId.get() != cameraGeneration) {
                         image.close()
                         return
                     }
                     val diopters = lastFocusDistanceDiopters
-                    val subjectDistanceMm = if (canUseFocusDistance && diopters != null && diopters != 0.0f)
+                    val subjectDistanceMm = if (useFocusDistance && diopters != null && diopters != 0.0f)
                         1000f / diopters else null
-                    val opticalMeasures = cameraIntrinsics?.let { OpticalMeasures(it, subjectDistanceMm) }
-                    val bitmap = try { imageProxyToBitmap(image) }
-                    catch (_: Exception) { null }
-                    catch (_: OutOfMemoryError) { null }
-                    finally { image.close() }
-
+                    val opticalMeasures = intrinsics?.let { OpticalMeasures(it, subjectDistanceMm) }
+                    var releasedAt = deliveredAt
+                    val bitmap = try {
+                        ScannerStillCapture.decodeAndClose(image) {
+                            releasedAt = SystemClock.elapsedRealtime()
+                            activity.runOnUiThread {
+                                if (acceptsCapture()) {
+                                    uiState = uiState.copy(shutterState = ScannerShutterState.ADDING_PAGE)
+                                }
+                            }
+                        }
+                    } catch (failure: Exception) {
+                        android.util.Log.w("VeilFrame.DocScanner", "Capture decode failed", failure)
+                        null
+                    } catch (oom: OutOfMemoryError) {
+                        android.util.Log.e("VeilFrame.DocScanner", "Capture decode exceeded memory", oom)
+                        null
+                    }
+                    val decodedAt = SystemClock.elapsedRealtime()
                     activity.runOnUiThread {
+                        val mainAt = SystemClock.elapsedRealtime()
                         if (!acceptsCapture()) {
                             bitmap?.recycle()
-                            // A changed document may still own this same live binding.
-                            if (acceptsCamera(cameraGeneration)) finishCapture()
+                            finishCapture()
                             return@runOnUiThread
                         }
-                        finishCapture()
-                        if (bitmap != null) {
-                            processCapturedPhotoThroughFirstPipeline(bitmap, opticalMeasures)
-                            updateCameraDoneBadge()
-                            Toast.makeText(activity, "Page ${session.pageCount} captured", Toast.LENGTH_SHORT).show()
-                        } else Toast.makeText(activity, "Could not process captured frame — try again", Toast.LENGTH_SHORT).show()
+                        try {
+                            if (bitmap != null) {
+                                processCapturedPhotoThroughFirstPipeline(bitmap, opticalMeasures)
+                            } else {
+                                Toast.makeText(activity, R.string.vf_ds_cam_decode_failed, Toast.LENGTH_SHORT).show()
+                            }
+                        } finally {
+                            finishCapture()
+                        }
+                        val addedAt = SystemClock.elapsedRealtime()
+                        // Callback intervals, not sensor timestamps. Never log page contents or IDs.
+                        android.util.Log.d("VeilFrame.DocScanner",
+                            "capture success=${bitmap != null} tapToStartMs=${startedAt?.minus(tappedAt)} " +
+                                "tapToImageMs=${deliveredAt - tappedAt} copyMs=${releasedAt - deliveredAt} " +
+                                "decodeRotateMs=${decodedAt - releasedAt} mainQueueMs=${mainAt - decodedAt} " +
+                                "addPageMs=${addedAt - mainAt} totalMs=${addedAt - tappedAt}")
                     }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
                     activity.runOnUiThread {
-                        if (!acceptsCamera(cameraGeneration)) return@runOnUiThread
+                        val showError = acceptsCapture()
                         finishCapture()
-                        if (acceptsCapture()) Toast.makeText(activity, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
+                        if (showError) Toast.makeText(activity, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
             })
         } catch (failure: Exception) {
-            if (acceptsCamera(cameraGeneration)) finishCapture()
+            finishCapture()
             Toast.makeText(activity, "Could not start capture", Toast.LENGTH_SHORT).show()
         }
     }
@@ -1561,6 +1577,9 @@ class DocumentScannerController(
     }
 
     private fun updateSelectedPreview() {
+        // The camera only shows the page count. Refresh the editor on close instead
+        // of scaling a full-resolution still for a hidden ImageView after each shot.
+        if (uiState.isCameraOpen) return
         val page = session.currentPage ?: run {
             previewLoader?.clear()
             uiState = uiState.copy(pageIndicator = "", showingBefore = false)
@@ -1648,68 +1667,6 @@ class DocumentScannerController(
             )
         }
         uiState = uiState.copy(thumbnails = items)
-    }
-
-    private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
-        val planes = image.planes
-        if (planes.isEmpty()) return null
-
-        val bmp: Bitmap? = if (image.format == ImageFormat.JPEG || planes.size == 1) {
-            val buffer = planes[0].buffer
-            val bytes = ByteArray(buffer.remaining())
-            buffer.get(bytes)
-            try {
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            } catch (oom: OutOfMemoryError) {
-                android.util.Log.e("VeilFrame.DocScanner", "Capture decode OOM", oom)
-                null
-            }
-        } else {
-            try {
-                image.toBitmap()
-            } catch (t: Throwable) {
-                try {
-                    val yBuffer = planes[0].buffer
-                    val uBuffer = planes[1].buffer
-                    val vBuffer = planes[2].buffer
-                    val ySize = yBuffer.remaining()
-                    val uSize = uBuffer.remaining()
-                    val vSize = vBuffer.remaining()
-                    val nv21 = ByteArray(ySize + uSize + vSize)
-                    yBuffer.get(nv21, 0, ySize)
-                    vBuffer.get(nv21, ySize, vSize)
-                    uBuffer.get(nv21, ySize + vSize, uSize)
-                    val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-                    val out = ByteArrayOutputStream()
-                    yuvImage.compressToJpeg(Rect(0, 0, image.width, image.height), 85, out)
-                    val imageBytes = out.toByteArray()
-                    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                } catch (oom: OutOfMemoryError) {
-                    android.util.Log.e("VeilFrame.DocScanner", "Capture decode OOM", oom)
-                    null
-                } catch (e: Exception) {
-                    android.util.Log.e("VeilFrame.DocScanner", "Fallback decode failed", e)
-                    null
-                }
-            }
-        }
-
-        val decoded = bmp ?: return null
-        val rotation = image.imageInfo.rotationDegrees
-        return try {
-            if (rotation != 0) {
-                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-                val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                decoded.recycle()
-                rotated
-            } else {
-                decoded
-            }
-        } catch (oom: OutOfMemoryError) {
-            android.util.Log.e("VeilFrame.DocScanner", "Capture rotation OOM", oom)
-            decoded.recycle()
-            null
-        }
     }
 
     val isBusyProcessing: Boolean

@@ -25,6 +25,10 @@ enum class ScannerFilterOption(
     WARM("warm", "Warm", "Warm"),
 }
 
+enum class ScannerShutterState(val pending: Boolean) {
+    UNBOUND(false), READY(false), CAPTURING(true), ADDING_PAGE(true),
+}
+
 enum class ScannerTrackingState(val label: String) {
     SEARCHING("Align document inside frame"),
     TRACKING("Document detected — hold still"),
@@ -86,7 +90,7 @@ data class DocumentScannerUiState(
     val watermarkSize: Float = 28f,
     val watermarkOpacity: Float = 60f,
     // Camera overlay state
-    val shutterEnabled: Boolean = false,
+    val shutterState: ScannerShutterState = ScannerShutterState.UNBOUND,
     val isFlashOn: Boolean = false,
     val zoomRatio: Float = 1f,
     val stabilizerState: ScannerTrackingState = ScannerTrackingState.SEARCHING,
