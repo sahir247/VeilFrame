@@ -38,6 +38,22 @@ class VideoPlayerController(
 
     private var exoPlayer: ExoPlayer? = null
     private var tickerJob: Job? = null
+    private var toolPlayer: Player? = null
+
+    // Both players are controlled on the main looper. Pause even while buffering so
+    // playWhenReady cannot start the workspace player behind an editor.
+    internal fun beginToolPreview(player: Player): Boolean {
+        if (toolPlayer != null) return false
+        pause()
+        toolPlayer = player
+        return true
+    }
+
+    internal fun endToolPreview(player: Player) {
+        if (player !== toolPlayer) return
+        toolPlayer = null
+        player.release()
+    }
 
     var isPlaying: Boolean = false
         private set
@@ -192,6 +208,7 @@ class VideoPlayerController(
     }
 
     fun play() {
+        if (toolPlayer != null) return
         val player = exoPlayer ?: return
         try {
             val currentPos = player.currentPosition
@@ -205,6 +222,7 @@ class VideoPlayerController(
     }
 
     fun pause() {
+        toolPlayer?.pause()
         stopTicker()
         try {
             exoPlayer?.pause()
@@ -308,6 +326,7 @@ class VideoPlayerController(
     }
 
     fun release() {
+        toolPlayer?.let(::endToolPreview)
         stopTicker()
         releasePlayer()
     }

@@ -34,10 +34,6 @@ internal fun VideoStudioController.bindWorkspaceControls() {
         onTogglePlayPause = { playerController.togglePlayPause() },
         onReplay = { playerController.replay() },
         onToggleMute = { toggleMute() },
-        onResetPreviewToStart = {
-            playerController.pause()
-            playerController.seekTo(0L)
-        },
         onScrubStarted = { isScrubbing = true },
         onScrubChanged = { ms -> uiState = uiState.copy(positionMs = ms) },
         onScrubFinished = { ms ->

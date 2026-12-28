@@ -639,7 +639,6 @@
     <string name="vf_vs_replay_cd">Replay from trim start</string>
     <string name="vf_vs_unmute_cd">Unmute audio</string>
     <string name="vf_vs_mute_cd">Mute audio</string>
-    <string name="vf_vs_start">Start</string>
     <string name="vf_vs_remove_current_cd">Remove current video</string>
     <string name="vf_vs_prev_cd">Previous video</string>
     <string name="vf_vs_next_cd">Next video</string>

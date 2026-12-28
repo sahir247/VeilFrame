@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 private fun VideoStudioController.createVideoDialog(
     content: @Composable (ComponentDialog) -> Unit,
 ): ComponentDialog {
+    playerController.pause()
     val dlg = ComponentDialog(activity).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
     val view = ComposeView(activity).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -56,46 +57,52 @@ private fun VideoStudioController.createVideoDialog(
 
 internal fun VideoStudioController.showTrimDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
     val trimPlayer = ExoPlayer.Builder(activity).build()
-    val f = originalFile
-    if (f != null && f.exists()) {
-        trimPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
-        trimPlayer.prepare()
-    }
-    val totalDur = editState.durationMs.takeIf { it > 0L } ?: currentItem?.durationMs ?: 0L
-    val initStart = editState.trimStartMs.coerceIn(0L, totalDur)
-    val initEnd = editState.trimEndMs.takeIf { it > initStart } ?: totalDur
-
-    val dlg = createVideoDialog { d ->
-        VideoTrimDialogContent(
-            player = trimPlayer,
-            durationMs = totalDur,
-            initialStartMs = initStart,
-            initialEndMs = initEnd,
-            middleDurationSec = null,
-            formatDuration = ::formatDuration,
-            onApply = { sMs, eMs ->
-                editState.trimStartMs = sMs
-                editState.trimEndMs = eMs
-                playerController.setTrimBounds(sMs, eMs)
-                playerController.seekTo(sMs)
-                refreshStats()
-                d.dismiss()
-            },
-            onReset = {
-                editState.trimStartMs = 0L
-                editState.trimEndMs = totalDur
-                playerController.setTrimBounds(0L, totalDur)
-                playerController.seekTo(0L)
-                refreshStats()
-            },
-            onClose = { d.dismiss() },
-        )
-    }
-    dlg.setOnDismissListener {
-        trimPlayer.stop()
+    if (!playerController.beginToolPreview(trimPlayer)) {
         trimPlayer.release()
+        return
     }
-    dlg.show()
+    try {
+        val f = originalFile
+        if (f != null && f.exists()) {
+            trimPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+            trimPlayer.prepare()
+        }
+        val totalDur = editState.durationMs.takeIf { it > 0L } ?: currentItem?.durationMs ?: 0L
+        val initStart = editState.trimStartMs.coerceIn(0L, totalDur)
+        val initEnd = editState.trimEndMs.takeIf { it > initStart } ?: totalDur
+
+        val dlg = createVideoDialog { d ->
+            VideoTrimDialogContent(
+                player = trimPlayer,
+                durationMs = totalDur,
+                initialStartMs = initStart,
+                initialEndMs = initEnd,
+                middleDurationSec = null,
+                formatDuration = ::formatDuration,
+                onApply = { sMs, eMs ->
+                    editState.trimStartMs = sMs
+                    editState.trimEndMs = eMs
+                    playerController.setTrimBounds(sMs, eMs)
+                    playerController.seekTo(sMs)
+                    refreshStats()
+                    d.dismiss()
+                },
+                onReset = {
+                    editState.trimStartMs = 0L
+                    editState.trimEndMs = totalDur
+                    playerController.setTrimBounds(0L, totalDur)
+                    playerController.seekTo(0L)
+                    refreshStats()
+                },
+                onClose = { d.dismiss() },
+            )
+        }
+        dlg.setOnDismissListener { playerController.endToolPreview(trimPlayer) }
+        dlg.show()
+    } catch (failure: Throwable) {
+        playerController.endToolPreview(trimPlayer)
+        throw failure
+    }
 }
 
 internal fun VideoStudioController.showScaleDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {

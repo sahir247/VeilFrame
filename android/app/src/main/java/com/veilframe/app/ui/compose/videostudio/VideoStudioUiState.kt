@@ -90,7 +90,6 @@ data class VideoStudioCallbacks(
     val onTogglePlayPause: () -> Unit,
     val onReplay: () -> Unit,
     val onToggleMute: () -> Unit,
-    val onResetPreviewToStart: () -> Unit,
     val onScrubStarted: () -> Unit,
     val onScrubChanged: (Long) -> Unit,
     val onScrubFinished: (Long) -> Unit,

@@ -477,12 +477,6 @@ private fun VideoStudioPlayerSection(
                     color = colors.primary,
                     maxLines = 1,
                 )
-                TextButton(
-                    onClick = callbacks.onResetPreviewToStart,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text(stringResource(R.string.vf_vs_start))
-                }
             }
 
             Column {
