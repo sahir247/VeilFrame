@@ -100,20 +100,26 @@ internal fun QrCheckerboard(
 ) {
     val c1 = MaterialTheme.colorScheme.surfaceContainerHighest
     val c2 = MaterialTheme.colorScheme.surfaceContainerLow
-    Canvas(modifier = modifier) {
-        val step = cellSize.toPx().coerceAtLeast(4f)
-        val cols = (size.width / step).toInt() + 1
-        val rows = (size.height / step).toInt() + 1
-        for (r in 0 until rows) {
-            for (c in 0 until cols) {
-                drawRect(
-                    color = if ((r + c) % 2 == 0) c1 else c2,
-                    topLeft = Offset(c * step, r * step),
-                    size = Size(step, step),
-                )
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val stepPx = with(density) { cellSize.toPx().coerceAtLeast(4f).toInt() }
+    val shaderBrush = remember(c1, c2, stepPx) {
+        val tile = Bitmap.createBitmap(stepPx * 2, stepPx * 2, Bitmap.Config.ARGB_8888)
+        val c1Argb = android.graphics.Color.argb((c1.alpha * 255).toInt(), (c1.red * 255).toInt(), (c1.green * 255).toInt(), (c1.blue * 255).toInt())
+        val c2Argb = android.graphics.Color.argb((c2.alpha * 255).toInt(), (c2.red * 255).toInt(), (c2.green * 255).toInt(), (c2.blue * 255).toInt())
+        val px = IntArray(tile.width * tile.height)
+        for (y in 0 until tile.height) {
+            val rowBlock = if (y < stepPx) 0 else 1
+            val rowOffset = y * tile.width
+            for (x in 0 until tile.width) {
+                val colBlock = if (x < stepPx) 0 else 1
+                px[rowOffset + x] = if ((rowBlock + colBlock) and 1 == 0) c1Argb else c2Argb
             }
         }
+        tile.setPixels(px, 0, tile.width, 0, 0, tile.width, tile.height)
+        val shader = android.graphics.BitmapShader(tile, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
+        androidx.compose.ui.graphics.ShaderBrush(shader)
     }
+    Box(modifier = modifier.background(shaderBrush))
 }
 
 /**
@@ -192,7 +198,7 @@ internal fun QrColorSwatchTile(
                 IconButton(
                     onClick = onClear,
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
@@ -349,7 +355,7 @@ internal fun <T> QrConnectedToggleRow(
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 38.dp)
+                    .heightIn(min = 48.dp)
                     .semantics { role = Role.RadioButton },
             ) {
                 Text(
@@ -390,7 +396,7 @@ internal fun <T> QrChipStrip(
                     checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
+                    .heightIn(min = 48.dp)
                     .semantics { role = Role.RadioButton },
             ) {
                 Text(
@@ -483,7 +489,7 @@ internal fun QrMediaTile(
                 IconButton(
                     onClick = onRemove,
                     shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),

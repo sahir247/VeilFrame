@@ -472,6 +472,7 @@ class QrStudioController(
     }
 
     private fun observeNotifications() {
+        var lastShownError: String? = null
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.state.collect { state ->
@@ -504,8 +505,12 @@ class QrStudioController(
                         snackbar.show()
                         vm.clearSaveResult()
                     }
-                    state.errorMessage?.let { msg ->
-                        Snackbar.make(composeView, msg, Snackbar.LENGTH_SHORT).show()
+                    val err = state.errorMessage
+                    if (err == null) {
+                        lastShownError = null
+                    } else if (err != lastShownError) {
+                        lastShownError = err
+                        Snackbar.make(composeView, err, Snackbar.LENGTH_SHORT).show()
                     }
                 }
             }

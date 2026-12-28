@@ -761,7 +761,20 @@ object DeterministicSvgRasterizer {
             }
         } ?: return null
         return try {
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while ((bounds.outWidth.toLong() + sample - 1) / sample > 2048 ||
+                (bounds.outHeight.toLong() + sample - 1) / sample > 2048
+            ) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
         } catch (_: Throwable) {
             null
         }

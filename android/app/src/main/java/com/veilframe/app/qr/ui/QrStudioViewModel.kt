@@ -458,16 +458,33 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         val useAscii = ascii && style == QrStyle.IMAGE_RESAMPLE
+        val nextIsAsciiImage = useAscii && image
+        val leavingAsciiImage = cur.isAsciiImage && !nextIsAsciiImage
         val asciiSize = if (cur.isAscii) cur.outputSize else cur.asciiSize
         val standardSize = if (cur.isAscii) cur.standardSize else cur.outputSize
+        val retiredSource = if (leavingAsciiImage) cur.sourceImage else null
+        val retiredFrames = if (leavingAsciiImage) cur.animatedFrames else emptyList()
+        if (leavingAsciiImage) animatedSourceUri = null
         editDraft {
             updatedState.copy(
                 asciiEnabled = useAscii,
-                asciiImage = useAscii && image,
+                asciiImage = nextIsAsciiImage,
                 asciiSize = asciiSize,
                 standardSize = standardSize,
                 outputSize = if (useAscii) asciiSize else standardSize,
+                sourceImage = if (leavingAsciiImage) null else updatedState.sourceImage,
+                animatedFrames = if (leavingAsciiImage) emptyList() else updatedState.animatedFrames,
+                previewAnimatedFrames = if (leavingAsciiImage) emptyList() else updatedState.previewAnimatedFrames,
             )
+        }
+        val gen = renderGeneration.get()
+        if (retiredSource != null) {
+            retireBitmap(retiredSource, gen, BitmapOwnership.USER_SUPPLIED)
+        }
+        for (frame in retiredFrames) {
+            if (frame.bitmap !== retiredSource) {
+                retireBitmap(frame.bitmap, gen, BitmapOwnership.USER_SUPPLIED)
+            }
         }
         regenerate(debounceMs = 0)
     }
@@ -823,12 +840,27 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun undoAutoRepair() {
         val snapshot = preRepairSnapshot ?: return
         preRepairSnapshot = null
-        editDraft {
-            // A later edit or export may have changed unrelated fields.
-            it.copy(
+        editDraft { current ->
+            // Restore every field AutoRepairEngine can mutate while keeping unrelated later edits.
+            current.copy(
                 ecChoice = snapshot.ecChoice,
                 foreground = snapshot.foreground,
                 background = snapshot.background,
+                quietZoneChoice = snapshot.quietZoneChoice,
+                directionalQuietZone = snapshot.directionalQuietZone,
+                fractionalQuietZone = snapshot.fractionalQuietZone,
+                useAsymmetricQuietZone = snapshot.useAsymmetricQuietZone,
+                finderStyle = snapshot.finderStyle,
+                dataScale = snapshot.dataScale,
+                imageDataScale = snapshot.imageDataScale,
+                logoFraction = snapshot.logoFraction,
+                gradientStart = snapshot.gradientStart,
+                gradientEnd = snapshot.gradientEnd,
+                gradientType = snapshot.gradientType,
+                imageDataDarkColor = snapshot.imageDataDarkColor,
+                imageDataLightColor = snapshot.imageDataLightColor,
+                imageAllowTransparent = snapshot.imageAllowTransparent,
+                dataShape = snapshot.dataShape,
                 repairNotice = "Auto-Repair undone",
             )
         }
@@ -842,7 +874,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val report = s.scanabilityReport ?: return
         val currentDesign = s.design ?: return
 
-        val repairResult = AutoRepairEngine.repair(currentDesign, report, effectiveContent)
+        val repairResult = AutoRepairEngine.repair(currentDesign, report, effectiveContent, mode = s.generationMode)
         if (repairResult.changesApplied.isEmpty()) {
             _state.value = s.copy(repairNotice = "No adjustments needed")
             return
@@ -853,16 +885,32 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
         val notice = repairResult.changesApplied.joinToString("; ")
         val repaired = repairResult.repairedDesign
-        editDraft {
-            s.copy(
+        val gradientCleared = repaired.palette.gradientStart == null && repaired.palette.gradientEnd == null
+        editDraft { current ->
+            current.copy(
                 ecChoice = repaired.correction,
                 foreground = repaired.palette.foreground,
                 background = when (val bg = repaired.background) {
                     is BackgroundStyle.Solid -> bg.color
-                    else -> s.background
+                    else -> current.background
                 },
+                quietZoneChoice = repaired.explicitQuietZone,
+                directionalQuietZone = repaired.directionalQuietZone,
+                fractionalQuietZone = repaired.backdropStyle.fractionalQuietZone,
+                useAsymmetricQuietZone = repaired.directionalQuietZone != null,
+                finderStyle = repaired.eyeStyle.style,
+                dataScale = repaired.moduleStyle.scale,
+                imageDataScale = repaired.imageDataScale ?: current.imageDataScale,
+                logoFraction = repaired.logo?.scaleFraction ?: current.logoFraction,
+                gradientStart = repaired.palette.gradientStart,
+                gradientEnd = repaired.palette.gradientEnd,
+                gradientType = if (gradientCleared) GradientType.NONE else current.gradientType,
+                imageDataDarkColor = repaired.dataColorDark,
+                imageDataLightColor = repaired.dataColorLight,
+                imageAllowTransparent = repaired.allowTransparent,
+                dataShape = repaired.moduleStyle.shape,
                 design = repaired,
-                repairNotice = notice
+                repairNotice = notice,
             )
         }
         regenerate(customDesign = repaired, debounceMs = 0)
@@ -1050,7 +1098,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val moduleFill = when {
             s.style == QrStyle.IMAGE_RESAMPLE -> ModuleFill.IMAGE_SAMPLED
             s.style == QrStyle.IMAGE_FILL -> ModuleFill.IMAGE
-            s.gradientStart != null && s.gradientEnd != null -> ModuleFill.LINEAR_GRADIENT
+            s.gradientType != GradientType.NONE && s.gradientStart != null && s.gradientEnd != null -> ModuleFill.LINEAR_GRADIENT
             else -> ModuleFill.SOLID
         }
         val moduleShape = when (s.style) {
@@ -1096,7 +1144,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 gradientEnd = s.gradientEnd,
                 gradientType = s.gradientType
             ),
-            background = if (s.backgroundImage != null) {
+            background = if (!s.isAscii && def.supportsBackgroundImage && s.backgroundImage != null) {
                 BackgroundStyle.Image(s.backgroundImage, s.backgroundImageAlpha)
             } else {
                 BackgroundStyle.Solid(s.background)
@@ -1201,7 +1249,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             quietZoneModules = s.quietZoneChoice ?: s.geometryPolicy.defaultQuietZoneModules(s.style),
             explicitQuietZone = s.quietZoneChoice,
             outputSize = effectiveSize,
-            backgroundImage = s.backgroundImage,
+            backgroundImage = if (!s.isAscii && def.supportsBackgroundImage) s.backgroundImage else null,
             backgroundImageAlpha = s.backgroundImageAlpha,
             imageFillMode = def.imageFillMode,
             style = s.style,
@@ -1229,7 +1277,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             imageFillMaskColor = s.imageFillMaskColor,
             randomRectColor = s.randomRectColor ?: (if (s.style == QrStyle.RANDOM_RECTANGLE && s.foreground == Color.BLACK) 0xFF14AA3C.toInt() else s.foreground),
             imageSource = ImageSourceStyle(
-                source = if (s.isAsciiSymbols) null else if (s.animatedFrames.size > 1) {
+                source = if (s.isAsciiSymbols || !def.supportsSourceImage) null else if (s.animatedFrames.size > 1) {
                     ImageSource.Animated(
                         frames = s.animatedFrames.map { it.bitmap },
                         delaysMs = s.animatedFrames.map { it.durationMs }
@@ -1245,15 +1293,15 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             ),
             imageColorStrategy = s.imageColorStrategy,
             backgroundLayer = BackgroundLayer(
-                enabled = s.backgroundImage != null,
+                enabled = !s.isAscii && def.supportsBackgroundImage && s.backgroundImage != null,
                 color = s.background,
-                bitmap = s.backgroundImage,
+                bitmap = if (!s.isAscii && def.supportsBackgroundImage) s.backgroundImage else null,
                 opacity = s.backgroundImageAlpha
             ),
             resampleStyle = ResampleStyle(
                 seed = s.resampleSeed,
-                backdropBitmap = s.resampleBackdropImage,
-                useSourceAsBackdrop = s.resampleUseSourceAsBackdrop,
+                backdropBitmap = if (s.style == QrStyle.IMAGE_RESAMPLE && !s.isAscii) s.resampleBackdropImage else null,
+                useSourceAsBackdrop = s.style == QrStyle.IMAGE_RESAMPLE && !s.isAscii && s.resampleUseSourceAsBackdrop,
                 backdropOpacity = s.resampleBackdropOpacity,
                 backdropScaleMode = s.resampleBackdropScaleMode,
                 backdropTint = s.resampleBackdropTint,
@@ -1268,7 +1316,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             backdropStyle = BackdropStyle(
                 color = s.backdropColor,
                 cornerRadius = s.backdropCornerRadius,
-                image = s.backdropImage ?: s.resampleBackdropImage ?: s.backgroundImage,
+                // Keep resample/ASCII images strictly scoped to their own style so they never bleed behind other styles.
+                image = when {
+                    s.isAscii || !def.supportsBackdropCard -> null
+                    s.style == QrStyle.IMAGE_RESAMPLE -> s.backdropImage ?: s.resampleBackdropImage
+                    else -> s.backdropImage
+                },
                 imageAlpha = s.backdropImageAlpha,
                 imageScaleMode = s.backdropImageScaleMode,
                 fractionalQuietZone = s.fractionalQuietZone
@@ -1894,6 +1947,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         editDraft {
             it.copy(
                 imageDataScale = 0.35f,
+                dataScale = 0.35f,
                 imageDataDarkColor = 0xFF39C5BC.toInt(),
                 imageDataLightColor = Color.WHITE,
                 imageAllowTransparent = true,
@@ -1913,6 +1967,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         editDraft {
             it.copy(
                 imageDataScale = 1.0f,
+                dataScale = 1.0f,
                 imageDataDarkColor = Color.BLACK,
                 imageDataLightColor = Color.WHITE,
                 imageAllowTransparent = false,
@@ -2124,7 +2179,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             } else exportDesign
 
             val exportResult = withContext(Dispatchers.IO) {
-                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Gif())
+                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Gif(), mode = s.generationMode)
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "Animated GIF saved to Gallery (${frames.size} frames)" else "GIF export failed: ${exportResult.errorOrNull()?.description}",
@@ -2180,7 +2235,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     getApplication(),
                     content,
                     designWithFrames,
-                    QrOutputFormat.Video(fps = 15, container = QrOutputFormat.VideoContainer.MP4)
+                    QrOutputFormat.Video(fps = 15, container = QrOutputFormat.VideoContainer.MP4),
+                    mode = s.generationMode,
                 )
             }
             _state.value = _state.value.copy(
@@ -2233,7 +2289,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             } else exportDesign
 
             val exportResult = withContext(Dispatchers.IO) {
-                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Svg)
+                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Svg, mode = s.generationMode)
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "Animated SVG saved to Downloads" else "Animated SVG export failed: ${exportResult.errorOrNull()?.description}",

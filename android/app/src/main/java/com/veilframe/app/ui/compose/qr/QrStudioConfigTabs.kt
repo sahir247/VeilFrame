@@ -139,8 +139,8 @@ internal fun QrColorsMediaTab(
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     QrConnectedToggleRow(
-                        options = listOf(GradientType.NONE, GradientType.LINEAR, GradientType.RADIAL),
-                        selected = if (state.gradientType == GradientType.SWEEP) GradientType.LINEAR else state.gradientType,
+                        options = listOf(GradientType.NONE, GradientType.LINEAR, GradientType.RADIAL, GradientType.SWEEP),
+                        selected = state.gradientType,
                         labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
                         onSelect = { vm.updateGradient(state.gradientStart, state.gradientEnd, it) },
                     )
@@ -183,7 +183,7 @@ internal fun QrColorsMediaTab(
                 )
             }
         }
-        if (showMediaRow && (styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard)) {
+        if (showMediaRow && !state.isAscii && (styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (styleDef.supportsBackgroundImage) {
                     QrMediaTile(
@@ -222,7 +222,7 @@ internal fun QrColorsMediaTab(
                         labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
                         onSelect = { vm.updateLogoShape(it) },
                     )
-                    QrLabeledSlider(stringResource(R.string.vf_is_size), "${(state.logoFraction * 100).toInt()}%", state.logoFraction * 100f, 8f..35f, sliderKey = "logo_sz", onValueChange = { vm.updateLogoFraction(it / 100f) })
+                    QrLabeledSlider(stringResource(R.string.vf_is_size), "${(state.logoFraction * 100).toInt()}%", state.logoFraction * 100f, 10f..33f, sliderKey = "logo_sz", onValueChange = { vm.updateLogoFraction(it / 100f) })
                     QrLabeledSlider(stringResource(R.string.vf_qr_opacity), "${(state.logoAlpha * 100).toInt()}%", state.logoAlpha * 100f, 10f..100f, sliderKey = "logo_op", onValueChange = { vm.updateLogoAlpha(it / 100f) })
                     QrLabeledSlider(stringResource(R.string.vf_qr_lbl_border_width), "${state.logoBorderWidth.toInt()}dp", state.logoBorderWidth.coerceIn(0f, 32f), 0f..32f, sliderKey = "logo_bw", onValueChange = { vm.updateLogoBorderWidth(it) })
                     QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_border_color), state.logoBorderColor ?: state.background, Modifier.fillMaxWidth(), onClick = {

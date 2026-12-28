@@ -607,7 +607,7 @@ private fun QrPreviewHeroCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.25f)),
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)),
                 ) {
                     LoadingIndicator(modifier = Modifier.size(if (compact) 24.dp else 36.dp))
                 }
@@ -652,7 +652,7 @@ private fun QrPreviewHeroCard(
                         onClick = onQuickExport,
                         shapes = ButtonDefaults.shapes(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.heightIn(min = 36.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -664,7 +664,7 @@ private fun QrPreviewHeroCard(
                         onClick = onAutoRepair,
                         shapes = ButtonDefaults.shapes(),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.heightIn(min = 36.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(R.string.vf_qr_auto_repair), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
@@ -673,7 +673,7 @@ private fun QrPreviewHeroCard(
                     TextButton(
                         onClick = onToggleScanDetails,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                        modifier = Modifier.heightIn(min = 36.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
                     ) {
                         Text(stringResource(if (state.isScanDetailsExpanded) R.string.vf_qr_hide else R.string.vf_qr_info), style = MaterialTheme.typography.labelSmall)
                     }

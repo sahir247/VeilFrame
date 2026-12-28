@@ -484,20 +484,22 @@ internal fun QrContentTab(
                                 modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             val quickAmounts = remember { listOf(0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 50000, 100000) }
+                            val exactChip = quickAmounts.firstOrNull { kotlin.math.abs(amountNum - it.toFloat()) < 0.001f } ?: -1
                             QrChipStrip(
                                 options = quickAmounts,
-                                selected = if (amountNum <= 0f) 0 else amountNum.toInt(),
+                                selected = if (amountNum <= 0f) 0 else exactChip,
                                 labelOf = { if (it == 0) "Any" else if (it >= 100000) "₹1L" else "₹$it" },
                                 onSelect = { amt ->
                                     vm.updateUpiForm(state.upiVpa, if (amt == 0) "" else amt.toString(), state.upiPayeeName, state.upiNote)
                                     compilePreset(preset)
                                 },
                             )
+                            val sliderMax = MAX_UPI_AMOUNT
                             QrLabeledSlider(
                                 label = stringResource(R.string.vf_qr_quick_amount),
-                                valueText = if (amountNum <= 0f) "Unspecified" else "₹${String.format(Locale.US, "%.0f", amountNum.coerceAtMost(MAX_UPI_AMOUNT))}",
-                                value = amountNum.coerceIn(0f, 10000f),
-                                valueRange = 0f..10000f,
+                                valueText = if (amountNum <= 0f) "Unspecified" else "₹${String.format(Locale.US, "%.0f", amountNum.coerceAtMost(sliderMax))}",
+                                value = amountNum.coerceIn(0f, sliderMax),
+                                valueRange = 0f..sliderMax,
                                 sliderKey = "upi_amount",
                                 onValueChange = { v ->
                                     val amt = if (v < 1f) "" else String.format(Locale.US, "%.0f", v)

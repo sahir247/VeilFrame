@@ -42,7 +42,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -145,8 +148,8 @@ fun QrScannerComposeScreen(
                 onClick = onToggleTorch,
                 shapes = IconButtonDefaults.shapes(),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = if (state.isTorchOn) MaterialTheme.colorScheme.primary else Color(0xCC1A1A1A),
-                    contentColor = if (state.isTorchOn) MaterialTheme.colorScheme.onPrimary else Color.White,
+                    containerColor = if (state.isTorchOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
+                    contentColor = if (state.isTorchOn) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 ),
                 modifier = Modifier.size(48.dp),
             ) {
@@ -169,13 +172,13 @@ fun QrScannerComposeScreen(
             ) {
                 if (isReady) {
                     Surface(
-                        color = Color(0xCC1A1A1A),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
                         shape = CircleShape,
                     ) {
                         Text(
                             text = state.guidanceText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier
                                 .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .semantics { liveRegion = LiveRegionMode.Polite },
@@ -183,7 +186,7 @@ fun QrScannerComposeScreen(
                     }
 
                     Surface(
-                        color = Color(0xCC1A1A1A),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
                         shape = CircleShape,
                     ) {
                         Row(
@@ -199,12 +202,17 @@ fun QrScannerComposeScreen(
                                 TextButton(
                                     onClick = { onSelectZoom(ratio) },
                                     contentPadding = PaddingValues(0.dp),
-                                    modifier = Modifier.size(48.dp),
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics {
+                                            role = Role.RadioButton
+                                            selected = active
+                                        },
                                 ) {
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                                        color = if (active) Color.White else Color.White.copy(alpha = 0.65f),
+                                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }

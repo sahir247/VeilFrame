@@ -276,23 +276,34 @@ object AnimatedMediaHelper {
 
     /**
      * Parses per-frame delay timings from GIF Graphic Control Extension blocks (0x21 0xF9 0x04).
-     * Format: Byte 4 (delay low), Byte 5 (delay high) in hundredths of a second (10ms units).
+     * Streams via a small sliding buffer instead of loading the entire file into memory.
      */
     fun parseGifDelays(file: File): List<Int> {
         val delays = mutableListOf<Int>()
         try {
-            val bytes = file.readBytes()
-            var i = 0
-            while (i < bytes.size - 7) {
-                if (bytes[i] == 0x21.toByte() && bytes[i + 1] == 0xF9.toByte() && bytes[i + 2] == 0x04.toByte()) {
-                    val delayLow = bytes[i + 4].toInt() and 0xFF
-                    val delayHigh = bytes[i + 5].toInt() and 0xFF
-                    val delayHundredths = delayLow or (delayHigh shl 8)
-                    val delayMs = if (delayHundredths > 0) delayHundredths * 10 else 100
-                    delays.add(delayMs.coerceIn(20, 10000))
-                    i += 7
-                } else {
-                    i++
+            java.io.BufferedInputStream(file.inputStream(), 16 * 1024).use { input ->
+                val buf = ByteArray(16 * 1024 + 8)
+                var carried = 0
+                while (true) {
+                    val read = input.read(buf, carried, buf.size - carried)
+                    if (read <= 0) break
+                    val total = carried + read
+                    var i = 0
+                    val limit = total - 7
+                    while (i < limit) {
+                        if (buf[i] == 0x21.toByte() && buf[i + 1] == 0xF9.toByte() && buf[i + 2] == 0x04.toByte()) {
+                            val delayLow = buf[i + 4].toInt() and 0xFF
+                            val delayHigh = buf[i + 5].toInt() and 0xFF
+                            val delayHundredths = delayLow or (delayHigh shl 8)
+                            val delayMs = if (delayHundredths > 0) delayHundredths * 10 else 100
+                            delays.add(delayMs.coerceIn(20, 10000))
+                            i += 7
+                        } else {
+                            i++
+                        }
+                    }
+                    carried = (total - i).coerceIn(0, 7)
+                    if (carried > 0) System.arraycopy(buf, total - carried, buf, 0, carried)
                 }
             }
         } catch (_: Throwable) {
@@ -301,16 +312,52 @@ object AnimatedMediaHelper {
     }
 
     /**
-     * Parses per-frame delay timings from WebP ANMF (Animation Frame) chunks.
-     * WebP container format: RIFF....WEBP chunks.
-     * ANMF chunk payload offset 12..14 is uint24 frame duration in milliseconds.
+     * Parses per-frame delay timings from WebP ANMF (Animation Frame) chunks by seeking
+     * directly between RIFF chunks rather than reading the entire file into memory.
      */
     fun parseWebpDelays(file: File): List<Int> {
-        return try {
-            parseWebpDelays(file.readBytes())
+        val delays = mutableListOf<Int>()
+        try {
+            java.io.RandomAccessFile(file, "r").use { raf ->
+                val len = raf.length()
+                if (len < 12L) return emptyList()
+                val header = ByteArray(12)
+                raf.readFully(header)
+                if (header[0] != 'R'.code.toByte() || header[1] != 'I'.code.toByte() ||
+                    header[2] != 'F'.code.toByte() || header[3] != 'F'.code.toByte() ||
+                    header[8] != 'W'.code.toByte() || header[9] != 'E'.code.toByte() ||
+                    header[10] != 'B'.code.toByte() || header[11] != 'P'.code.toByte()
+                ) return emptyList()
+                val chunkHeader = ByteArray(8)
+                val anmfPrefix = ByteArray(16)
+                var offset = 12L
+                while (offset <= len - 8L) {
+                    raf.seek(offset)
+                    raf.readFully(chunkHeader)
+                    val chunkFourCC = String(chunkHeader, 0, 4, Charsets.US_ASCII)
+                    val chunkSize = ((chunkHeader[4].toInt() and 0xFF) or
+                        ((chunkHeader[5].toInt() and 0xFF) shl 8) or
+                        ((chunkHeader[6].toInt() and 0xFF) shl 16) or
+                        ((chunkHeader[7].toInt() and 0xFF) shl 24)).toLong() and 0xFFFFFFFFL
+                    val payloadOffset = offset + 8L
+                    if (chunkSize > len - payloadOffset) return emptyList()
+                    if (chunkFourCC == "ANMF" && chunkSize >= 16L) {
+                        raf.readFully(anmfPrefix)
+                        val durLow = anmfPrefix[12].toInt() and 0xFF
+                        val durMid = anmfPrefix[13].toInt() and 0xFF
+                        val durHigh = anmfPrefix[14].toInt() and 0xFF
+                        val durationMs = durLow or (durMid shl 8) or (durHigh shl 16)
+                        delays.add(if (durationMs > 0) durationMs.coerceIn(10, 10000) else 100)
+                    }
+                    val next = payloadOffset + chunkSize + (chunkSize and 1L)
+                    if (next <= offset || next > len) return emptyList()
+                    offset = next
+                }
+            }
         } catch (_: Throwable) {
-            emptyList()
+            return emptyList()
         }
+        return delays
     }
 
     fun parseWebpDelays(bytes: ByteArray): List<Int> {

@@ -1250,12 +1250,19 @@ class QrStudioViewModelExportValidationTest {
         val bmp2 = createTestBitmap()
         val frames = listOf(QrFrame(bmp1, 100), QrFrame(bmp2, 100))
 
+        vm.updateStyle(QrStyle.IMAGE)
         vm.updateAnimatedFrames(frames)
         val design = vm.buildDesignFromState(vm.state.value)
 
         assertTrue(design.imageSource.isAnimated)
         assertEquals(2, design.imageSource.animatedFrames?.size)
         assertTrue(AnimatedQrGenerator.isDesignAnimated(design))
+
+        // Styles that do not support source images must not leak animated source frames into QrDesign.
+        vm.updateStyle(QrStyle.BASIC)
+        val basicDesign = vm.buildDesignFromState(vm.state.value)
+        assertFalse(basicDesign.imageSource.isAnimated)
+        assertNull(basicDesign.imageSource.source)
     }
 
     @Test

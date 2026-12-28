@@ -108,7 +108,7 @@ internal fun QrStyleTab(
                         checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 48.dp)
                         .semantics { role = Role.RadioButton },
                 ) {
                     Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
@@ -154,14 +154,14 @@ internal fun QrStyleTab(
                                 FilledTonalButton(
                                     onClick = { vm.applyImageReferencePreset() },
                                     shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
                                     Text(stringResource(R.string.vf_qr_sample_tone), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { vm.applyImageStandardEfDefaults() },
                                     shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
                                     Text(stringResource(R.string.vf_qr_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
@@ -480,7 +480,7 @@ internal fun QrStyleTab(
                                 FilledTonalButton(
                                     onClick = { vm.randomizeResampleSeed() },
                                     shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) {
                                     Text(stringResource(R.string.vf_qr_randomize_seed))
                                 }

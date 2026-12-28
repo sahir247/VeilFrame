@@ -1067,22 +1067,23 @@ object QrExporter {
         context: Context,
         content: String,
         design: QrDesign = QrDesign(),
-        format: QrOutputFormat = QrOutputFormat.Png
+        format: QrOutputFormat = QrOutputFormat.Png,
+        mode: GenerationMode? = null,
     ): QrOutputResult<Uri> {
         if (content.isBlank()) {
             return QrOutputResult.Failure(QrError.Input.EmptyContent)
         }
 
         val materializedDesign = com.veilframe.app.qr.image.ImageSourceLoader.materializeDesign(context, design)
-        val mode = QrGenerator.defaultModeFor(materializedDesign)
-        val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, mode)
+        val effectiveMode = mode ?: QrGenerator.defaultModeFor(materializedDesign)
+        val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, effectiveMode)
 
         if (format is QrOutputFormat.Png || format is QrOutputFormat.Jpeg || format is QrOutputFormat.Pdf) {
-            return saveStatic(context, content, effectiveDesign, mode, format)
+            return saveStatic(context, content, effectiveDesign, effectiveMode, format)
         }
 
         val matrix = try {
-            QrGenerator.generateMatrix(content, effectiveDesign, mode)
+            QrGenerator.generateMatrix(content, effectiveDesign, effectiveMode)
         } catch (t: Throwable) {
             return QrOutputResult.Failure(QrError.fromThrowable(t))
         }

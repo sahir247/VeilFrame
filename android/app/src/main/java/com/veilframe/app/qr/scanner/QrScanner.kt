@@ -684,13 +684,15 @@ class QrScanner(
                     }
                 } catch (_: Exception) {}
 
-                // Stage 3: Full-resolution pass
-                try {
-                    val stage3Result = decodeInternal(bitmap)
-                    if (stage3Result != null) {
-                        return stage3Result
-                    }
-                } catch (_: Exception) {}
+                // Stage 3: Full-resolution pass capped to avoid giant IntArray allocations
+                if (bitmap.width.toLong() * bitmap.height.toLong() <= 4_194_304L) {
+                    try {
+                        val stage3Result = decodeInternal(bitmap)
+                        if (stage3Result != null) {
+                            return stage3Result
+                        }
+                    } catch (_: Exception) {}
+                }
             }
 
             return null
