@@ -96,6 +96,8 @@ internal fun HtmlViewerPane(
     landscape: Boolean = false,
     initialAllowNetwork: Boolean = false,
     initialAllowScripts: Boolean = true,
+    initialNetworkDecided: Boolean = false,
+    onNetworkDecision: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val savePng = rememberHtmlImageSave(document)
@@ -109,9 +111,9 @@ internal fun HtmlViewerPane(
     var allowNetwork by remember(document) { mutableStateOf(initialAllowNetwork) }
     var desktopView by remember(document) { mutableStateOf(true) }
     var textZoom by remember(document) { mutableIntStateOf(100) }
-    var networkDecisionMade by remember(document) { mutableStateOf(initialAllowNetwork) }
+    var networkDecisionMade by remember(document) { mutableStateOf(initialAllowNetwork || initialNetworkDecided) }
     var showNetworkPrompt by remember(document) {
-        mutableStateOf(!initialAllowNetwork && (initialNetwork?.needed == true))
+        mutableStateOf(!networkDecisionMade && (initialNetwork?.needed == true))
     }
     LaunchedEffect(document, detectedNetwork) {
         if (!allowNetwork && !networkDecisionMade && detectedNetwork.needed) {
@@ -128,76 +130,15 @@ internal fun HtmlViewerPane(
         (detectedNetwork.hosts + runtimeBlockedHosts).distinct()
     }
 
+    fun decideNetwork(allow: Boolean) {
+        allowNetwork = allow
+        networkDecisionMade = true
+        showNetworkPrompt = false
+        onNetworkDecision(allow)
+    }
+
     if (showNetworkPrompt && !allowNetwork) {
-        val detail = when {
-            allHosts.isNotEmpty() && detectedNetwork.hasDynamicRequests ->
-                allHosts.joinToString("\n") + "\n" + stringResource(R.string.vf_html_net_dynamic)
-            allHosts.isNotEmpty() -> allHosts.joinToString("\n")
-            else -> stringResource(R.string.vf_html_net_dynamic)
-        }
-        AlertDialog(
-            onDismissRequest = {
-                networkDecisionMade = true
-                showNetworkPrompt = false
-            },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_lock_open),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-            },
-            title = {
-                Text(
-                    text = stringResource(R.string.vf_html_net_title),
-                    style = MaterialTheme.typography.headlineSmallEmphasized,
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = stringResource(R.string.vf_html_net_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = detail,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        allowNetwork = true
-                        networkDecisionMade = true
-                        showNetworkPrompt = false
-                        sequence++
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                ) {
-                    Text(stringResource(R.string.vf_html_net_allow))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        networkDecisionMade = true
-                        showNetworkPrompt = false
-                    },
-                ) {
-                    Text(stringResource(R.string.vf_html_net_keep_offline))
-                }
-            },
-        )
+        HtmlInternetPrompt(allHosts, detectedNetwork.hasDynamicRequests, ::decideNetwork)
     }
 
     key(document, scripts, allowNetwork, desktopView, sequence) {
@@ -422,8 +363,7 @@ internal fun HtmlViewerPane(
                                         onClick = {
                                             menuExpanded = false
                                             if (allowNetwork) {
-                                                allowNetwork = false
-                                                networkDecisionMade = true
+                                                decideNetwork(false)
                                             } else {
                                                 showNetworkPrompt = true
                                             }
@@ -801,8 +741,7 @@ internal fun HtmlViewerPane(
                             showControlsSheet = false
                             showNetworkPrompt = true
                         } else {
-                            allowNetwork = false
-                            networkDecisionMade = true
+                            decideNetwork(false)
                         }
                     },
                 )

@@ -37,9 +37,9 @@
     <string name="vf_html_net_allow_short">Allow</string>
     <string name="vf_html_open_files_short">Link files</string>
     <string name="vf_html_net_title">Allow internet access?</string>
-    <string name="vf_html_net_message">This HTML document requests external resources. Allow HTTPS requests for this document only, or keep it offline? Local files, app data, and private IPs remain blocked.</string>
-    <string name="vf_html_net_dynamic">Dynamic script network requests</string>
-    <string name="vf_html_net_allow">Allow HTTPS</string>
+    <string name="vf_html_net_message">This page wants to connect to the internet. If you allow it, the page can send information from the files you linked. Only allow this for a page you trust. Your choice applies to this page only.</string>
+    <string name="vf_html_net_dynamic">Scripts may contact other websites</string>
+    <string name="vf_html_net_allow">Allow internet</string>
     <string name="vf_html_net_keep_offline">Keep offline</string>
     <string name="vf_html_missing">Some linked files were not found.</string>
     <string name="vf_html_print_error">Printing is unavailable. Try HTML to PDF in PDF Studio.</string>
@@ -48,7 +48,7 @@
     <string name="vf_html_retry">Retry</string>
     <string name="vf_html_retry_no_js">Reload without JS</string>
     <string name="vf_html_timeout">The document took too long to load. Try reloading with JavaScript off.</string>
-    <string name="vf_html_pick_hint">Open one HTML, HTM or XHTML file. You can choose linked images, fonts, CSS and scripts separately.</string>
+    <string name="vf_html_pick_hint">Open one HTML, HTM or XHTML file. We’ll check whether it needs other files.</string>
     <string name="vf_html_choose_assets">Choose linked files</string>
     <string name="vf_html_paste">Use pasted markup</string>
     <string name="vf_html_files">%1$s - %2$d linked files selected</string>
@@ -61,4 +61,21 @@
     <string name="vf_html_saved_png">PNG saved</string>
     <string name="vf_html_png_error">Could not save this PNG.</string>
     <string name="vf_html_png_only">Only embedded PNG downloads up to 6 MB are supported.</string>
+    <string name="vf_html_files_title">This page needs other files</string>
+    <string name="vf_html_files_message">Pictures, fonts or parts of the page may be missing without them.</string>
+    <string name="vf_html_auto">Auto (recommended)</string>
+    <string name="vf_html_auto_desc">Choose the folder containing this page. VeilFrame will find the files it needs.</string>
+    <string name="vf_html_manual">Choose files myself</string>
+    <string name="vf_html_manual_desc">Select one or more files, even from a different folder.</string>
+    <string name="vf_html_skip">Continue without missing files</string>
+    <string name="vf_html_skip_desc">Use only what is already loaded.</string>
+    <string name="vf_html_show_files">Show file names</string>
+    <string name="vf_html_hide_files">Hide file names</string>
+    <string name="vf_html_folder">Choose folder</string>
+    <string name="vf_html_pick_files">Choose files</string>
+    <string name="vf_html_continue_files">Continue</string>
+    <string name="vf_html_finding">Loading linked files…</string>
+    <string name="vf_html_partial">Some files were found. Choose the remaining files or continue without them.</string>
+    <string name="vf_html_no_matches">No matching files found. Check the folder or choose files by name.</string>
+    <string name="vf_html_link_failed">Couldn’t load these files. Try another folder or choose files manually.</string>
 </resources>

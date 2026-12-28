@@ -21,18 +21,35 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import kotlinx.coroutines.CancellationException
 
+// A rotation must not re-read the provider, drop linked files or ask for consent twice.
+// Only the original URI goes in saved instance state, never the page bytes or an online grant.
+internal class HtmlViewerSession : ViewModel() {
+    var selection by mutableStateOf<Uri?>(null)
+    var document by mutableStateOf<HtmlDocument?>(null)
+    var internet by mutableStateOf<Boolean?>(null)
+    var setup by mutableStateOf(false)
+    var manageFiles by mutableStateOf(false)
+
+    fun select(uri: Uri) {
+        document = null
+        setup = false
+        manageFiles = false
+        internet = null
+        selection = uri
+    }
+}
+
 /** File managers supply a temporary read grant, never a filesystem path. */
 class HtmlViewerActivity : ComponentActivity() {
-    private var selection by mutableStateOf(emptyList<Uri>())
+    private val session by lazy { ViewModelProvider(this)[HtmlViewerSession::class.java] }
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) selection = listOf(uri)
-    }
-    private val assets = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { linked ->
-        if (linked.isNotEmpty() && selection.isNotEmpty()) selection = selection.take(1) + linked
+        if (uri != null) session.select(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,7 +61,7 @@ class HtmlViewerActivity : ComponentActivity() {
             finish()
             return
         }
-        selection = savedInstanceState?.getParcelableArrayList("files", Uri::class.java) ?: listOf(uri)
+        if (session.selection == null) session.select(savedInstanceState?.getParcelable("html", Uri::class.java) ?: uri)
         setContentView(ComposeView(this).apply {
             setContent {
                 VeilFrameExpressiveTheme {
@@ -57,24 +74,18 @@ class HtmlViewerActivity : ComponentActivity() {
                         }
                     }
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        val files = selection
-                        var document by remember(files) { mutableStateOf<HtmlDocument?>(null) }
-                        var error by remember(files) { mutableStateOf<String?>(null) }
-                        LaunchedEffect(files) {
+                        val selected = session.selection ?: return@Surface
+                        var document by session::document
+                        var error by remember(selected) { mutableStateOf<String?>(null) }
+                        var setup by session::setup
+                        var manageFiles by session::manageFiles
+                        var internet by session::internet
+                        LaunchedEffect(selected, document == null) {
+                            if (document != null) return@LaunchedEffect
                             try {
-                                val page = HtmlDocument.read(applicationContext, files.take(1))
-                                document = if (files.size == 1) page else {
-                                    try {
-                                        HtmlDocument.attachAssets(applicationContext, page, files.drop(1))
-                                    } catch (cancelled: CancellationException) {
-                                        throw cancelled
-                                    } catch (failure: Exception) {
-                                        android.widget.Toast.makeText(applicationContext, failure.message
-                                            ?: getString(R.string.vf_html_read_error), android.widget.Toast.LENGTH_LONG).show()
-                                        selection = files.take(1)
-                                        page
-                                    }
-                                }
+                                val loaded = HtmlDocument.read(applicationContext, listOf(selected))
+                                setup = loaded.ensureNetworkInfo().setupStep() != HtmlSetupStep.DONE
+                                document = loaded
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
@@ -83,9 +94,22 @@ class HtmlViewerActivity : ComponentActivity() {
                         }
                         val open = { picker.launch(HtmlDocument.pickerTypes) }
                         val page = document
-                        if (page != null) {
+                        if (page != null && (setup || manageFiles)) {
+                            // Keep the WebView out of composition until both decisions are complete.
+                            HtmlFileSetup(page, forceFiles = manageFiles, onCancel = {
+                                if (manageFiles) manageFiles = false else finish()
+                            }) { resolved, allowed ->
+                                document = resolved
+                                internet = allowed
+                                setup = false
+                                manageFiles = false
+                            }
+                        } else if (page != null) {
                             HtmlViewerPane(page, onClose = ::finish, onOpen = open,
-                                onAssets = { assets.launch(HtmlDocument.assetTypes) })
+                                onAssets = { manageFiles = true },
+                                initialAllowNetwork = internet == true,
+                                initialNetworkDecided = internet != null,
+                                onNetworkDecision = { internet = it })
                         } else {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -164,7 +188,7 @@ class HtmlViewerActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        if (selection.size <= 65) outState.putParcelableArrayList("files", ArrayList(selection))
+        outState.putParcelable("html", session.selection)
         super.onSaveInstanceState(outState)
     }
 }

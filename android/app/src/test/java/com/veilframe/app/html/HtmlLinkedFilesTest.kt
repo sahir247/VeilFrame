@@ -5,6 +5,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HtmlLinkedFilesTest {
+    @Test fun onlyOneDecisionAtATimeAndResolvedPagesGetCheckedAgain() = runBlocking {
+        val offline = HtmlDocument("<h1>Hello</h1>")
+        assertEquals(HtmlSetupStep.DONE, offline.ensureNetworkInfo().setupStep())
+        val both = HtmlDocument("""<img src="logo.png"><script src="https://example.com/app.js"></script>""")
+        val info = both.ensureNetworkInfo()
+        assertEquals(HtmlSetupStep.FILES, info.setupStep())
+        assertEquals(HtmlSetupStep.INTERNET, info.setupStep(filesDecided = true))
+        val local = HtmlDocument("""<link rel="stylesheet" href="app.css">""")
+        assertEquals(HtmlSetupStep.FILES, local.ensureNetworkInfo().setupStep())
+        assertEquals(HtmlSetupStep.DONE, local.ensureNetworkInfo().setupStep(filesDecided = true))
+        val updated = HtmlLinkedFiles.collect(local) { _, _ ->
+            "@import 'https://example.com/font.css';".toByteArray()
+        }
+        assertEquals(HtmlSetupStep.INTERNET, updated.ensureNetworkInfo().setupStep())
+    }
+
     @Test fun standaloneDocumentsAndOrdinaryLinksNeedNoSetup() {
         val page = HtmlDocument("""
             <a href="cover.png">link</a><!-- <img src="hidden.jpg"> -->
