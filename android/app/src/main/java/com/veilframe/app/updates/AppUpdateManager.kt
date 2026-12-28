@@ -270,6 +270,112 @@ class AppUpdateManager(
                 onLog = onLog
             )
         }
+
+        internal data class VerifiedUpdateIdentity(
+            val versionCode: Long,
+            val versionName: String,
+            val tagName: String,
+            val apkName: String,
+            val expectedSha256: String,
+            val changelog: String,
+        )
+
+        internal data class ResolvedUpdateSelection(
+            val versionCode: Long,
+            val versionName: String,
+            val tagName: String,
+            val apkName: String,
+            val downloadUrl: String,
+            val expectedSha256: String,
+            val changelog: String,
+            val assetSizeBytes: Long,
+            val sha256SumsUrl: String,
+        )
+
+        internal fun parseVerifiedIdentity(manifestJson: JSONObject): VerifiedUpdateIdentity? {
+            val code = manifestJson.optLong("versionCode", 0L)
+            val versionName = manifestJson.optString("versionName", "").trim()
+            if (code <= 0L || versionName.isEmpty()) return null
+            val tagName = manifestJson.optString("tag", "v$versionName").trim()
+            val apkName = manifestJson.optString("apk", "").trim()
+            val sha = manifestJson.optString("sha256", "").trim().lowercase(Locale.ROOT)
+                .takeIf { it.matches(Regex("^[a-f0-9]{64}$")) }.orEmpty()
+            val changelogArr = manifestJson.optJSONArray("changelog")
+            val changelog = if (changelogArr != null) {
+                (0 until changelogArr.length()).joinToString("\n") { "• ${changelogArr.getString(it)}" }
+            } else {
+                ""
+            }
+            return VerifiedUpdateIdentity(
+                versionCode = code,
+                versionName = versionName,
+                tagName = tagName,
+                apkName = apkName,
+                expectedSha256 = sha,
+                changelog = changelog,
+            )
+        }
+
+        /** Pick one atomic verified identity, preferring the higher signed Android versionCode. */
+        internal fun selectSignedIdentity(
+            mainManifest: VerifiedUpdateIdentity?,
+            releaseManifest: VerifiedUpdateIdentity?,
+        ): VerifiedUpdateIdentity? = when {
+            mainManifest != null && releaseManifest != null ->
+                if (releaseManifest.versionCode >= mainManifest.versionCode) releaseManifest else mainManifest
+            releaseManifest != null -> releaseManifest
+            else -> mainManifest
+        }
+
+        internal fun resolveReleaseAssetSelection(
+            identity: VerifiedUpdateIdentity?,
+            releaseTagName: String,
+            releaseBodyChangelog: String,
+            assets: org.json.JSONArray?,
+            onLog: ((String) -> Unit)? = null,
+        ): ResolvedUpdateSelection {
+            val apkName = identity?.apkName.orEmpty().ifBlank { "VeilFrame-android-arm64-v8a.apk" }
+            var downloadUrl = ""
+            var assetSizeBytes = 0L
+            var releaseAssetSha256 = ""
+            var sha256SumsUrl = ""
+
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.getJSONObject(i)
+                    val name = asset.optString("name", "")
+                    val url = asset.optString("browser_download_url", "")
+                    if (name.equals(apkName, ignoreCase = true)) {
+                        downloadUrl = url
+                        assetSizeBytes = asset.optLong("size", 0L)
+                        val rawDigest = asset.optString("digest", "").trim()
+                        releaseAssetSha256 = rawDigest.removePrefix("sha256:").lowercase(Locale.ROOT)
+                        if (releaseAssetSha256.isNotEmpty() &&
+                            !releaseAssetSha256.matches(Regex("^[a-f0-9]{64}$"))) {
+                            onLog?.invoke("[SEC] GitHub release asset supplied a malformed SHA-256 digest; ignoring asset digest.")
+                            releaseAssetSha256 = ""
+                        }
+                    } else if (name.endsWith(".apk", ignoreCase = true)) {
+                        onLog?.invoke("[SEC] Ignoring non-target APK release asset: $name")
+                    } else if (name.equals("SHA256SUMS.txt", ignoreCase = true)) {
+                        sha256SumsUrl = url
+                    }
+                }
+            }
+
+            val expectedSha = identity?.expectedSha256?.takeIf { it.isNotEmpty() } ?: releaseAssetSha256
+            return ResolvedUpdateSelection(
+                versionCode = identity?.versionCode ?: 0L,
+                versionName = identity?.versionName.orEmpty().ifBlank { releaseTagName.removePrefix("v").trim() },
+                tagName = identity?.tagName.orEmpty().ifBlank { releaseTagName },
+                apkName = apkName,
+                downloadUrl = downloadUrl,
+                expectedSha256 = expectedSha,
+                changelog = identity?.changelog.orEmpty().ifBlank { releaseBodyChangelog },
+                assetSizeBytes = assetSizeBytes,
+                sha256SumsUrl = sha256SumsUrl,
+            )
+        }
     }
 
     private var pendingInstallApk: File? = null
@@ -409,65 +515,71 @@ class AppUpdateManager(
                 val installedVersionCode: Long =
                     activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
 
-                // 1. Fetch update.json
-                var remoteVersionCode = 0L
-                var remoteVersionName = ""
-                var remoteTagName = ""
-                var manifestApkName = ""
-                var apkDownloadUrl = ""
-                var apkExpectedSha256 = ""
-                var releaseChangelog = ""
-                var assetSizeBytes = 0L
-                var sha256SumsUrl = ""
-                var releaseAssetSha256 = ""
+                var mainManifest: VerifiedUpdateIdentity? = null
+                var manifestSignatureRejected = false
+                var releaseManifest: VerifiedUpdateIdentity? = null
+                var releaseTagName = ""
+                var releaseBodyChangelog = ""
+                var releaseAssetsJson: org.json.JSONArray? = null
 
+                // 1. Fetch main/android/update.json (accepted only when Ed25519 signature is valid)
                 val manifestUrlStr = "https://raw.githubusercontent.com/sahir247/VeilFrame/main/android/update.json"
                 if (isAllowedUpdateUrl(manifestUrlStr)) {
                     try {
-                    val manifestConn = (URL(manifestUrlStr).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 10000
-                        setRequestProperty("User-Agent", com.veilframe.app.util.AppVersionProvider.getUserAgent(activity))
-                        setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
-                        setRequestProperty("Pragma", "no-cache")
-                    }
-                    try {
-                        if (manifestConn.responseCode in 200..299) {
-                            val jsonStr = manifestConn.inputStream.bufferedReader().use { it.readText() }
-                            val manifestJson = JSONObject(jsonStr)
-                            val sigStatus = checkManifestSignature(manifestJson, onLog)
-                            if (!shouldAcceptManifestSignatureStatus(sigStatus)) {
-                                val reason = if (sigStatus is ManifestSignatureStatus.Invalid) {
-                                    "Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering."
+                        val manifestConn = (URL(manifestUrlStr).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 10000
+                            readTimeout = 10000
+                            setRequestProperty("User-Agent", com.veilframe.app.util.AppVersionProvider.getUserAgent(activity))
+                            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                            setRequestProperty("Pragma", "no-cache")
+                        }
+                        try {
+                            if (manifestConn.responseCode in 200..299) {
+                                val jsonStr = manifestConn.inputStream.bufferedReader().use { it.readText() }
+                                val manifestJson = JSONObject(jsonStr)
+                                val sigStatus = checkManifestSignature(manifestJson, onLog)
+                                if (!shouldAcceptManifestSignatureStatus(sigStatus)) {
+                                    val reason = if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                        "Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering."
+                                    } else {
+                                        "Update manifest missing required Ed25519 signature! Refusing unsigned manifest metadata."
+                                    }
+                                    onLog("[SEC] CRITICAL: $reason")
+                                    if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                        manifestSignatureRejected = true
+                                    }
                                 } else {
-                                    "Update manifest missing required Ed25519 signature! Refusing unsigned manifest metadata."
-                                }
-                                onLog("[SEC] CRITICAL: $reason")
-                                if (sigStatus is ManifestSignatureStatus.Invalid) {
-                                    return@launch
-                                }
-                            } else {
-                                onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
-                                remoteVersionCode = manifestJson.optLong("versionCode", 0L)
-                                remoteVersionName = manifestJson.optString("versionName", "").trim()
-                                remoteTagName = manifestJson.optString("tag", if (remoteVersionName.isNotEmpty()) "v$remoteVersionName" else "").trim()
-                                manifestApkName = manifestJson.optString("apk", "").trim()
-                                apkExpectedSha256 = manifestJson.optString("sha256", "").trim().lowercase(Locale.ROOT)
-                                val changelogArr = manifestJson.optJSONArray("changelog")
-                                if (changelogArr != null) {
-                                    releaseChangelog = (0 until changelogArr.length()).joinToString("\n") { "• ${changelogArr.getString(it)}" }
+                                    onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
+                                    mainManifest = parseVerifiedIdentity(manifestJson)
                                 }
                             }
+                        } finally {
+                            manifestConn.disconnect()
                         }
-                    } finally {
-                        manifestConn.disconnect()
+                    } catch (e: Exception) {
+                        onLog("[WARN] Manifest fetch notice: ${e.message}")
                     }
-                } catch (e: Exception) {
-                    onLog("[WARN] Manifest fetch notice: ${e.message}")
-                }
                 }
 
-                // 2. Query GitHub Releases
+                // R04: Explicit outcome on invalid main manifest signature (spinner always cleared in finally).
+                if (manifestSignatureRejected) {
+                    withContext(Dispatchers.Main) {
+                        if (activity.isFinishing || activity.isDestroyed) return@withContext
+                        setUpdateProgressVisibility(false)
+                        setUpdateStatusText(
+                            "Update check blocked: Invalid manifest signature",
+                            activity.getColor(R.color.vf_accent_amber),
+                        )
+                        if (isUserInitiated) {
+                            showSecurityAlertDialog(
+                                "Update Blocked: The remote update manifest failed Ed25519 signature verification."
+                            )
+                        }
+                    }
+                    return@launch
+                }
+
+                // 2. Query GitHub Releases — R03: resolve ONE signed release identity BEFORE selecting APK assets.
                 val releaseApiUrl = "https://api.github.com/repos/sahir247/VeilFrame/releases/latest"
                 if (isAllowedUpdateUrl(releaseApiUrl)) {
                     val releaseConn = (URL(releaseApiUrl).openConnection() as HttpURLConnection).apply {
@@ -476,94 +588,72 @@ class AppUpdateManager(
                         connectTimeout = 10000
                         readTimeout = 10000
                     }
+                    try {
+                        if (releaseConn.responseCode in 200..299) {
+                            val releaseStr = releaseConn.inputStream.bufferedReader().use { it.readText() }
+                            val releaseJson = JSONObject(releaseStr)
+                            releaseTagName = releaseJson.optString("tag_name", "").trim()
+                            releaseBodyChangelog = releaseJson.optString("body", "Bug fixes and performance improvements.")
+                            releaseAssetsJson = releaseJson.optJSONArray("assets")
 
-                    if (releaseConn.responseCode in 200..299) {
-                        val releaseStr = releaseConn.inputStream.bufferedReader().use { it.readText() }
-                        val releaseJson = JSONObject(releaseStr)
-                        val ghTagName = releaseJson.optString("tag_name", "").trim()
-                        if (remoteTagName.isEmpty()) {
-                            remoteTagName = ghTagName
-                        }
-                        if (remoteVersionName.isEmpty()) {
-                            remoteVersionName = ghTagName.removePrefix("v").trim()
-                        }
-                        if (releaseChangelog.isEmpty()) {
-                            releaseChangelog = releaseJson.optString("body", "Bug fixes and performance improvements.")
-                        }
-
-                        if (remoteVersionCode <= 0L) {
-                            val parts = remoteVersionName.split(".")
-                            if (parts.size >= 3) {
-                                val maj = (parts[0].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
-                                val min = (parts[1].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
-                                val pat = (parts[2].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
-                                remoteVersionCode = maj * 1_000_000L + min * 1_000L + pat
-                            }
-                        }
-
-                        val assets = releaseJson.optJSONArray("assets")
-                        if (assets != null) {
-                            val requestedApkName = manifestApkName.ifBlank { "VeilFrame-android-arm64-v8a.apk" }
-                            for (i in 0 until assets.length()) {
-                                val asset = assets.getJSONObject(i)
-                                val name = asset.optString("name", "")
-                                val downloadUrl = asset.optString("browser_download_url", "")
-                                if (name.equals(requestedApkName, ignoreCase = true)) {
-                                    apkDownloadUrl = downloadUrl
-                                    manifestApkName = name
-                                    assetSizeBytes = asset.optLong("size", 0L)
-                                    val rawDigest = asset.optString("digest", "").trim()
-                                    releaseAssetSha256 = rawDigest.removePrefix("sha256:").lowercase(Locale.ROOT)
-                                    if (releaseAssetSha256.isNotEmpty() &&
-                                        !releaseAssetSha256.matches(Regex("^[a-f0-9]{64}$"))) {
-                                        onLog("[SEC] GitHub release asset supplied a malformed SHA-256 digest; ignoring asset digest.")
-                                        releaseAssetSha256 = ""
-                                    }
-                                } else if (name.endsWith(".apk", ignoreCase = true)) {
-                                    onLog("[SEC] Ignoring non-target APK release asset: $name")
-                                } else if (name.equals("SHA256SUMS.txt", ignoreCase = true)) {
-                                    sha256SumsUrl = downloadUrl
-                                } else if (name.equals("update.json", ignoreCase = true)) {
-                                    try {
-                                        if (isAllowedUpdateUrl(downloadUrl)) {
+                            // Pass 1: find and verify release-asset update.json before inspecting APK names.
+                            releaseAssetsJson?.let { assets ->
+                                for (i in 0 until assets.length()) {
+                                    val asset = assets.getJSONObject(i)
+                                    val name = asset.optString("name", "")
+                                    val downloadUrl = asset.optString("browser_download_url", "")
+                                    if (name.equals("update.json", ignoreCase = true) && isAllowedUpdateUrl(downloadUrl)) {
+                                        try {
                                             val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
                                                 connectTimeout = 8000
                                                 readTimeout = 8000
                                             }
-                                            if (conn.responseCode in 200..299) {
-                                                val rJson = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                                                if (verifyManifestSignature(rJson)) {
-                                                    onLog("[SEC] Verified signed manifest from immutable release asset update.json via Ed25519.")
-                                                    val assetVersionCode = rJson.optLong("versionCode", 0L)
-                                                    if (assetVersionCode > 0L) {
-                                                        remoteVersionCode = assetVersionCode
+                                            try {
+                                                if (conn.responseCode in 200..299) {
+                                                    val rJson = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                                                    if (verifyManifestSignature(rJson, onLog)) {
+                                                        onLog("[SEC] Verified signed manifest from immutable release asset update.json via Ed25519.")
+                                                        releaseManifest = parseVerifiedIdentity(rJson)
+                                                    } else {
+                                                        onLog("[SEC] Release asset update.json signature verification failed.")
                                                     }
-                                                    val assetVersionName = rJson.optString("versionName", "").trim()
-                                                    if (assetVersionName.isNotEmpty()) {
-                                                        remoteVersionName = assetVersionName
-                                                    }
-                                                    val releaseAssetSha = rJson.optString("sha256", "").trim().lowercase(Locale.ROOT)
-                                                    if (releaseAssetSha.matches(Regex("^[a-fA-F0-9]{64}$"))) {
-                                                        apkExpectedSha256 = releaseAssetSha
-                                                    }
-                                                } else {
-                                                    onLog("[SEC] Release asset update.json signature verification failed.")
                                                 }
+                                            } finally {
+                                                conn.disconnect()
                                             }
-                                        }
-                                    } catch (_: Exception) {}
+                                        } catch (_: Exception) {}
+                                        break
+                                    }
                                 }
                             }
                         }
+                    } finally {
+                        releaseConn.disconnect()
                     }
                 }
 
-                // Only fall back to GitHub's release asset digest when no Ed25519-signed manifest checksum exists.
-                if (apkExpectedSha256.isBlank() && releaseAssetSha256.isNotEmpty()) {
-                    apkExpectedSha256 = releaseAssetSha256
-                }
+                // R03: Select a single atomic signed identity (preferring newer verified manifest).
+                val chosenIdentity = selectSignedIdentity(mainManifest, releaseManifest)
+                // R04: Do NOT synthesize fake versionCodes (e.g. 2,003,002) from semver tags.
+                val resolved = resolveReleaseAssetSelection(
+                    identity = chosenIdentity,
+                    releaseTagName = releaseTagName,
+                    releaseBodyChangelog = releaseBodyChangelog,
+                    assets = releaseAssetsJson,
+                    onLog = onLog,
+                )
 
-                if (apkDownloadUrl.isBlank()) {
+                val remoteVersionCode = resolved.versionCode
+                val remoteVersionName = resolved.versionName
+                val remoteTagName = resolved.tagName
+                val manifestApkName = resolved.apkName
+                val apkDownloadUrl = resolved.downloadUrl
+                var apkExpectedSha256 = resolved.expectedSha256
+                val releaseChangelog = resolved.changelog
+                val assetSizeBytes = resolved.assetSizeBytes
+                val sha256SumsUrl = resolved.sha256SumsUrl
+
+                if (apkDownloadUrl.isBlank() && releaseAssetsJson != null) {
                     onLog("[SEC] No release APK exactly matched manifest target '$manifestApkName'. Refusing to select another APK.")
                 }
 
@@ -575,17 +665,18 @@ class AppUpdateManager(
                                 connectTimeout = 8000
                                 readTimeout = 8000
                             }
-                            if (shaConn.responseCode in 200..299) {
-                                val sumsText = shaConn.inputStream.bufferedReader().use { it.readText() }
-                                for (line in sumsText.lines()) {
-                                    val trimmed = line.trim()
-                                    if (trimmed.isEmpty()) continue
-                                    val parts = trimmed.split(Regex("\\s+"))
-                                    if (parts.size >= 2) {
-                                        val hash = parts[0].trim().lowercase(Locale.ROOT)
-                                        val filePart = parts[1].trim()
-                                        if (filePart.equals(manifestApkName, ignoreCase = true)) {
-                                            if (hash.matches(Regex("^[a-fA-F0-9]{64}$"))) {
+                            try {
+                                if (shaConn.responseCode in 200..299) {
+                                    val sumsText = shaConn.inputStream.bufferedReader().use { it.readText() }
+                                    for (line in sumsText.lines()) {
+                                        val trimmed = line.trim()
+                                        if (trimmed.isEmpty()) continue
+                                        val parts = trimmed.split(Regex("\\s+"))
+                                        if (parts.size >= 2) {
+                                            val hash = parts[0].trim().lowercase(Locale.ROOT)
+                                            val filePart = parts[1].trim()
+                                            if (filePart.equals(manifestApkName, ignoreCase = true) &&
+                                                hash.matches(Regex("^[a-fA-F0-9]{64}$"))) {
                                                 apkExpectedSha256 = hash
                                                 onLog("[SEC] Resolved authentic APK SHA-256 from SHA256SUMS.txt: $apkExpectedSha256")
                                                 break
@@ -593,6 +684,8 @@ class AppUpdateManager(
                                         }
                                     }
                                 }
+                            } finally {
+                                shaConn.disconnect()
                             }
                         }
                     } catch (e: Exception) {
@@ -616,7 +709,25 @@ class AppUpdateManager(
                     onLog("[SEC] Notice: No explicit APK SHA-256 digest provided in release manifest; relying on mandatory APK signing certificate pinning verification.")
                 }
 
-                // 4. Bounds checking
+                // 4. Explicit update outcome checks (R03/R04)
+                if (chosenIdentity == null) {
+                    withContext(Dispatchers.Main) {
+                        if (activity.isFinishing || activity.isDestroyed) return@withContext
+                        setUpdateStatusText(
+                            "Update check unavailable: No signed update manifest found",
+                            activity.getColor(R.color.vf_text_secondary),
+                        )
+                        if (isUserInitiated) {
+                            Toast.makeText(
+                                activity,
+                                "Could not verify a signed update manifest from GitHub.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                    return@launch
+                }
+
                 val isUpdateAvailable = remoteVersionCode > installedVersionCode
                 val canProceedWithInstall = (isUpdateAvailable || isRepairMode) && apkDownloadUrl.isNotEmpty()
 
@@ -624,7 +735,6 @@ class AppUpdateManager(
                     onLog("[SEC] Update rejected: Malformed remote versionCode ($remoteVersionCode)")
                     withContext(Dispatchers.Main) {
                         if (activity.isFinishing || activity.isDestroyed) return@withContext
-                        setUpdateProgressVisibility(false)
                         setUpdateStatusText("Update check blocked: Invalid remote build version", activity.getColor(R.color.vf_accent_amber))
                         if (isUserInitiated) {
                             showSecurityAlertDialog("Update Blocked: The remote release contains an invalid or nonsensical version code ($remoteVersionCode).")
@@ -650,7 +760,6 @@ class AppUpdateManager(
 
                 withContext(Dispatchers.Main) {
                     if (activity.isFinishing || activity.isDestroyed) return@withContext
-                    setUpdateProgressVisibility(false)
 
                     if (canProceedWithInstall) {
                         if (!isAllowedUpdateUrl(apkDownloadUrl)) {
@@ -675,6 +784,19 @@ class AppUpdateManager(
                             expectedSha256 = apkExpectedSha256,
                             isRepairMode = isRepairMode
                         )
+                    } else if (isUpdateAvailable && apkDownloadUrl.isEmpty()) {
+                        // R03: Never tell the user they are up to date when a signed newer manifest lacks a matching APK.
+                        setUpdateStatusText(
+                            "Update v$remoteVersionName found, but matching APK asset is unavailable",
+                            activity.getColor(R.color.vf_accent_amber),
+                        )
+                        if (isUserInitiated) {
+                            Toast.makeText(
+                                activity,
+                                "Update v$remoteVersionName is published, but '$manifestApkName' was not found in the release assets.",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
                     } else if (isRepairMode) {
                         Toast.makeText(activity, "Repair package not available on GitHub release.", Toast.LENGTH_LONG).show()
                     } else {
@@ -688,7 +810,6 @@ class AppUpdateManager(
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        setUpdateProgressVisibility(false)
                         val action = if (isRepairMode) "Repair check" else "Update check"
                         if (isUserInitiated) {
                             Toast.makeText(activity, "$action failed: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
@@ -699,6 +820,12 @@ class AppUpdateManager(
                     }
                 }
             } finally {
+                // R04: Always hide spinner on Main thread for every exit path.
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        setUpdateProgressVisibility(false)
+                    }
+                }
                 isCheckingUpdates = false
             }
         }

@@ -255,4 +255,58 @@ class AppUpdateManagerTest {
         )
         assertTrue("Must log explicit curve validation failure", secLogs.any { it.contains("failed curve validation") })
     }
+
+    @Test
+    fun resolveSignedIdentityPreventsCrossManifestMixingRegardlessOfAssetOrder() {
+        val main231 = AppUpdateManager.Companion.VerifiedUpdateIdentity(
+            versionCode = 231L,
+            versionName = "2.3.1",
+            tagName = "v2.3.1",
+            apkName = "VeilFrame-android-arm64.apk",
+            expectedSha256 = "1".repeat(64),
+            changelog = "old",
+        )
+        val release232 = AppUpdateManager.Companion.VerifiedUpdateIdentity(
+            versionCode = 232L,
+            versionName = "2.3.2",
+            tagName = "v2.3.2",
+            apkName = "VeilFrame-android-arm64-v8a.apk",
+            expectedSha256 = "2".repeat(64),
+            changelog = "new",
+        )
+        val chosen = AppUpdateManager.selectSignedIdentity(main231, release232)
+        assertEquals(release232, chosen)
+
+        val apkAsset = JSONObject()
+            .put("name", "VeilFrame-android-arm64-v8a.apk")
+            .put("browser_download_url", "https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk")
+            .put("size", 12345L)
+            .put("digest", "sha256:" + "2".repeat(64))
+        val manifestAsset = JSONObject()
+            .put("name", "update.json")
+            .put("browser_download_url", "https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/update.json")
+
+        val orderA = org.json.JSONArray().put(apkAsset).put(manifestAsset)
+        val orderB = org.json.JSONArray().put(manifestAsset).put(apkAsset)
+        val resA = AppUpdateManager.resolveReleaseAssetSelection(chosen, "v2.3.2", "", orderA)
+        val resB = AppUpdateManager.resolveReleaseAssetSelection(chosen, "v2.3.2", "", orderB)
+        assertEquals(resA.downloadUrl, resB.downloadUrl)
+        assertEquals("VeilFrame-android-arm64-v8a.apk", resA.apkName)
+        assertEquals(232L, resA.versionCode)
+        assertEquals("2".repeat(64), resA.expectedSha256)
+
+        // Missing matching APK stays empty instead of picking another APK or faking up-to-date.
+        val missing = AppUpdateManager.resolveReleaseAssetSelection(
+            chosen,
+            "v2.3.2",
+            "",
+            org.json.JSONArray().put(
+                JSONObject()
+                    .put("name", "VeilFrame-android-arm64.apk")
+                    .put("browser_download_url", "https://example.invalid/old.apk")
+            ),
+        )
+        assertEquals("", missing.downloadUrl)
+        assertEquals(232L, missing.versionCode)
+    }
 }

@@ -4,9 +4,23 @@ VeilFrame PyInstaller Specification File
 Cross-platform standalone packaging for Windows (x64), Linux (x86_64), and macOS (arm64/x86_64).
 """
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
+
+
+def _read_project_version() -> str:
+    text = Path("pyproject.toml").read_text(encoding="utf-8")
+    section = re.search(r"(?ms)^\[project\]\s*$(.*?)(?=^\[|\Z)", text)
+    if section:
+        match = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"\s*$', section.group(1))
+        if match:
+            return match.group(1)
+    raise RuntimeError("Could not read [project].version from pyproject.toml")
+
+
+APP_VERSION = _read_project_version()
 
 # --------------------------------------------------------------------------- #
 # Platform Identification                                                     #
@@ -172,8 +186,8 @@ if IS_MACOS:
         info_plist={
             'CFBundleDisplayName': 'VeilFrame',
             'CFBundleName': 'VeilFrame',
-            'CFBundleShortVersionString': '2.3.1',
-            'CFBundleVersion': '2.3.1',
+            'CFBundleShortVersionString': APP_VERSION,
+            'CFBundleVersion': APP_VERSION,
             'NSHumanReadableCopyright': 'GNU General Public License v3.0 (GPL-3.0)',
             'NSHighResolutionCapable': 'True',
             'LSMinimumSystemVersion': '11.0',

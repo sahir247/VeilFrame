@@ -26,7 +26,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
   actions: read
 
 # Do not build every intermediate PR revision simultaneously. Keep releases,
@@ -53,6 +53,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Compare DrawingML hatch tiles against native Windows GDI+
         if: matrix.os == 'windows-latest' && matrix.python-version == '3.11'
@@ -153,17 +155,7 @@ jobs:
       - name: Run compatibility test suite (Python 3.11)
         if: matrix.python-version != '3.12'
         shell: bash
-        run: |
-          pytest -v || {
-            STATUS=$?
-            # Handle post-test teardown crashes on macOS/Linux (SIGABRT 134 / SIGSEGV 139)
-            # which occur in PySide6/Qt C++ runtime finalization after all tests pass.
-            if [ $STATUS -eq 134 ] || [ $STATUS -eq 139 ]; then
-              echo "::warning::pytest completed tests successfully but exited with code $STATUS during Qt C++ runtime teardown."
-              exit 0
-            fi
-            exit $STATUS
-          }
+        run: pytest -v
 
       - name: Run 3-Layer Blackbox & Invariants Suite
         run: |
@@ -209,6 +201,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -290,7 +284,7 @@ jobs:
 
           git fetch --no-tags --depth=1 origin "$ARTIFACT_SHA"
           CHANGED_INPUTS=$(git diff --name-only "$ARTIFACT_SHA" HEAD | \
-            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|tools/ocria_pipeline/patches/|\.github/workflows/(build-opencv-sdk|ci)\.yml|android/(opencv-sdk/|app/|gradle/|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties))' || true)
+            grep -E '^(android/scripts/(build_opencv_contrib_sdk|install_pinned_ndk)\.sh|tools/ocria_pipeline/patches/|\.github/workflows/build-opencv-sdk\.yml|android/opencv-sdk/)' || true)
           if [ -n "$CHANGED_INPUTS" ]; then
             # A recently changed SDK workflow invalidates the historical artifact.
             # Do not fail immediately while a source-identical, exact-head SDK
@@ -498,83 +492,11 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
-          ZIPALIGN="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          READELF="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          test -s "$APK"
-          test -x "$ZIPALIGN"
-          test -x "$READELF"
-
-          "$ZIPALIGN" -c -P 16 -v 4 "$APK"
-
-          python3 - "$APK" "$READELF" <<'PY'
-          import subprocess
-          import sys
-          import zipfile
-
-          apk_path, readelf = sys.argv[1:]
-          with zipfile.ZipFile(apk_path) as apk:
-              so_paths = sorted(n for n in apk.namelist() if n.startswith("lib/") and n.endswith(".so"))
-              if not so_paths:
-                  raise SystemExit("APK contains no packaged native libraries")
-              bad_abis = [n for n in so_paths if not n.startswith("lib/arm64-v8a/")]
-              if bad_abis:
-                  raise SystemExit("APK contains unsupported native ABIs: " + ", ".join(bad_abis))
-              names = set(so_paths)
-              required = {
-                  "lib/arm64-v8a/libveilframe_ncnn.so",
-                  "lib/arm64-v8a/libopencv_java5.so",
-                  "lib/arm64-v8a/libveilframe_ocria_axial.so",
-              }
-              missing = sorted(required - names)
-              if missing:
-                  raise SystemExit("APK is missing required native libraries: " + ", ".join(missing))
-
-              bad_alignment = []
-              for name in so_paths:
-                  content = apk.read(name)
-                  import tempfile, os
-                  fd, path = tempfile.mkstemp(suffix=".so")
-                  try:
-                      with os.fdopen(fd, "wb") as out:
-                          out.write(content)
-                      proc = subprocess.run(
-                          [readelf, "-lW", path],
-                          check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                      )
-                      loads = [line.split() for line in proc.stdout.splitlines() if line.lstrip().startswith("LOAD ")]
-                      if not loads:
-                          bad_alignment.append(f"{name} (no LOAD segments)")
-                          continue
-                      # The 16 KB ELF alignment requirement applies to native code built
-                      # for this app and its custom OpenCV dependency. Third-party libraries
-                      # shipped prebuilt are reported separately; don't silently rewrite or
-                      # bless them, but also don't block this NCNN change on unrelated SDKs.
-                      require_strict_alignment = name in {
-                          "lib/arm64-v8a/libveilframe_ncnn.so",
-                          "lib/arm64-v8a/libopencv_java5.so",
-                          "lib/arm64-v8a/libveilframe_ocria_axial.so",
-                      }
-                      for fields in loads:
-                          align = int(fields[-1], 0)
-                          if require_strict_alignment and (align < 0x4000 or align % 0x4000 != 0):
-                              bad_alignment.append(f"{name} (LOAD p_align={align:#x})")
-                              break
-                      if not require_strict_alignment:
-                          legacy = [int(fields[-1], 0) for fields in loads if int(fields[-1], 0) < 0x4000]
-                          if legacy:
-                              print(f"NOTICE: prebuilt third-party {name} contains LOAD alignment below 16 KB: " +
-                                    ", ".join(f"{value:#x}" for value in legacy))
-                  finally:
-                      try:
-                          os.unlink(path)
-                      except FileNotFoundError:
-                          pass
-              print("Packaged ARM64 shared objects:")
-              print("\n".join(so_paths))
-              if bad_alignment:
-                  raise SystemExit("Native ELF LOAD segments are not all 16 KB aligned:\n" + "\n".join(bad_alignment))
-          PY
+          python3 scripts/verify_apk_packaging.py \
+            --apk android/app/build/outputs/apk/debug/app-debug.apk \
+            --readelf "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" \
+            --expected-abi arm64-v8a
 
       - name: Upload verified debug APK
         uses: actions/upload-artifact@v7
@@ -628,12 +550,34 @@ jobs:
     steps:
       - name: Checkout release code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Set up Python 3.12
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Verify production-only release artifact rules
-        run: python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
+      - name: Install pinned signing dependencies
+        run: python3 -m pip install "cryptography>=42.0.0,<51.0.0"
+      - name: Verify production-only release artifact rules and candidate dry run
+        run: |
+          set -Eeuo pipefail
+          python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
+          python3 -m unittest discover -s tests -p 'test_sign_update_manifest.py' -v
+          python3 android/scripts/android_test_inventory.py
+          python3 - <<'PY'
+          import tempfile, zipfile
+          from pathlib import Path
+          from scripts.assemble_release_assets import assemble
+          with tempfile.TemporaryDirectory() as d:
+              root = Path(d)
+              apk = root / "in/VeilFrame-android-packages/VeilFrame-android-arm64-v8a.apk"
+              apk.parent.mkdir(parents=True)
+              with zipfile.ZipFile(apk, "w") as z:
+                  z.writestr("AndroidManifest.xml", b"fixture")
+                  z.writestr("classes.dex", b"fixture")
+              files = assemble(Path("."), root / "in", root / "out", include_desktop=False, candidate_mode=True)
+              print("PR candidate dry-run verified:", files)
+          PY
 
   # ------------------------------------------------------------------ #
   # 2b. Desktop/macOS Change Gate (discontinued/paused unless changed) #
@@ -668,7 +612,7 @@ jobs:
           fi
 
           CHANGED=$(git diff --name-only "$BASELINE" "$GITHUB_SHA" -- \
-            veilframe/ privacy_cleaner/ VeilFrame.spec requirements.txt run.py build.bat build.sh uv.lock)
+            pyproject.toml veilframe/ privacy_cleaner/ VeilFrame.spec requirements.txt run.py build.bat build.sh uv.lock)
           if [ -n "$CHANGED" ]; then
             echo "Desktop/macOS/Python source changes detected:"
             echo "$CHANGED"
@@ -691,6 +635,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v7
@@ -767,6 +713,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v7
@@ -832,9 +780,10 @@ jobs:
           Keywords=Privacy;Video;Image;Folder;Security;Sanitizer;
           EOF
 
-          cat << 'EOF' > deb_root/DEBIAN/control
+          PKG_VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          cat << EOF > deb_root/DEBIAN/control
           Package: veilframe
-          Version: 2.0.2
+          Version: ${PKG_VERSION}
           Section: utils
           Priority: optional
           Architecture: amd64
@@ -889,6 +838,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v7
@@ -1052,6 +1003,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v7
@@ -1088,6 +1041,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6
@@ -1174,7 +1129,7 @@ jobs:
 
           git fetch --no-tags --depth=1 origin "$ARTIFACT_SHA"
           CHANGED_INPUTS=$(git diff --name-only "$ARTIFACT_SHA" HEAD | \
-            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|\.github/workflows/build-opencv-sdk\.yml|android/opencv-sdk/)' || true)
+            grep -E '^(android/scripts/(build_opencv_contrib_sdk|install_pinned_ndk)\.sh|tools/ocria_pipeline/patches/|\.github/workflows/build-opencv-sdk\.yml|android/opencv-sdk/)' || true)
           if [ -n "$CHANGED_INPUTS" ]; then
             # A recently changed SDK workflow invalidates the historical artifact.
             # Do not fail immediately while a source-identical, exact-head SDK
@@ -1334,6 +1289,11 @@ jobs:
             exit 1
           fi
           echo "Verified APK certificate matches the production updater pin."
+          python3 scripts/verify_apk_packaging.py \
+            --apk "$APK" \
+            --readelf "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            --zipalign "$ANDROID_HOME/build-tools/36.0.0/zipalign" \
+            --expected-abi arm64-v8a
 
       - name: Verify R8 WorkManager & Room Constructor Preservation
         shell: bash
@@ -1386,6 +1346,9 @@ jobs:
   publish-release:
     name: Aggregate & Publish Release
     runs-on: ubuntu-24.04
+    concurrency:
+      group: veilframe-release-${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
+      cancel-in-progress: false
     needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes, build-windows, build-linux, build-macos, build-python, build-android]
     # Require Android always; require desktop/mac/python only when desktop-changes enables them (otherwise skipped).
     if: >
@@ -1420,6 +1383,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python for release validation
         uses: actions/setup-python@v7
@@ -1468,26 +1433,48 @@ jobs:
           name: VeilFrame-android-packages
           path: downloaded_artifacts/VeilFrame-android-packages
 
-      - name: Validate complete production artifacts and create checksums
+      - name: Validate complete production artifacts, sign manifest, and create final checksums
         shell: bash
         env:
           UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
           INCLUDE_DESKTOP: ${{ needs.desktop-changes.outputs.include_desktop }}
         run: |
           set -Eeuo pipefail
+          python3 -m pip install "cryptography>=42.0.0,<51.0.0"
           python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
-          ASSEMBLE_ARGS=(--repo-root . --download-root downloaded_artifacts --output final_release)
+          python3 -m unittest discover -s tests -p 'test_sign_update_manifest.py' -v
+          if [ -z "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ]; then
+            echo "::error::UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 secret is required for signed release publication."
+            exit 1
+          fi
+          MODEL_STAGE=$(mktemp -d)
+          PEM_TMP=$(mktemp)
+          trap 'rm -rf "$MODEL_STAGE" "$PEM_TMP"' EXIT
+          printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$PEM_TMP"
+          ASSEMBLE_ARGS=(
+            --repo-root .
+            --download-root downloaded_artifacts
+            --output final_release
+            --candidate-mode
+            --notes-file RELEASE_NOTES.md
+            --private-pem "$PEM_TMP"
+            --require-signature
+          )
           if [ "$INCLUDE_DESKTOP" != "true" ]; then
             ASSEMBLE_ARGS+=(--android-only)
           fi
-          python3 scripts/assemble_release_assets.py "${ASSEMBLE_ARGS[@]}"
-          if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ] && [ -f final_release/update.json ]; then
-            PEM_TMP=$(mktemp)
-            printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$PEM_TMP"
-            python3 scripts/sign_update_manifest.py sign --manifest final_release/update.json --private-pem "$PEM_TMP" --out final_release/update.json
-            rm -f "$PEM_TMP"
-            echo "Signed final_release/update.json using repository Ed25519 secret."
+          if [ -f "models/lift_shift/image_matting_mobile.tflite" ]; then
+            cp "models/lift_shift/image_matting_mobile.tflite" "$MODEL_STAGE/image_matting_mobile.tflite"
+            ASSEMBLE_ARGS+=(--extra-asset "$MODEL_STAGE/image_matting_mobile.tflite")
           fi
+          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.bin" -o "$MODEL_STAGE/modnet.ncnn.bin"
+          echo "519656a49f07f535fb3132d95cd80d5651a19821c70c07db7b7364805e6a762b  $MODEL_STAGE/modnet.ncnn.bin" | sha256sum -c -
+          ASSEMBLE_ARGS+=(--extra-asset "$MODEL_STAGE/modnet.ncnn.bin")
+          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.param" -o "$MODEL_STAGE/modnet.ncnn.param"
+          echo "6748834c44f53dce16a19f19bfcb55c21c823a49d0640e0ce0db5acf041c98d0  $MODEL_STAGE/modnet.ncnn.param" | sha256sum -c -
+          ASSEMBLE_ARGS+=(--extra-asset "$MODEL_STAGE/modnet.ncnn.param")
+          python3 scripts/assemble_release_assets.py "${ASSEMBLE_ARGS[@]}"
+          (cd final_release && sha256sum -c SHA256SUMS.txt)
           ls -lah final_release
 
       - name: Upload Aggregate Workflow Artifact
@@ -1510,14 +1497,16 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -Eeuo pipefail
 
-          if [ -n "${{ inputs.release_tag }}" ]; then
-            TAG="${{ inputs.release_tag }}"
-          elif [ "${{ github.event_name }}" = "release" ] &&
-               [ -n "${{ github.event.release.tag_name }}" ]; then
-            TAG="${{ github.event.release.tag_name }}"
+          if [ -n "${INPUT_RELEASE_TAG:-}" ]; then
+            TAG="$INPUT_RELEASE_TAG"
+          elif [ "${EVENT_NAME:-}" = "release" ] && [ -n "${EVENT_RELEASE_TAG:-}" ]; then
+            TAG="$EVENT_RELEASE_TAG"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
@@ -1542,66 +1531,65 @@ jobs:
           fi
           echo "Publishing release: ${TAG}"
 
-          # Format release name as v.<version> (e.g. v.2.2.6)
           VERSION="${TAG#v}"
           VERSION="${VERSION#.}"
           RELEASE_TITLE="v.${VERSION}"
 
-          echo "Release Title: ${RELEASE_TITLE}"
-
           mapfile -t assets < <(
             find final_release -maxdepth 1 -type f -print
           )
-
           if ((${#assets[@]} == 0)); then
             echo "::error::No release assets were generated in final_release"
-            find final_release -maxdepth 2 -print || true
             exit 1
           fi
 
-          # Ensure notes file exists
           if [ ! -f RELEASE_NOTES.md ]; then
             echo "Release notes for ${RELEASE_TITLE}" > RELEASE_NOTES.md
           fi
 
-          # Create the release only when it does not already exist.
+          # R05: Stage as draft bound to the exact commit SHA, upload & verify every asset, then publish once.
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Using existing release ${TAG}"
+            echo "Staging existing release ${TAG} as draft for atomic update..."
+            gh release edit "$TAG" \
+              --draft \
+              --target "$GITHUB_SHA" \
+              --title "$RELEASE_TITLE" \
+              --notes-file RELEASE_NOTES.md
           else
             gh release create "$TAG" \
+              --draft \
+              --target "$GITHUB_SHA" \
               --title "$RELEASE_TITLE" \
               --notes-file RELEASE_NOTES.md
           fi
 
-          # Refresh the release metadata without hiding errors.
-          gh release edit "$TAG" \
-            --title "$RELEASE_TITLE" \
-            --notes-file RELEASE_NOTES.md
-
-          # Vendor verified Lift & Shift model weights directly onto GitHub Release assets
-          # alongside pinned commit URLs without breaking assemble_release_assets.py installer gates.
-          MODEL_STAGE=$(mktemp -d)
-          if [ -f "models/lift_shift/image_matting_mobile.tflite" ]; then
-            cp "models/lift_shift/image_matting_mobile.tflite" "$MODEL_STAGE/image_matting_mobile.tflite"
-            assets+=("$MODEL_STAGE/image_matting_mobile.tflite")
-          fi
-          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.bin" -o "$MODEL_STAGE/modnet.ncnn.bin" && \
-            echo "519656a49f07f535fb3132d95cd80d5651a19821c70c07db7b7364805e6a762b  $MODEL_STAGE/modnet.ncnn.bin" | sha256sum -c - && \
-            assets+=("$MODEL_STAGE/modnet.ncnn.bin") || true
-          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.param" -o "$MODEL_STAGE/modnet.ncnn.param" && \
-            echo "6748834c44f53dce16a19f19bfcb55c21c823a49d0640e0ce0db5acf041c98d0  $MODEL_STAGE/modnet.ncnn.param" | sha256sum -c - && \
-            assets+=("$MODEL_STAGE/modnet.ncnn.param") || true
-
           gh release upload "$TAG" \
             --clobber \
             "${assets[@]}"
-          rm -rf "$MODEL_STAGE"
 
-          echo "Release ${TAG} published successfully."
+          # Verify every uploaded asset digest matches final_release/SHA256SUMS.txt before publishing.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > /tmp/staged_release.json
+          python3 - /tmp/staged_release.json final_release/SHA256SUMS.txt <<'PY'
+          import json, sys
+          from pathlib import Path
+          data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
+          for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines():
+              digest, name = line.split("  ", 1)
+              expected = f"sha256:{digest}"
+              actual = assets.get(name, "")
+              if actual != expected:
+                  raise SystemExit(f"Uploaded asset {name} digest mismatch: expected {expected}, got {actual!r}")
+          PY
+          gh release edit "$TAG" --draft=false
+          echo "Release ${TAG} verified and published atomically."
 
   release-asset-hygiene:
     name: Clean leaked debug release asset and repair updater hash
     runs-on: ubuntu-24.04
+    concurrency:
+      group: veilframe-release-${{ github.ref_name }}
+      cancel-in-progress: false
     # Independent of the long test/release matrix: clean an already-tainted
     # release promptly, even when production packaging is still running.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -1673,13 +1661,16 @@ jobs:
           PY
           )
           if [ "$RESULT" = "repaired" ]; then
-            if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ]; then
-              printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/update_signing.pem"
-              python3 scripts/sign_update_manifest.py sign --manifest "$TMP_DIR/update.json" --private-pem "$TMP_DIR/update_signing.pem" --out "$TMP_DIR/update.json"
-              rm -f "$TMP_DIR/update_signing.pem"
+            if [ -z "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ]; then
+              echo "::error::Updater checksum changed but UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 is unavailable; refusing to upload unsigned update.json."
+              exit 1
             fi
+            python3 -m pip install "cryptography>=42.0.0,<51.0.0"
+            printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/update_signing.pem"
+            python3 scripts/sign_update_manifest.py sign --manifest "$TMP_DIR/update.json" --private-pem "$TMP_DIR/update_signing.pem" --out "$TMP_DIR/update.json"
+            rm -f "$TMP_DIR/update_signing.pem"
             gh release upload "$TAG" --clobber "$TMP_DIR/update.json"
-            echo "::warning::Corrected old updater checksum to match published production APK."
+            echo "::warning::Corrected and re-signed updater checksum to match published production APK."
           fi
 
           # Rebuild the checksum manifest from GitHub's verified asset digests

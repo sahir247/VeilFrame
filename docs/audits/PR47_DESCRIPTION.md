@@ -88,5 +88,4 @@ The figures below were recorded before the later QR, viewer, runtime and scanner
 
 - [ ] Review [checks for the current PR revision](https://github.com/sahir247/VeilFrame/pull/47/checks). Check the Android ARM64 job, custom OpenCV SDK build and connected tests, dependency compatibility, the release pipeline and aggregate CodeQL separately. Skipped or superseded work supplies no passing result.
 - [ ] Exercise the hardware checks above and record the build revision, device, API and test results. The emulator cannot establish physical focus, Vulkan throughput or thermal behaviour.
-- [ ] Verify provenance and distribution terms for `Deblurring_0209_BCHW.tflite` before publishing. The [asset commit](https://github.com/sahir247/VeilFrame/commit/c9118af8c749423258e12b6d6a96c44702fd6557) records inclusion. The checked-in notices do not identify its source or terms.
 - [ ] Verify the signed ARM64 package, optional downloads, upgrade from the last release, signed manifest and checksums. The checked-in [update manifest](../../android/update.json) remains on signed 2.3.1 until release automation publishes the successor.
