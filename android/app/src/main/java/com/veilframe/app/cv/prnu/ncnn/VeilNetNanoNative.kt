@@ -12,16 +12,26 @@ data class PurifyResult(
     val errorMessage: String? = null
 )
 
-/** The retry covers both model initialization and execution. Never repeat a CPU request. */
+/**
+ * The retry covers both model initialization and execution.
+ * Never retry on CPU when the active backend was already CPU (for example after silent native fallback).
+ */
 internal inline fun runVeilNetPass(
     useGpu: Boolean,
     coreSize: Int,
     initialize: (Boolean) -> Boolean,
+    isGpuActive: () -> Boolean = { useGpu },
     releaseGpu: () -> Unit,
     run: (Int) -> Boolean,
 ): Boolean {
-    if (initialize(useGpu) && run(coreSize)) return true
-    if (!useGpu) return false
+    if (!initialize(useGpu)) {
+        if (!useGpu) return false
+        releaseGpu()
+        return initialize(false) && run(minOf(coreSize, 480))
+    }
+    val activeGpu = isGpuActive()
+    if (run(coreSize)) return true
+    if (!activeGpu) return false
     releaseGpu()
     return initialize(false) && run(minOf(coreSize, 480))
 }
@@ -45,6 +55,8 @@ object VeilNetNanoNative {
 
     @Volatile
     private var isInitialized = false
+    @Volatile
+    private var requestedGpu = false
     @Volatile
     private var initializedWithGpu = false
 
@@ -85,7 +97,9 @@ object VeilNetNanoNative {
         paramPath: String = "models/veilnet/veilnet_nano.ncnn.param",
         binPath: String = "models/veilnet/veilnet_nano.ncnn.bin"
     ): Boolean {
-        if (isInitialized && nativeIsLoaded() && initializedWithGpu == useGpu) return true
+        if (isInitialized && nativeIsLoaded() && (requestedGpu == useGpu || initializedWithGpu == useGpu)) {
+            return true
+        }
         val ok = try {
             nativeInit(context.assets, paramPath, binPath, useGpu)
         } catch (e: Throwable) {
@@ -93,7 +107,12 @@ object VeilNetNanoNative {
             false
         }
         isInitialized = ok
-        initializedWithGpu = ok && useGpu
+        requestedGpu = ok && useGpu
+        initializedWithGpu = ok && try {
+            nativeIsVulkanEnabled()
+        } catch (_: Throwable) {
+            false
+        }
         return ok
     }
 
@@ -108,9 +127,19 @@ object VeilNetNanoNative {
         halo: Int = DEFAULT_HALO
     ): PurifyResult {
         var dst: Bitmap? = null
+        var lastBackend = if (useGpu) "Vulkan" else "CPU"
         val success = runVeilNetPass(
-            useGpu, coreSize,
-            initialize = { gpu -> ensureInitialized(context, gpu) },
+            useGpu = useGpu,
+            coreSize = coreSize,
+            initialize = { gpu ->
+                lastBackend = if (gpu) "Vulkan" else "CPU"
+                ensureInitialized(context, gpu)
+            },
+            isGpuActive = {
+                initializedWithGpu.also { active ->
+                    lastBackend = if (active) "Vulkan" else "CPU"
+                }
+            },
             releaseGpu = {
                 Log.w(TAG, "Vulkan pass unavailable; retrying once on CPU")
                 release()
@@ -120,16 +149,21 @@ object VeilNetNanoNative {
             try {
                 nativePurifyBitmap(src, output, tile, halo)
             } catch (e: Throwable) {
-                Log.e(TAG, "nativePurifyBitmap failed: ${e.message}", e)
+                Log.e(TAG, "nativePurifyBitmap failed on $lastBackend: ${e.message}", e)
                 false
             }
         }
         if (success) return PurifyResult(bitmap = checkNotNull(dst), isSuccess = true)
         dst?.recycle()
+        val copied = src.copy(Bitmap.Config.ARGB_8888, true)
         return PurifyResult(
-            bitmap = src.copy(Bitmap.Config.ARGB_8888, true),
+            bitmap = copied ?: src,
             isSuccess = false,
-            errorMessage = if (dst == null) "VeilNet-Nano initialization failed" else "VeilNet-Nano inference failed"
+            errorMessage = when {
+                dst == null -> "VeilNet-Nano initialization failed ($lastBackend)"
+                copied == null -> "VeilNet-Nano inference failed on $lastBackend (source bitmap copy failed)"
+                else -> "VeilNet-Nano inference failed on $lastBackend"
+            },
         )
     }
 
@@ -149,6 +183,7 @@ object VeilNetNanoNative {
             Log.e(TAG, "nativeRelease failed: ${e.message}", e)
         }
         isInitialized = false
+        requestedGpu = false
         initializedWithGpu = false
     }
 }

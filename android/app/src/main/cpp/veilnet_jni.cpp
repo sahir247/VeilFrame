@@ -201,7 +201,7 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativePurifyBitmap(
 
         // Budget by the active backend, including explicit CPU requests.
         const int cSize = veilframe::veilnet_core_size(g_is_gpu, coreSize, width, height);
-        const int hSize = (halo >= 0 && halo <= 64) ? halo : 16;
+        const int hSize = (halo >= 0 && halo <= 64) ? halo : 32;
         LOGI("VeilNet %s %dx%d requested core=%d effective core=%d halo=%d",
              g_is_gpu ? "Vulkan" : "CPU", width, height, coreSize, cSize, hSize);
 
