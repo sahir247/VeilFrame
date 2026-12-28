@@ -49,56 +49,81 @@ class HtmlDocument(
             "woff" to "font/woff", "woff2" to "font/woff2", "ttf" to "font/ttf", "otf" to "font/otf",
             "json" to "application/json",
         )
-        val pickerTypes get() = (listOf("text/html", "application/xhtml+xml", "text/plain",
-            "application/octet-stream", "application/javascript") + types.values).distinct().toTypedArray()
+        val pickerTypes get() = arrayOf("text/html", "application/xhtml+xml")
+        internal val assetTypes get() = (types.values + "application/javascript").distinct().toTypedArray()
 
-        suspend fun read(context: Context, uris: List<Uri>): HtmlDocument = withContext(Dispatchers.IO) {
-            require(uris.size in 1..65) { "Choose one HTML file and up to 64 related files." }
-            val resolver = context.contentResolver
-            val entries = uris.distinct().map { uri ->
-                require(uri.scheme == "content" && !uri.authority.isNullOrBlank()) { "Choose a local document." }
-                var name: String? = null
-                var declaredSize = -1L
-                resolver.query(
-                    uri,
-                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                    null,
-                    null,
-                    null,
-                )?.use {
-                    if (it.moveToFirst()) {
-                        name = it.getString(0)
-                        if (!it.isNull(1)) declaredSize = it.getLong(1)
+        // Some providers ignore EXTRA_MIME_TYPES or label every document as text/html.
+        // An explicit non-HTML extension always loses, even when it is the only selection.
+        internal fun acceptsPage(name: String, mime: String?): Boolean {
+            val file = name.substringAfterLast('/').trim()
+            if (file.isEmpty()) return false
+            if ('.' in file) return file.substringAfterLast('.').lowercase() in extensions
+            return mime?.substringBefore(';')?.trim()?.lowercase() in pickerTypes
+        }
+
+        suspend fun read(context: Context, uris: List<Uri>): HtmlDocument {
+            require(uris.size == 1) { "Choose one HTML, HTM or XHTML file." }
+            return load(context, uris, null)
+        }
+
+        internal suspend fun attachAssets(context: Context, page: HtmlDocument, uris: List<Uri>): HtmlDocument {
+            require(uris.size in 1..64) { "Choose up to 64 linked files." }
+            return load(context, uris, page)
+        }
+
+        private suspend fun load(context: Context, uris: List<Uri>, page: HtmlDocument?): HtmlDocument =
+            withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                val entries = uris.distinct().map { uri ->
+                    require(uri.scheme == "content" && !uri.authority.isNullOrBlank()) { "Choose a local document." }
+                    var name: String? = null
+                    var declaredSize = -1L
+                    resolver.query(
+                        uri,
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )?.use {
+                        if (it.moveToFirst()) {
+                            name = it.getString(0)
+                            if (!it.isNull(1)) declaredSize = it.getLong(1)
+                        }
+                    }
+                    val resolvedName = name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document"
+                    if (page == null) {
+                        val mime = if ('.' in resolvedName) null else resolver.getType(uri)
+                        require(acceptsPage(resolvedName, mime)) { "Choose an HTML, HTM or XHTML file." }
+                    } else {
+                        require(resolvedName.substringAfterLast('.').lowercase() in types) {
+                            "Choose linked images, fonts, stylesheets or scripts."
+                        }
+                    }
+                    Triple(uri, resolvedName, declaredSize)
+                }
+                val resources = mutableMapOf<String, Resource>()
+                var remaining = MAX_TOTAL - (page?.markupBytes?.size ?: 0)
+                var text = page?.markup.orEmpty()
+                for ((uri, name, declaredSize) in entries) {
+                    ensureActive()
+                    val isPage = page == null
+                    val limit = minOf(remaining, if (isPage) MAX_DOCUMENT else 12 * 1024 * 1024)
+                    val hint = declaredSize.takeIf { it in 1L..limit.toLong() }?.toInt() ?: 0
+                    val bytes = resolver.openInputStream(uri)?.use { readBounded(it, limit, hint) }
+                        ?: throw IOException("Could not open $name")
+                    remaining -= bytes.size
+                    if (isPage) {
+                        text = decode(bytes)
+                    } else {
+                        val mime = requireNotNull(types[name.substringAfterLast('.').lowercase()]) { "Unsupported asset: $name" }
+                        require(name !in resources && '/' !in name && '\\' !in name) { "Duplicate or invalid asset name: $name" }
+                        resources[name] = Resource(mime, bytes)
                     }
                 }
-                val resolvedName = name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.html"
-                Triple(uri, resolvedName, declaredSize)
-            }
-            val main = entries.singleOrNull() ?: entries.singleOrNull { it.second.substringAfterLast('.').lowercase() in extensions }
-            requireNotNull(main) { "Select exactly one HTML document with its related assets." }
-            val resources = mutableMapOf<String, Resource>()
-            var remaining = MAX_TOTAL
-            var text = ""
-            for ((uri, name, declaredSize) in entries) {
-                ensureActive()
-                val isPage = uri == main.first
-                val limit = minOf(remaining, if (isPage) MAX_DOCUMENT else 12 * 1024 * 1024)
-                val hint = declaredSize.takeIf { it in 1L..limit.toLong() }?.toInt() ?: 0
-                val bytes = resolver.openInputStream(uri)?.use { readBounded(it, limit, hint) }
-                    ?: throw IOException("Could not open $name")
-                remaining -= bytes.size
-                if (isPage) {
-                    text = decode(bytes)
-                } else {
-                    val mime = requireNotNull(types[name.substringAfterLast('.').lowercase()]) { "Unsupported asset: $name" }
-                    require(name !in resources && '/' !in name && '\\' !in name) { "Duplicate or invalid asset name: $name" }
-                    resources[name] = Resource(mime, bytes)
+                HtmlDocument(text, page?.name ?: entries.single().second, resources).also {
+                    withContext(Dispatchers.Default) { it.ensureNetworkInfo() }
                 }
             }
-            HtmlDocument(text, main.second, resources).also {
-                withContext(Dispatchers.Default) { it.ensureNetworkInfo() }
-            }
-        }
 
         internal suspend fun readBounded(input: InputStream, limit: Int, sizeHint: Int = 0): ByteArray {
             val initialCap = if (sizeHint in 1..limit) sizeHint else minOf(limit, 8 * 1024)

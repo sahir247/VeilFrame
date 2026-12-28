@@ -91,6 +91,7 @@ internal fun HtmlViewerPane(
     document: HtmlDocument,
     onClose: () -> Unit,
     onOpen: (() -> Unit)? = null,
+    onAssets: (() -> Unit)? = null,
     letter: Boolean = false,
     landscape: Boolean = false,
     initialAllowNetwork: Boolean = false,
@@ -387,6 +388,13 @@ internal fun HtmlViewerPane(
                                             onClick = { menuExpanded = false; onOpen() },
                                         )
                                     }
+                                    if (onAssets != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.vf_html_choose_assets)) },
+                                            leadingIcon = { Icon(painterResource(R.drawable.ic_folder_open), null, Modifier.size(20.dp)) },
+                                            onClick = { menuExpanded = false; onAssets() },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.vf_html_reload)) },
                                         leadingIcon = { Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(20.dp)) },
@@ -569,9 +577,9 @@ internal fun HtmlViewerPane(
                                     ) {
                                         Text(stringResource(R.string.vf_html_net_allow_short))
                                     }
-                                } else if (onOpen != null) {
+                                } else if (onAssets != null) {
                                     TextButton(
-                                        onClick = onOpen,
+                                        onClick = onAssets,
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
                                         Text(stringResource(R.string.vf_html_open_files_short))

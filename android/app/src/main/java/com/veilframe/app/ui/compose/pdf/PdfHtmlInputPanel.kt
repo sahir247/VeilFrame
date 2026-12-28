@@ -52,6 +52,9 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
             Text(stringResource(R.string.vf_html_open))
         }
         if (file != null) {
+            TextButton(onClick = cb.onHtmlAssets, enabled = editable) {
+                Text(stringResource(R.string.vf_html_choose_assets))
+            }
             TextButton(onClick = cb.onUseMarkup, enabled = editable) { Text(stringResource(R.string.vf_html_paste)) }
         }
     }

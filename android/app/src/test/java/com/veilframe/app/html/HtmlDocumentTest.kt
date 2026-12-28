@@ -6,6 +6,24 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class HtmlDocumentTest {
+    @Test fun openHtmlUsesOnlyWebDocumentTypes() {
+        assertArrayEquals(arrayOf("text/html", "application/xhtml+xml"), HtmlDocument.pickerTypes)
+        assertFalse(HtmlDocument.assetTypes.any { it in HtmlDocument.pickerTypes })
+        assertTrue("image/png" in HtmlDocument.assetTypes)
+        assertTrue("text/css" in HtmlDocument.assetTypes)
+    }
+
+    @Test fun rejectIncorrectSelectionsEvenWhenTheProviderIgnoresTheMimeFilter() {
+        for (name in listOf("photo.jpg", "page.html.txt", "script.js", "file.pdf", "x.css", "a.json", "x.svg")) {
+            assertFalse(name, HtmlDocument.acceptsPage(name, "text/html"))
+        }
+        for (name in listOf("a.html", "REPORT.HTM", "diagram.XHTML", "a.b.HTML")) {
+            assertTrue(name, HtmlDocument.acceptsPage(name, "application/octet-stream"))
+        }
+        assertFalse(HtmlDocument.acceptsPage("123", "text/plain"))
+        assertTrue(HtmlDocument.acceptsPage("123", "text/html; charset=utf-8"))
+    }
+
     @Test fun handlesBomLegacyCharsetAndInvalidBytes() {
         val text = "<h1>東京</h1>"
         assertEquals(text, HtmlDocument.decode(("\uFEFF" + text).toByteArray(Charsets.UTF_16LE)))

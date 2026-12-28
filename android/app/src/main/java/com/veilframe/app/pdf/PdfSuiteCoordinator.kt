@@ -296,8 +296,10 @@ class PdfSuiteCoordinator(
     private val quickToolSinglePickerLauncher: ActivityResultLauncher<Array<String>> =
         activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
-                safStorageManager.persistReadPermission(uri)
                 workspaceHost.getOrInflatePdfQuickTool()
+                if (quickToolController.currentMode != PdfQuickToolController.QuickMode.HTML_TO_PDF) {
+                    safStorageManager.persistReadPermission(uri)
+                }
                 quickToolController.handleFilesSelected(listOf(uri))
             }
         }
@@ -307,10 +309,12 @@ class PdfSuiteCoordinator(
             if (!uris.isNullOrEmpty()) {
                 workspaceHost.getOrInflatePdfQuickTool()
                 // HTML imports are read once. Do not keep long-lived grants for every stylesheet and image.
-                if (quickToolController.currentMode != PdfQuickToolController.QuickMode.HTML_TO_PDF) {
+                if (quickToolController.currentMode == PdfQuickToolController.QuickMode.HTML_TO_PDF) {
+                    quickToolController.handleHtmlAssets(uris)
+                } else {
                     uris.forEach { safStorageManager.persistReadPermission(it) }
+                    quickToolController.handleFilesSelected(uris)
                 }
-                quickToolController.handleFilesSelected(uris)
             }
         }
 

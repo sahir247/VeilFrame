@@ -35,7 +35,7 @@
     <string name="vf_html_status_missing">Missing files</string>
     <string name="vf_html_net_blocked_banner">External resources were blocked for privacy.</string>
     <string name="vf_html_net_allow_short">Allow</string>
-    <string name="vf_html_open_files_short">Open files</string>
+    <string name="vf_html_open_files_short">Link files</string>
     <string name="vf_html_net_title">Allow internet access?</string>
     <string name="vf_html_net_message">This HTML document requests external resources. Allow HTTPS requests for this document only, or keep it offline? Local files, app data, and private IPs remain blocked.</string>
     <string name="vf_html_net_dynamic">Dynamic script network requests</string>
@@ -48,7 +48,8 @@
     <string name="vf_html_retry">Retry</string>
     <string name="vf_html_retry_no_js">Reload without JS</string>
     <string name="vf_html_timeout">The document took too long to load. Try reloading with JavaScript off.</string>
-    <string name="vf_html_pick_hint">Choose an HTML or HTM file with any local images, fonts, CSS and scripts. External internet requests stay blocked unless you allow them.</string>
+    <string name="vf_html_pick_hint">Open one HTML, HTM or XHTML file. You can choose linked images, fonts, CSS and scripts separately.</string>
+    <string name="vf_html_choose_assets">Choose linked files</string>
     <string name="vf_html_paste">Use pasted markup</string>
     <string name="vf_html_files">%1$s - %2$d linked files selected</string>
     <string name="vf_html_view">Open viewer</string>

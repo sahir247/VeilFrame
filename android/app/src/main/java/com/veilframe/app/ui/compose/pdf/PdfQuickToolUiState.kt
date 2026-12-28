@@ -251,6 +251,7 @@ class PdfQuickToolCallbacks(
     val onHtmlInputChange: (String) -> Unit,
     val onPreviewHtml: () -> Unit,
     val onUseMarkup: () -> Unit,
+    val onHtmlAssets: () -> Unit,
     val onHtmlPaper: (letter: Boolean, landscape: Boolean) -> Unit,
     val onHtmlScriptsChange: (Boolean) -> Unit = {},
     val onHtmlNetworkChange: (Boolean) -> Unit = {},

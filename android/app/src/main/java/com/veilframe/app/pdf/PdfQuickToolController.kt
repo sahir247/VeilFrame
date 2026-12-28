@@ -423,6 +423,11 @@ class PdfQuickToolController(
                     uiState = uiState.copy(htmlInput = it, htmlAllowNetwork = false)
                 }
             },
+            onHtmlAssets = {
+                if (!isExecuting && !uiState.htmlLoading && uiState.htmlFile != null) {
+                    onPickFileRequest(HtmlDocument.assetTypes, true)
+                }
+            },
             onUseMarkup = {
                 if (!isExecuting && !uiState.htmlLoading) {
                     invalidateHtmlExport()
@@ -705,7 +710,12 @@ class PdfQuickToolController(
         isSaved = false
     }
 
-    private fun importHtml(uris: List<Uri>) {
+    internal fun handleHtmlAssets(uris: List<Uri>) {
+        if (activeMode != QuickMode.HTML_TO_PDF || uiState.htmlLoading) return
+        importHtml(uris, uiState.htmlFile ?: return)
+    }
+
+    private fun importHtml(uris: List<Uri>, page: HtmlDocument? = null) {
         if (isExecuting) return
         pagePreviews.invalidate()
         activeJob?.cancel()
@@ -713,7 +723,8 @@ class PdfQuickToolController(
         uiState = uiState.copy(htmlLoading = true)
         activeJob = launchTransient {
             try {
-                val document = HtmlDocument.read(activity.applicationContext, uris)
+                val document = if (page == null) HtmlDocument.read(activity.applicationContext, uris)
+                else HtmlDocument.attachAssets(activity.applicationContext, page, uris)
                 withContext(Dispatchers.Main) {
                     if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
                     invalidateHtmlExport()
@@ -735,7 +746,7 @@ class PdfQuickToolController(
 
     private fun requestPickForActiveMode() {
         when (activeMode) {
-            QuickMode.HTML_TO_PDF -> onPickFileRequest(HtmlDocument.pickerTypes, true)
+            QuickMode.HTML_TO_PDF -> onPickFileRequest(HtmlDocument.pickerTypes, false)
             QuickMode.IMAGE_TO_PDF -> onPickFileRequest(arrayOf("image/*"), true)
             QuickMode.DOC_TO_PDF -> onPickFileRequest(DOC_MIME_TYPES, false)
             QuickMode.MERGE -> onPickFileRequest(arrayOf("application/pdf"), true)

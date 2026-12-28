@@ -28,8 +28,11 @@ import kotlinx.coroutines.CancellationException
 /** File managers supply a temporary read grant, never a filesystem path. */
 class HtmlViewerActivity : ComponentActivity() {
     private var selection by mutableStateOf(emptyList<Uri>())
-    private val picker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
-        if (it.isNotEmpty()) selection = it
+    private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) selection = listOf(uri)
+    }
+    private val assets = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { linked ->
+        if (linked.isNotEmpty() && selection.isNotEmpty()) selection = selection.take(1) + linked
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +62,19 @@ class HtmlViewerActivity : ComponentActivity() {
                         var error by remember(files) { mutableStateOf<String?>(null) }
                         LaunchedEffect(files) {
                             try {
-                                document = HtmlDocument.read(applicationContext, files)
+                                val page = HtmlDocument.read(applicationContext, files.take(1))
+                                document = if (files.size == 1) page else {
+                                    try {
+                                        HtmlDocument.attachAssets(applicationContext, page, files.drop(1))
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (failure: Exception) {
+                                        android.widget.Toast.makeText(applicationContext, failure.message
+                                            ?: getString(R.string.vf_html_read_error), android.widget.Toast.LENGTH_LONG).show()
+                                        selection = files.take(1)
+                                        page
+                                    }
+                                }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Exception) {
@@ -69,7 +84,8 @@ class HtmlViewerActivity : ComponentActivity() {
                         val open = { picker.launch(HtmlDocument.pickerTypes) }
                         val page = document
                         if (page != null) {
-                            HtmlViewerPane(page, onClose = ::finish, onOpen = open)
+                            HtmlViewerPane(page, onClose = ::finish, onOpen = open,
+                                onAssets = { assets.launch(HtmlDocument.assetTypes) })
                         } else {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
