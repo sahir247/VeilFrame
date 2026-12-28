@@ -78,8 +78,8 @@ internal fun QrTextExportCard(matrix: QrMatrix?) {
                 onClick = {
                     if (grid != null) {
                         copied = try {
-                            val clip = if (html == null) ClipData.newPlainText(title, grid.plain)
-                                else ClipData.newHtmlText(title, grid.plain, html)
+                            val clip = if (html == null) ClipData.newPlainText(title, grid.clipboardText)
+                                else ClipData.newHtmlText(title, grid.clipboardText, html)
                             // Encoded credentials are still credentials. Avoid system previews.
                             clip.description.extras = PersistableBundle().apply {
                                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)

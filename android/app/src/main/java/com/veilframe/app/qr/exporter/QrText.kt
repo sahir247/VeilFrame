@@ -5,7 +5,18 @@ import com.veilframe.app.qr.model.QrMatrix
 internal enum class QrTextFormat { UNICODE, ASCII_PAIRS }
 
 /** The matrix, never the styled bitmap or the user's source text, is the clipboard payload. */
-internal class QrText private constructor(val plain: String, val columns: Int, val rows: Int) {
+internal class QrText private constructor(
+    val plain: String,
+    val columns: Int,
+    val rows: Int,
+    private val format: QrTextFormat,
+) {
+    // Some paste targets trim the whole message or each line. Keep the four-module margin
+    // inside zero-width left-to-right marks. ASCII pairs must remain seven-bit text.
+    val clipboardText = if (format == QrTextFormat.UNICODE) {
+        plain.lineSequence().joinToString("\n") { "\u200E$it\u200E" }
+    } else plain
+
     companion object {
         private const val MARGIN = 4
         // Leave space in the clipboard transaction for the mandatory plain fallback and metadata.
@@ -33,18 +44,18 @@ internal class QrText private constructor(val plain: String, val columns: Int, v
                     }
                 }
             }
-            return QrText(text, columns, rows)
+            return QrText(text, columns, rows, format)
         }
     }
 
     // Fixed alphabet only. Use contiguous dark runs so rich paste targets can close the holes
     // in printable characters. Plain targets still get the exact same characters and margins.
     fun html(): String? {
-        val fontSize = if ('@' in plain) 16 else 20
+        val fontSize = if (format == QrTextFormat.ASCII_PAIRS) 16 else 20
         val out = StringBuilder("<pre dir=\"ltr\" style=\"white-space:pre;overflow-wrap:normal;word-break:normal;" +
             "margin:0;letter-spacing:0;background:white;color:black;font:bold ${fontSize}px/2ch monospace;font-variant-ligatures:none\">")
         var inRun = false
-        for (c in plain) {
+        for (c in clipboardText) {
             if (inRun && c != '@') {
                 out.append("</span>")
                 inRun = false
