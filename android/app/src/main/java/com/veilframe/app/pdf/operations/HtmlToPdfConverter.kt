@@ -330,119 +330,15 @@ class HtmlToPdfConverter {
         pageWidth: Int = 595,
         pageHeight: Int = 842,
         onProgress: (Float) -> Unit = {}
-    ): Result<HtmlConversionResult> = withContext(Dispatchers.Main) {
-        var webView: WebView? = null
-        try {
-            onProgress(0.1f)
-
-            val view = WebView(context).apply {
-                settings.javaScriptEnabled = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                settings.loadWithOverviewMode = true
-                settings.useWideViewPort = true
-                settings.domStorageEnabled = false
-            }
-            webView = view
-
-            onProgress(0.2f)
-
-            // Wait for content to load
-            val loadSuccess = suspendCancellableCoroutine<Boolean> { continuation ->
-                view.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                        val nextUrl = request?.url?.toString() ?: return true
-                        return !isAllowedInlineHtmlSubresource(nextUrl) &&
-                                runCatching { validatePublicWebUrlSyntax(nextUrl); false }.getOrElse { true }
-                    }
-
-                    override fun shouldInterceptRequest(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): WebResourceResponse? {
-                        val reqUrl = request?.url?.toString() ?: return WebResourceResponse(
-                            "text/plain",
-                            "UTF-8",
-                            ByteArrayInputStream(ByteArray(0))
-                        )
-                        if (isAllowedInlineHtmlSubresource(reqUrl)) return null
-                        val ok = runCatching { validatePublicWebUrl(reqUrl); true }.getOrDefault(false)
-                        return if (ok) null else WebResourceResponse(
-                            "text/plain",
-                            "UTF-8",
-                            403,
-                            "Blocked",
-                            emptyMap(),
-                            ByteArrayInputStream(ByteArray(0))
-                        )
-                    }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        if (!continuation.isCompleted) {
-                            continuation.resume(true)
-                        }
-                    }
-
-                    override fun onRenderProcessGone(
-                        view: WebView?,
-                        detail: RenderProcessGoneDetail?
-                    ): Boolean {
-                        if (!continuation.isCompleted) {
-                            continuation.resumeWithException(
-                                Exception("WebView render process gone (didCrash=${detail?.didCrash() ?: false})")
-                            )
-                        }
-                        return true
-                    }
-                }
-
-                view.loadDataWithBaseURL(
-                    baseUrl,
-                    htmlContent,
-                    "text/html",
-                    "UTF-8",
-                    null
-                )
-
-                continuation.invokeOnCancellation {
-                    view.stopLoading()
-                }
-            }
-
-            if (!loadSuccess) {
-                return@withContext Result.failure(Exception("Failed to load HTML"))
-            }
-
-            onProgress(0.4f)
-
-            awaitLayoutSettled(view, minWaitMs = 180L, maxWaitMs = 1200L)
-
-            onProgress(0.5f)
-
-            val result = generatePdfFromWebView(
-                webView = view,
-                outputStream = outputStream,
-                pageWidth = pageWidth,
-                pageHeight = pageHeight,
-                onProgress = { progress ->
-                    onProgress(0.5f + progress * 0.5f)
-                }
-            )
-
-            result.map {
-                HtmlConversionResult(
-                    pageCount = it,
-                    sourceType = SourceType.HTML_STRING
-                )
-            }
-        } catch (c: CancellationException) {
-            throw c
-        } catch (e: Exception) {
-            Result.failure(e)
-        } finally {
-            webView?.stopLoading()
-            webView?.destroy()
+    ): Result<HtmlConversionResult> {
+        // A base URL is never granted file or network access. File imports pass a snapshot of
+        // user-selected resources directly to the same renderer.
+        if (baseUrl != null && !isAllowedInlineHtmlSubresource(baseUrl)) {
+            return Result.failure(IllegalArgumentException("Use embedded or selected local resources."))
         }
+        return com.veilframe.app.html.HtmlPdfRenderer.convert(
+            context, com.veilframe.app.html.HtmlDocument(htmlContent), outputStream, pageWidth, pageHeight, onProgress,
+        )
     }
 
     /**
@@ -492,7 +388,7 @@ class HtmlToPdfConverter {
                 ).toInt()
                 val maxTotalHeightPx = heightPx * MAX_HTML_PDF_PAGES
                 val totalContentHeight = maxOf(webView.measuredHeight, contentHeightPx, heightPx)
-                    .coerceAtMost(maxTotalHeightPx)
+                require(totalContentHeight <= maxTotalHeightPx) { "HTML exceeds the $MAX_HTML_PDF_PAGES-page limit." }
                 if (totalContentHeight != webView.height) {
                     webView.layout(0, 0, widthPx, totalContentHeight)
                     kotlinx.coroutines.delay(150)

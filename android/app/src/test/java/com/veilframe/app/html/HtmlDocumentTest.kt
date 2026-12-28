@@ -32,4 +32,13 @@ class HtmlDocumentTest {
         assertFalse(name.startsWith('.'))
         assertFalse(name.contains(':'))
     }
+
+    @Test fun paginationRequiresCompleteCoverageAndRespectsTheLimit() {
+        HtmlPagination.validate(listOf(0, 1067, 2133, 2826), 2826, 1074, 3)
+        HtmlPagination.validate((0..50).toList(), 50, 1, 50)
+        for (ends in listOf(listOf(0, 4, 8), listOf(0, 1, 8, 9), listOf(0, 4, 4, 9),
+            listOf(1, 5, 9), listOf(0, 1, 3, 5, 9))) {
+            assertThrows(IllegalArgumentException::class.java) { HtmlPagination.validate(ends, 9, 5, 3) }
+        }
+    }
 }
