@@ -1,36 +1,29 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.veilframe.app.html
 
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.print.PrintAttributes
-import android.print.PrintManager
-import android.view.ViewGroup
-import android.webkit.WebView
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.core.view.WindowCompat
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 
 /** File managers supply a temporary read grant, never a filesystem path. */
 class HtmlViewerActivity : ComponentActivity() {
@@ -43,7 +36,7 @@ class HtmlViewerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val uri = intent.data
         if (intent.action != Intent.ACTION_VIEW || uri?.scheme != "content" ||
-            uri.authority == packageName + ".provider"
+            uri.authority.equals(packageName + ".provider", ignoreCase = true)
         ) {
             finish()
             return
@@ -52,7 +45,15 @@ class HtmlViewerActivity : ComponentActivity() {
         setContentView(ComposeView(this).apply {
             setContent {
                 VeilFrameExpressiveTheme {
-                    Surface(Modifier.fillMaxSize()) {
+                    val isLightSurface = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                    val view = LocalView.current
+                    SideEffect {
+                        WindowCompat.getInsetsController(window, view).apply {
+                            isAppearanceLightStatusBars = isLightSurface
+                            isAppearanceLightNavigationBars = isLightSurface
+                        }
+                    }
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         val files = selection
                         var document by remember(files) { mutableStateOf<HtmlDocument?>(null) }
                         var error by remember(files) { mutableStateOf<String?>(null) }
@@ -70,11 +71,74 @@ class HtmlViewerActivity : ComponentActivity() {
                         if (page != null) {
                             HtmlViewerPane(page, onClose = ::finish, onOpen = open)
                         } else {
-                            Column(Modifier.safeDrawingPadding().padding(18.dp)) {
-                                if (error == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                else Text(error.orEmpty(), color = MaterialTheme.colorScheme.error)
-                                TextButton(onClick = open) { Text(stringResource(R.string.vf_html_open)) }
-                                TextButton(onClick = ::finish) { Text(stringResource(R.string.vf_html_close)) }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .safeDrawingPadding()
+                                    .padding(24.dp),
+                            ) {
+                                if (error == null) {
+                                    LoadingIndicator(modifier = Modifier.size(48.dp))
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = stringResource(R.string.vf_html_loading),
+                                        style = MaterialTheme.typography.titleSmallEmphasized,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                } else {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        shape = RoundedCornerShape(20.dp),
+                                        modifier = Modifier.size(64.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_info_outline),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.size(30.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(16.dp))
+                                    Text(
+                                        text = stringResource(R.string.vf_html_read_error),
+                                        style = MaterialTheme.typography.titleMediumEmphasized,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = error.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                                Spacer(Modifier.height(22.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (error != null) {
+                                        Button(
+                                            onClick = open,
+                                            shapes = ButtonDefaults.shapes(),
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(painterResource(R.drawable.ic_folder_open), null, Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(stringResource(R.string.vf_html_open))
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = ::finish,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(stringResource(R.string.vf_html_close))
+                                    }
+                                }
                             }
                         }
                     }
@@ -86,107 +150,5 @@ class HtmlViewerActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         if (selection.size <= 65) outState.putParcelableArrayList("files", ArrayList(selection))
         super.onSaveInstanceState(outState)
-    }
-}
-
-private fun WebView.printDocument(document: HtmlDocument) {
-    val manager = checkNotNull(context.getSystemService(PrintManager::class.java))
-    manager.print(document.stem, createPrintDocumentAdapter(document.stem),
-        PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build())
-}
-
-@Composable
-internal fun HtmlViewerPane(document: HtmlDocument, onClose: () -> Unit, onOpen: (() -> Unit)? = null) {
-    val context = LocalContext.current
-    var scripts by remember(document) { mutableStateOf(true) }
-    var sequence by remember(document) { mutableIntStateOf(0) }
-    var find by remember { mutableStateOf(false) }
-    key(document, scripts, sequence) {
-        var browser by remember { mutableStateOf<WebView?>(null) }
-        var client by remember { mutableStateOf<OfflineHtml?>(null) }
-        var ready by remember { mutableStateOf(false) }
-        var error by remember { mutableStateOf<String?>(null) }
-        var query by remember { mutableStateOf("") }
-        var matches by remember { mutableStateOf("") }
-        val owner = LocalView.current.findViewTreeLifecycleOwner()
-        val timeout = stringResource(R.string.vf_html_timeout)
-        LaunchedEffect(ready, error) {
-            if (!ready && error == null) {
-                delay(30000)
-                error = timeout
-            }
-        }
-        DisposableEffect(owner) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_PAUSE) browser?.onPause()
-                if (event == Lifecycle.Event.ON_RESUME) browser?.onResume()
-            }
-            owner?.lifecycle?.addObserver(observer)
-            onDispose { owner?.lifecycle?.removeObserver(observer) }
-        }
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onClose) { Text(stringResource(R.string.vf_html_close)) }
-                Text(document.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.MiddleEllipsis,
-                    style = MaterialTheme.typography.titleSmall)
-                TextButton(
-                    enabled = ready && error == null,
-                    onClick = {
-                        try { browser?.printDocument(document) }
-                        catch (_: Exception) { Toast.makeText(context, R.string.vf_html_print_error, Toast.LENGTH_LONG).show() }
-                    },
-                ) { Text(stringResource(R.string.vf_html_print)) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (onOpen != null) TextButton(onClick = onOpen) { Text(stringResource(R.string.vf_html_open)) }
-                TextButton(onClick = { sequence++ }) { Text(stringResource(R.string.vf_html_reload)) }
-                TextButton(onClick = {
-                    find = !find
-                    if (!find) { browser?.clearMatches(); query = ""; matches = "" }
-                }) { Text(stringResource(R.string.vf_html_find)) }
-                FilterChip(selected = scripts, onClick = { scripts = !scripts }, label = { Text(stringResource(R.string.vf_html_scripts)) })
-            }
-            if (find) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(query, {
-                    query = it
-                    matches = ""
-                    if (it.isBlank()) browser?.clearMatches() else browser?.findAllAsync(it)
-                }, modifier = Modifier.weight(1f), singleLine = true, label = { Text(stringResource(R.string.vf_html_find)) })
-                Text(matches, style = MaterialTheme.typography.labelSmall)
-                TextButton(onClick = { browser?.findNext(false) }) { Text(stringResource(R.string.vf_html_previous)) }
-                TextButton(onClick = { browser?.findNext(true) }) { Text(stringResource(R.string.vf_html_next)) }
-            }
-            Text(stringResource(if (client?.missingAssets == true && ready) R.string.vf_html_missing else R.string.vf_html_offline),
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
-            if (error != null) {
-                Text(error.orEmpty(), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error)
-            } else {
-                if (!ready) LinearProgressIndicator(Modifier.fillMaxWidth())
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            browser = this
-                            isSaveEnabled = false
-                            setFindListener { index, count, done ->
-                                if (done) matches = if (count == 0) "0" else "${index + 1}/$count"
-                            }
-                            val loader = OfflineHtml(document,
-                                onLoaded = { ready = true },
-                                onFailure = { error = it },
-                            )
-                            client = loader
-                            loader.load(this, scripts = scripts)
-                        }
-                    },
-                    onRelease = { view ->
-                        browser = null
-                        (view.parent as? ViewGroup)?.removeView(view)
-                        view.destroy()
-                    },
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                )
-            }
-        }
     }
 }
