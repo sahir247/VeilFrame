@@ -131,10 +131,14 @@ object QrExporter {
     private suspend fun validateEncodedAnimation(context: Context, file: File, matrix: QrMatrix,
                                                    design: QrDesign, content: String): QrError? {
         val report = AnimatedArtifactVerifier.verify(context, file, matrix, design, content)
-        return if (report.isAllFramesScanReady) null else QrError.Validation.ScanabilityFailed(
-            report.failureReasons.firstOrNull() ?: "Encoded animation failed strict verification",
-            report.failureReasons
-        )
+        if (report.isAllFramesScanReady) return null
+        val reason = report.failureReasons.firstOrNull() ?: "Encoded animation failed strict verification"
+        // A missing decoder, corrupt stream or full scratch volume cannot be fixed by changing
+        // the artwork. Only retry a completed verification with a genuine frame mismatch.
+        return if (report.totalFrames > 0 && report.frameReports.size == report.totalFrames &&
+            report.passedFrames < report.totalFrames
+        ) QrError.Validation.ScanabilityFailed(reason, report.failureReasons)
+        else QrError.Validation.ExecutionRejected(reason)
     }
 
     private fun timestampName(ext: String): String {
@@ -406,9 +410,11 @@ object QrExporter {
 
         // Validate every frame in the animation sequence to ensure no frame degrades scanability
         for ((idx, frame) in sourceFrames.withIndex()) {
+            currentCoroutineContext().ensureActive()
             val frameDesign = design.copy(
                 imageSource = design.imageSource.copy(
-                    source = com.veilframe.app.qr.model.ImageSource.Memory(frame.bitmap)
+                    source = ImageSource.Memory(frame.bitmap),
+                    overrideAnimatedFrames = null,
                 )
             )
             val frameSvg = try {
@@ -463,6 +469,9 @@ object QrExporter {
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
         val mode = QrGenerator.defaultModeFor(design)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
+        if (effectiveDesign.resampleStyle.asciiProtection != null && AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
+            return@withContext saveAnimatedSvgTyped(context, matrix, effectiveDesign, content)
+        }
         effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
             attempt = { candidate ->
                 currentCoroutineContext().ensureActive()
@@ -597,18 +606,26 @@ object QrExporter {
         design: QrDesign,
         content: String?
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
-        val validationErr = validateAnimatedSvgScanability(matrix, design, content)
-        if (validationErr != null) {
-            return@withContext QrOutputResult.Failure(validationErr)
-        }
-        val svgData = try {
-            AnimatedQrGenerator.generateAnimatedSvg(matrix, design)
-        } catch (t: Throwable) {
-            return@withContext QrOutputResult.Failure(
-                QrError.Rendering.SvgRenderFailed(t.message ?: "Animated SVG generation failed", t)
-            )
-        }
-        saveSvgStringTyped(context, svgData)
+        design.firstReadableAscii<QrOutputResult<Uri>>(
+            attempt = { candidate ->
+                currentCoroutineContext().ensureActive()
+                val error = validateAnimatedSvgScanability(matrix, candidate, content)
+                if (error != null) {
+                    QrOutputResult.Failure(error)
+                } else {
+                    val svgData = try {
+                        AnimatedQrGenerator.generateAnimatedSvg(matrix, candidate)
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        return@withContext QrOutputResult.Failure(
+                            QrError.Rendering.SvgRenderFailed(t.message ?: "Animated SVG generation failed", t)
+                        )
+                    }
+                    saveSvgStringTyped(context, svgData)
+                }
+            },
+            retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
+        )
     }
 
     /**
@@ -1060,33 +1077,43 @@ object QrExporter {
         val mode = QrGenerator.defaultModeFor(materializedDesign)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, mode)
 
+        if (format is QrOutputFormat.Png || format is QrOutputFormat.Jpeg || format is QrOutputFormat.Pdf) {
+            return saveStatic(context, content, effectiveDesign, mode, format)
+        }
+
         val matrix = try {
             QrGenerator.generateMatrix(content, effectiveDesign, mode)
         } catch (t: Throwable) {
             return QrOutputResult.Failure(QrError.fromThrowable(t))
         }
 
-        return when (format) {
-            is QrOutputFormat.Png, is QrOutputFormat.Jpeg, is QrOutputFormat.Pdf ->
-                saveStatic(context, content, effectiveDesign, mode, format)
-            is QrOutputFormat.Svg -> {
-                if (AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
-                    val validationErr = validateAnimatedSvgScanability(matrix, effectiveDesign, content)
-                    if (validationErr != null) {
-                        return QrOutputResult.Failure(validationErr)
-                    }
-                    val svgData = try {
-                        AnimatedQrGenerator.generateAnimatedSvg(matrix, effectiveDesign)
-                    } catch (t: Throwable) {
-                        return QrOutputResult.Failure(
-                            QrError.Rendering.SvgRenderFailed(t.message ?: "Animated SVG generation failed", t)
-                        )
-                    }
-                    saveSvgStringTyped(context, svgData)
-                } else {
-                    saveSvgTyped(context, matrix, effectiveDesign, content)
-                }
+        if (format is QrOutputFormat.Svg) {
+            return if (AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
+                saveAnimatedSvgTyped(context, matrix, effectiveDesign, content)
+            } else {
+                saveSvgTyped(context, matrix, effectiveDesign, content)
             }
+        }
+
+        // Keep one level for the whole timeline. A later frame can need more protection
+        // than the preview. Each attempt deletes its temporary file before the next one.
+        return effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
+            attempt = { candidate ->
+                currentCoroutineContext().ensureActive()
+                saveEncodedAnimation(context, content, matrix, candidate, format)
+            },
+            retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
+        )
+    }
+
+    private suspend fun saveEncodedAnimation(
+        context: Context,
+        content: String,
+        matrix: QrMatrix,
+        effectiveDesign: QrDesign,
+        format: QrOutputFormat,
+    ): QrOutputResult<Uri> {
+        return when (format) {
             is QrOutputFormat.Gif -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
@@ -1154,6 +1181,7 @@ object QrExporter {
                     tempFile.delete()
                 }
             }
+            else -> error("Expected GIF, APNG or video")
         }
     }
 

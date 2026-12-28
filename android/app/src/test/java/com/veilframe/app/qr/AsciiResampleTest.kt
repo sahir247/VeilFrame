@@ -140,6 +140,30 @@ class AsciiResampleTest {
         assertTrue(images.single().isRecycled)
     }
 
+    @Test fun animatedSvgRejectsAWeakSecondFrameAndKeepsOneLevelPerTimeline() = runBlocking {
+        val second = Bitmap.createBitmap(89, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+        try {
+            for (mode in listOf(AsciiProtection.AUTO, AsciiProtection.THIRD)) {
+                val animated = design(mode).copy(imageSource = ImageSourceStyle(
+                    source = ImageSource.Animated(listOf(source, second), listOf(120, 120)),
+                ))
+                val matrix = QrGenerator.generateMatrix(payload, animated)
+                // Only the very first frame passes. No attempt should reach publication.
+                val reads = decodeOn(1)
+                val result = QrExporter.saveSvgTyped(
+                    org.robolectric.RuntimeEnvironment.getApplication(), matrix, animated, payload
+                )
+                assertTrue(result.errorOrNull() is QrError.Validation.ScanabilityFailed)
+                assertEquals(if (mode == AsciiProtection.AUTO) 6 else 2, reads.size)
+                assertTrue(reads.all { it.isRecycled })
+                assertFalse(source.isRecycled)
+                assertFalse(second.isRecycled)
+            }
+        } finally {
+            second.recycle()
+        }
+    }
+
     @Test fun manualArtworkDecodesOnCanvasAndFromActualSvg() {
         val design = design(AsciiProtection.TWO_THIRDS_TINT)
         assertEquals(4, design.explicitQuietZone)
