@@ -259,7 +259,7 @@ class QrStudioController(
                         }
                         QrMediaSlot.SOURCE -> {
                             lastAnimatedSourceUri = uri.takeIf { frames.size > 1 }
-                            if (frames.isNotEmpty()) vm.updateAnimatedFrames(frames)
+                            if (frames.size > 1) vm.updateAnimatedFrames(frames)
                             else vm.updateSourceImage(first)
                         }
                         QrMediaSlot.BACKDROP -> vm.updateBackdropImage(first)
@@ -313,20 +313,38 @@ class QrStudioController(
     ): Bitmap? {
         return try {
             val cr = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            val input = cr.openInputStream(uri) ?: return null
-            input.use { BitmapFactory.decodeStream(it, null, bounds) }
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = qrMediaSampleSize(bounds.outWidth, bounds.outHeight, reqWidth, reqHeight)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+            val decoded = try {
+                // ImageDecoder handles all WebP variants (VP8/VP8L/VP8X/alpha), HEIC, AVIF, and EXIF rotation.
+                val source = android.graphics.ImageDecoder.createSource(cr, uri)
+                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    val sample = qrMediaSampleSize(info.size.width, info.size.height, reqWidth, reqHeight)
+                    decoder.setTargetSampleSize(sample)
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired = false
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                val input = cr.openInputStream(uri) ?: return null
+                input.use { BitmapFactory.decodeStream(it, null, bounds) }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                val decodeOpts = BitmapFactory.Options().apply {
+                    inSampleSize = qrMediaSampleSize(bounds.outWidth, bounds.outHeight, reqWidth, reqHeight)
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+                cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return null
             }
-            val decoded = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return null
-            // Reject an unexpectedly larger second provider read rather than retain it.
             if (decoded.width > reqWidth || decoded.height > reqHeight) {
-                decoded.recycle()
-                null
-            } else decoded
+                val scale = minOf(reqWidth.toFloat() / decoded.width, reqHeight.toFloat() / decoded.height)
+                val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(decoded, targetW, targetH, true)
+                if (scaled !== decoded) decoded.recycle()
+                scaled
+            } else {
+                decoded
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: OutOfMemoryError) {
@@ -364,8 +382,10 @@ class QrStudioController(
                 pickColor(initial, contrastAgainst, isFg, onPicked)
             },
             onPickLogo = { (activity as? MainActivity)?.launchers?.launchQrLogoPicker() },
+            onPickAnimatedLogo = { (activity as? MainActivity)?.launchers?.launchQrAnimatedLogoPicker() },
             onRemoveLogo = { retireMediaImport(QrMediaSlot.LOGO); vm.removeLogo() },
             onPickSource = { (activity as? MainActivity)?.launchers?.launchQrSourceImagePicker() },
+            onPickAnimatedSource = { (activity as? MainActivity)?.launchers?.launchQrAnimatedSourcePicker() },
             onRemoveSource = { retireMediaImport(QrMediaSlot.SOURCE); vm.removeSourceImage() },
             onPickBgPhoto = { (activity as? MainActivity)?.launchers?.launchQrBgImagePicker() },
             onRemoveBgPhoto = { retireMediaImport(QrMediaSlot.BACKGROUND); vm.removeBackgroundImage() },

@@ -57,13 +57,65 @@ object AnimatedMediaHelper {
         val candidates = listOf(displayName, uriStr)
 
         if (mimeType == "image/gif" || candidates.any { it.endsWith(".gif") }) return MediaKind.GIF
-        if (mimeType == "image/webp" || candidates.any { it.endsWith(".webp") }) return MediaKind.WEBP
+        if (mimeType == "image/webp" || candidates.any { it.endsWith(".webp") }) {
+            return if (isAnimatedWebp(context, uri)) MediaKind.WEBP else MediaKind.STATIC_IMAGE
+        }
         if (mimeType.startsWith("video/") || candidates.any { path -> videoExtensions.any { path.endsWith(it) } }) {
             return MediaKind.VIDEO
         }
         if (mimeType.startsWith("image/")) return MediaKind.STATIC_IMAGE
 
-        return sniffHeaderKind(context, uri) ?: MediaKind.STATIC_IMAGE
+        return when (val sniffed = sniffHeaderKind(context, uri)) {
+            MediaKind.WEBP -> if (isAnimatedWebp(context, uri)) MediaKind.WEBP else MediaKind.STATIC_IMAGE
+            else -> sniffed ?: MediaKind.STATIC_IMAGE
+        }
+    }
+
+    private fun isAnimatedWebp(context: Context, uri: Uri): Boolean = try {
+        val header = ByteArray(64 * 1024)
+        val read = context.contentResolver.openInputStream(uri)?.use { stream ->
+            var offset = 0
+            while (offset < header.size) {
+                val n = stream.read(header, offset, header.size - offset)
+                if (n <= 0) break
+                offset += n
+            }
+            offset
+        } ?: 0
+        if (read <= 0) false else isAnimatedWebp(header.copyOf(read))
+    } catch (_: Throwable) {
+        false
+    }
+
+    /**
+     * Checks RIFF WEBP chunks for either the VP8X animation flag (bit 1 = 0x02) or an ANMF frame chunk.
+     * Static WebP images return false so callers decode them directly without spawning FFmpeg.
+     */
+    internal fun isAnimatedWebp(bytes: ByteArray): Boolean {
+        if (bytes.size < 20) return false
+        if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
+            bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte() ||
+            bytes[8] != 'W'.code.toByte() || bytes[9] != 'E'.code.toByte() ||
+            bytes[10] != 'B'.code.toByte() || bytes[11] != 'P'.code.toByte()
+        ) return false
+        var offset = 12
+        while (offset <= bytes.size - 8) {
+            val chunkFourCC = String(bytes, offset, 4, Charsets.US_ASCII)
+            val chunkSize = (bytes[offset + 4].toInt() and 0xFF) or
+                ((bytes[offset + 5].toInt() and 0xFF) shl 8) or
+                ((bytes[offset + 6].toInt() and 0xFF) shl 16) or
+                ((bytes[offset + 7].toInt() and 0xFF) shl 24)
+            val payloadOffset = offset + 8
+            if (chunkSize < 0) return false
+            if (chunkFourCC == "VP8X" && chunkSize >= 1 && payloadOffset < bytes.size) {
+                return (bytes[payloadOffset].toInt() and 0x02) != 0
+            }
+            if (chunkFourCC == "ANMF") return true
+            val next = payloadOffset.toLong() + chunkSize + (chunkSize and 1)
+            if (next <= offset || next > bytes.size) return false
+            offset = next.toInt()
+        }
+        return false
     }
 
     private fun sniffHeaderKind(context: Context, uri: Uri): MediaKind? {

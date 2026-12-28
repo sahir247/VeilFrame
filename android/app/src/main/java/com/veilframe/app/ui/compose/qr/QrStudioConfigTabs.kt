@@ -290,11 +290,11 @@ internal fun QrColorsMediaTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!state.isAsciiSymbols && styleDef.supportsAnimatedSource) {
-                        FilledTonalButton(onClick = actions.onPickSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        FilledTonalButton(onClick = actions.onPickAnimatedSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.vf_qr_anim_source), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    FilledTonalButton(onClick = actions.onPickLogo, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                    FilledTonalButton(onClick = actions.onPickAnimatedLogo, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.vf_qr_anim_logo), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

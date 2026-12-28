@@ -427,13 +427,70 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         }
     }
 
+    companion object {
+        val QR_IMAGE_MIME_TYPES = arrayOf(
+            "image/webp",
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/bmp",
+            "image/avif",
+            "image/heic",
+            "image/heif",
+            "image/*",
+        )
+
+        val QR_ANIMATED_MEDIA_MIME_TYPES = arrayOf(
+            "image/gif",
+            "image/webp",
+            "image/*",
+            "video/*",
+        )
+    }
+
+    private fun registerQrVisualImagePicker(onUri: (Uri) -> Unit) =
+        activity.registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            uri?.let {
+                activity.safStorageManager.persistReadPermission(it)
+                if (activity.isQrStudioControllerInitialized) onUri(it)
+            }
+        }
+
     private val qrGalleryDecodeLauncher = activity.registerForActivityResult(
-        ActivityResultContracts.GetContent()
+        ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (activity.isQrStudioControllerInitialized) {
             // A cancelled picker must release the live scanner too.
             activity.qrStudioController.handleGalleryDecode(uri)
         }
+    }
+
+    private val qrGalleryDecodeDocLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (activity.isQrStudioControllerInitialized) {
+            activity.qrStudioController.handleGalleryDecode(uri)
+        }
+    }
+
+    private val qrLogoVisualLauncher = registerQrVisualImagePicker {
+        activity.qrStudioController.handleLogoSelected(it)
+    }
+
+    private val qrBackdropVisualLauncher = registerQrVisualImagePicker {
+        activity.qrStudioController.handleBackdropSelected(it)
+    }
+
+    private val qrSourceVisualLauncher = registerQrVisualImagePicker {
+        activity.qrStudioController.handleSourceSelected(it)
+    }
+
+    private val qrBgVisualLauncher = registerQrVisualImagePicker {
+        activity.qrStudioController.handleBgImageSelected(it)
+    }
+
+    private val qrResampleBackdropVisualLauncher = registerQrVisualImagePicker {
+        activity.qrStudioController.handleResampleBackdropSelected(it)
     }
 
     private val qrLogoPickerLauncher = activity.registerForActivityResult(
@@ -720,27 +777,83 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         qrCameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
     }
 
+    private fun launchQrImageScopedPicker(
+        visualLauncher: androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest>,
+        documentLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>,
+    ) {
+        if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(activity)) {
+            showVfChoiceDialog(
+                activity = activity,
+                title = "Select Image",
+                options = listOf(
+                    VfDialogOption(
+                        title = "Photo Gallery",
+                        subtitle = "Pick PNG, JPEG, WebP, GIF, HEIC, or AVIF images",
+                        onClick = {
+                            try {
+                                visualLauncher.launch(
+                                    PickVisualMediaRequest.Builder()
+                                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        .build()
+                                )
+                            } catch (_: Exception) {
+                                documentLauncher.launch(QR_IMAGE_MIME_TYPES)
+                            }
+                        },
+                    ),
+                    VfDialogOption(
+                        title = "Browse Image Files (SAF)",
+                        subtitle = "Choose image files from Downloads or folders",
+                        onClick = { documentLauncher.launch(QR_IMAGE_MIME_TYPES) },
+                    ),
+                ),
+            )
+        } else {
+            documentLauncher.launch(QR_IMAGE_MIME_TYPES)
+        }
+    }
+
     fun launchQrGalleryDecode() {
-        qrGalleryDecodeLauncher.launch("image/*")
+        if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(activity)) {
+            try {
+                qrGalleryDecodeLauncher.launch(
+                    PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        .build()
+                )
+                return
+            } catch (_: Exception) {
+                // Fall through to image-scoped SAF document picker.
+            }
+        }
+        qrGalleryDecodeDocLauncher.launch(QR_IMAGE_MIME_TYPES)
     }
 
     fun launchQrLogoPicker() {
-        qrLogoPickerLauncher.launch(arrayOf("image/*", "video/*"))
+        launchQrImageScopedPicker(qrLogoVisualLauncher, qrLogoPickerLauncher)
+    }
+
+    fun launchQrAnimatedLogoPicker() {
+        qrLogoPickerLauncher.launch(QR_ANIMATED_MEDIA_MIME_TYPES)
     }
 
     fun launchQrBackdropPicker() {
-        qrBackdropPickerLauncher.launch(arrayOf("image/*"))
+        launchQrImageScopedPicker(qrBackdropVisualLauncher, qrBackdropPickerLauncher)
     }
 
     fun launchQrSourceImagePicker() {
-        qrSourceImagePickerLauncher.launch(arrayOf("image/*", "video/*"))
+        launchQrImageScopedPicker(qrSourceVisualLauncher, qrSourceImagePickerLauncher)
+    }
+
+    fun launchQrAnimatedSourcePicker() {
+        qrSourceImagePickerLauncher.launch(QR_ANIMATED_MEDIA_MIME_TYPES)
     }
 
     fun launchQrBgImagePicker() {
-        qrBgImagePickerLauncher.launch(arrayOf("image/*"))
+        launchQrImageScopedPicker(qrBgVisualLauncher, qrBgImagePickerLauncher)
     }
 
     fun launchQrResampleBackdropPicker() {
-        qrResampleBackdropPickerLauncher.launch(arrayOf("image/*"))
+        launchQrImageScopedPicker(qrResampleBackdropVisualLauncher, qrResampleBackdropPickerLauncher)
     }
 }
