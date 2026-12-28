@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.qr.GenerationMode
 import com.veilframe.app.qr.QrStyle
+import com.veilframe.app.qr.model.AsciiGlyph
 import com.veilframe.app.qr.model.AsciiProtection
 import com.veilframe.app.qr.model.ErrorCorrectionChoice
 import com.veilframe.app.qr.model.FinderStyle
@@ -94,11 +95,11 @@ internal fun QrStyleTab(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             @Composable
-            fun styleChoice(style: QrStyle, label: String, ascii: Boolean = false) {
-                val selected = state.style == style && ascii == state.isAscii
+            fun styleChoice(style: QrStyle, label: String, ascii: Boolean = false, image: Boolean = false) {
+                val selected = state.style == style && ascii == state.isAscii && image == state.isAsciiImage
                 ToggleButton(
                     checked = selected,
-                    onCheckedChange = { if (it) vm.updateStyle(style, ascii) },
+                    onCheckedChange = { if (it) vm.updateStyle(style, ascii, image) },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     colors = ToggleButtonDefaults.colors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -117,6 +118,7 @@ internal fun QrStyleTab(
                 styleChoice(style, label)
                 if (style == QrStyle.IMAGE_RESAMPLE) {
                     styleChoice(style, stringResource(R.string.vf_qr_ascii_style), ascii = true)
+                    styleChoice(style, stringResource(R.string.vf_qr_ascii_image), ascii = true, image = true)
                 }
             }
         }
@@ -341,19 +343,31 @@ internal fun QrStyleTab(
                         }
 
                         QrStyle.IMAGE_RESAMPLE -> {
-                            QrMediaTile(
-                                label = stringResource(R.string.vf_qr_lbl_source_image),
-                                bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
-                                isAnimated = state.animatedFrames.size > 1,
-                                onPick = actions.onPickSource,
-                                onRemove = actions.onRemoveSource,
-                            )
-                            if (state.isAscii) {
-                                QrAsciiControls(state, hasSourceMedia, vm::updateAsciiProtection)
-                            }
-                            VfExpressiveReveal(visible = hasSourceMedia) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    QrSourceImageAdjustments(state, vm)
+                            if (state.isAsciiSymbols) {
+                                val letter = stringResource(R.string.vf_qr_ascii_letter)
+                                val plain = stringResource(R.string.vf_qr_ascii_plain)
+                                QrConnectedToggleRow(
+                                    options = AsciiGlyph.entries,
+                                    selected = state.asciiGlyph,
+                                    labelOf = { if (it == AsciiGlyph.LETTER) letter else plain },
+                                    onSelect = vm::updateAsciiGlyph,
+                                )
+                                Text(stringResource(R.string.vf_qr_ascii_symbols_hint), style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                QrMediaTile(
+                                    label = stringResource(R.string.vf_qr_lbl_source_image),
+                                    bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
+                                    isAnimated = state.animatedFrames.size > 1,
+                                    onPick = actions.onPickSource,
+                                    onRemove = actions.onRemoveSource,
+                                )
+                                if (state.isAscii) {
+                                    QrAsciiControls(state, hasSourceMedia, vm::updateAsciiProtection)
+                                }
+                                VfExpressiveReveal(visible = hasSourceMedia) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        QrSourceImageAdjustments(state, vm)
+                                    }
                                 }
                             }
                             if (!state.isAscii) {

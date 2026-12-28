@@ -202,7 +202,7 @@ object IrCanvasRenderer {
                             clipOutRect(clipRect)
                         }
                         paint.style = Paint.Style.FILL
-                        paint.isFilterBitmap = true
+                        paint.isFilterBitmap = node.filterBitmap
                         paint.isDither = false
                         paint.alpha = (node.opacity.coerceIn(0f, 1f) * 255).toInt()
                         val dstBounds = RectF(node.x, node.y, node.x + node.width, node.y + node.height)

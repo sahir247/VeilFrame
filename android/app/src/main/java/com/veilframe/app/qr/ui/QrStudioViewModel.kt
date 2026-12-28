@@ -165,6 +165,10 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val resampleMinVersion: Int = 6,
         val resampleColoredDither: Boolean = false,
         val asciiEnabled: Boolean = false,
+        val asciiImage: Boolean = false,
+        val asciiGlyph: AsciiGlyph = AsciiGlyph.LETTER,
+        val asciiSize: Int = 2048,
+        val standardSize: Int = 512,
         val asciiProtection: AsciiProtection = AsciiProtection.AUTO,
         val backdropColor: Int? = null,
         val backdropCornerRadius: Float = 0.0f,
@@ -203,6 +207,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val isLowLight: Boolean = false
     ) {
         val isAscii: Boolean get() = style == QrStyle.IMAGE_RESAMPLE && asciiEnabled
+        val isAsciiSymbols: Boolean get() = isAscii && !asciiImage
+        val isAsciiImage: Boolean get() = isAscii && asciiImage
         val isLoading: Boolean get() = isRenderingPreview || isExporting
 
         fun hasUnsavedDraft(hasMedia: Boolean): Boolean {
@@ -414,7 +420,13 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         regenerate()
     }
 
-    fun updateStyle(style: QrStyle, ascii: Boolean = false) {
+    fun updateAsciiGlyph(glyph: AsciiGlyph) {
+        if (glyph == _state.value.asciiGlyph) return
+        editDraft { it.copy(asciiGlyph = glyph, repairNotice = null) }
+        regenerate(debounceMs = 0)
+    }
+
+    fun updateStyle(style: QrStyle, ascii: Boolean = false, image: Boolean = false) {
         val nextDef = com.veilframe.app.qr.registry.QrStyleRegistry.get(style)
         val cur = _state.value
         val updatedState = when (style) {
@@ -445,7 +457,18 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 repairNotice = null
             )
         }
-        editDraft { updatedState.copy(asciiEnabled = ascii && style == QrStyle.IMAGE_RESAMPLE) }
+        val useAscii = ascii && style == QrStyle.IMAGE_RESAMPLE
+        val asciiSize = if (cur.isAscii) cur.outputSize else cur.asciiSize
+        val standardSize = if (cur.isAscii) cur.standardSize else cur.outputSize
+        editDraft {
+            updatedState.copy(
+                asciiEnabled = useAscii,
+                asciiImage = useAscii && image,
+                asciiSize = asciiSize,
+                standardSize = standardSize,
+                outputSize = if (useAscii) asciiSize else standardSize,
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
@@ -460,7 +483,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun isStyleAnimationActive(s: UiState = _state.value): Boolean {
         val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
-        val sourceAnim = def.supportsAnimatedSource && s.animatedFrames.size > 1
+        val sourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.size > 1
         val logoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.size > 1
         return sourceAnim || logoAnim
     }
@@ -1206,7 +1229,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             imageFillMaskColor = s.imageFillMaskColor,
             randomRectColor = s.randomRectColor ?: (if (s.style == QrStyle.RANDOM_RECTANGLE && s.foreground == Color.BLACK) 0xFF14AA3C.toInt() else s.foreground),
             imageSource = ImageSourceStyle(
-                source = if (s.animatedFrames.size > 1) {
+                source = if (s.isAsciiSymbols) null else if (s.animatedFrames.size > 1) {
                     ImageSource.Animated(
                         frames = s.animatedFrames.map { it.bitmap },
                         delaysMs = s.animatedFrames.map { it.durationMs }
@@ -1238,7 +1261,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 rngMode = s.resampleRngMode,
                 ditherMode = s.resampleDitherMode,
                 minVersion = s.resampleMinVersion,
-                asciiProtection = s.asciiProtection.takeIf { s.isAscii },
+                asciiProtection = s.asciiProtection.takeIf { s.isAsciiImage },
+                asciiGlyph = s.asciiGlyph.takeIf { s.isAsciiSymbols },
                 coloredDither = !s.isAscii && s.resampleColoredDither
             ),
             backdropStyle = BackdropStyle(
@@ -1496,7 +1520,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun isSourcePhotoRequired(style: QrStyle, sourceImage: Bitmap?): Boolean {
-        return QrStyleRegistry.get(style).requiresSourceImage && sourceImage == null
+        return QrStyleRegistry.get(style).requiresSourceImage && sourceImage == null &&
+            !(style == QrStyle.IMAGE_RESAMPLE && _state.value.isAsciiSymbols)
     }
 
     fun updateGradient(start: Int?, end: Int?, type: GradientType = GradientType.LINEAR) {
@@ -2072,7 +2097,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             val s = requested
             val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
             val exportDesign = buildDesignFromState(s, isPreview = false)
-            val hasSourceAnim = def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+            val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
             val frames = when {
                 hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
@@ -2124,7 +2149,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             val s = requested
             val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
             val exportDesign = buildDesignFromState(s, isPreview = false)
-            val hasSourceAnim = def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+            val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
             val frames = when {
                 hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
@@ -2181,7 +2206,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             val s = requested
             val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
             val exportDesign = buildDesignFromState(s, isPreview = false)
-            val hasSourceAnim = def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+            val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
             val frames = when {
                 hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)

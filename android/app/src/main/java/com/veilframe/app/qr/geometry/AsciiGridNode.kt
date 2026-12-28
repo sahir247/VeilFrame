@@ -2,6 +2,8 @@ package com.veilframe.app.qr.geometry
 
 import android.graphics.Bitmap
 import com.veilframe.app.qr.model.AsciiProtection
+import com.veilframe.app.qr.model.AsciiGlyph
+import com.veilframe.app.qr.renderer.AsciiSymbols
 import com.veilframe.app.qr.model.ImageSourceStyle
 import com.veilframe.app.qr.model.QrGeometry
 import com.veilframe.app.qr.model.QrMatrix
@@ -16,14 +18,16 @@ import kotlin.math.roundToInt
 /** Keep the source borrowed. Only the frame actually drawn needs a texture. */
 internal class AsciiGridNode(
     private val matrix: QrMatrix,
-    private val source: PixelSource,
+    private val source: PixelSource?,
     private val style: ImageSourceStyle,
     private val protection: AsciiProtection,
     private val geometry: QrGeometry,
     private val outputSize: Int,
+    private val glyph: AsciiGlyph? = null,
 ) : QrGeometryNode {
     fun withImage(draw: (ImageNode) -> Unit) {
-        val texture = AsciiTexture(matrix, protection, sampleTones(), style.opacity, outputSize)
+        val texture = if (glyph != null) AsciiSymbols(matrix, glyph, outputSize)
+            else AsciiTexture(matrix, protection, sampleTones(checkNotNull(source)), style.opacity, outputSize)
         val strip = IntArray(texture.stripHeight * texture.width)
         val bmp = Bitmap.createBitmap(texture.width, texture.width, Bitmap.Config.ARGB_8888)
         try {
@@ -32,13 +36,14 @@ internal class AsciiGridNode(
                 bmp.setPixels(strip, 0, texture.width, 0, y * texture.stripHeight, texture.width, texture.stripHeight)
             }
             val side = geometry.moduleSize * matrix.size
-            draw(ImageNode(geometry.offsetX, geometry.offsetY, side, side, bitmap = bmp, preserveAspectRatio = "none"))
+            draw(ImageNode(geometry.offsetX, geometry.offsetY, side, side, bitmap = bmp, preserveAspectRatio = "none",
+                style = "image-rendering:pixelated", filterBitmap = side < texture.width))
         } finally {
             bmp.recycle()
         }
     }
 
-    private fun sampleTones(): ByteArray {
+    private fun sampleTones(source: PixelSource): ByteArray {
         val size = matrix.size * 3
         val scaled = when (source) {
             is BitmapPixelSource -> ImageScaleResolver.createPreScaledSource(source.bitmap, size, size, style.scaleMode)

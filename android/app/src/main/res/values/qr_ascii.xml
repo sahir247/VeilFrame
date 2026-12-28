@@ -10,4 +10,8 @@
     <string name="vf_qr_ascii_failed">No level verified. Try a larger size, a different source or a smaller logo.</string>
     <string name="vf_qr_ascii_palette">ASCII uses black and white. Adjust contrast and exposure in Style.</string>
     <string name="vf_qr_ascii_shapes">ASCII keeps the position and timing patterns square. Change the solid center in Style.</string>
+    <string name="vf_qr_ascii_image">ASCII Image</string>
+    <string name="vf_qr_ascii_letter">Letter</string>
+    <string name="vf_qr_ascii_plain">Plain ##</string>
+    <string name="vf_qr_ascii_symbols_hint">Letters or hash pairs form the dark squares. The corners and timing marks stay solid. Export checks the finished image against your content.</string>
 </resources>

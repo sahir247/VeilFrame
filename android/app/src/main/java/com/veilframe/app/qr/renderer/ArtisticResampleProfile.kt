@@ -48,7 +48,7 @@ object ArtisticResampleProfile {
         } else {
             DEFAULT_ALIGNMENT_SHAPE
         }
-        val defaultMargin = if (design.resampleStyle.asciiProtection != null) 4 else DEFAULT_QUIET_ZONE_MODULES
+        val defaultMargin = if (design.resampleStyle.asciiProtection != null || design.resampleStyle.asciiGlyph != null) 4 else DEFAULT_QUIET_ZONE_MODULES
         return design.copy(
             quietZoneModules = design.explicitQuietZone ?: defaultMargin,
             explicitQuietZone = design.explicitQuietZone ?: defaultMargin,

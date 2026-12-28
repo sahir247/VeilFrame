@@ -8,6 +8,7 @@ import com.veilframe.app.qr.error.QrError
 import com.veilframe.app.qr.exporter.QrExporter
 import com.veilframe.app.qr.exporter.SvgExporter
 import com.veilframe.app.qr.model.QrOutputResult
+import com.veilframe.app.qr.model.AsciiGlyph
 import com.veilframe.app.qr.model.AsciiProtection
 import com.veilframe.app.qr.model.ImageSource
 import com.veilframe.app.qr.model.ImageSourceStyle
@@ -161,6 +162,34 @@ class AsciiResampleTest {
             }
         } finally {
             second.recycle()
+        }
+    }
+
+    @Test fun symbolsScanWithoutSourceImagesOnCanvasJpegAndSvg() = runBlocking {
+        val decoder = ZxingQrDecoder()
+        ScanabilityValidator.primaryDecoder = decoder
+        try {
+            for (glyph in AsciiGlyph.entries) {
+                val design = ArtisticResampleProfile.applyProfile(QrDesign(
+                    style = QrStyle.IMAGE_RESAMPLE, outputSize = 2048,
+                    resampleStyle = ResampleStyle(minVersion = 6, asciiGlyph = glyph),
+                ))
+                assertEquals(4, design.explicitQuietZone)
+                val result = QrGenerator.generateStrictWithResultSuspend(payload, design) as QrRenderResult.Success
+                val bitmap = checkNotNull(result.bitmap)
+                try {
+                    assertTrue(QrExporter.isVerified(result.report, payload))
+                    assertTrue(QrExporter.encodeVerifiedRaster(
+                        bitmap, payload, result.design, result.matrix, Bitmap.CompressFormat.JPEG, 95
+                    ).isSuccess)
+                    val svg = SvgExporter.generateSvg(result.matrix, result.design)
+                    assertNull(QrExporter.validateSvgScanability(svg, result.design, result.matrix, payload))
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        } finally {
+            decoder.close()
         }
     }
 

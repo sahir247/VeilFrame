@@ -82,14 +82,14 @@ internal fun QrColorsMediaTab(
     actions: QrStudioActions,
 ) {
     val styleDef = QrStyleRegistry.get(state.style)
-    val hasAnyAnim = state.animatedFrames.size > 1 || state.logoAnimatedFrames.size > 1
+    val hasAnyAnim = (!state.isAsciiSymbols && state.animatedFrames.size > 1) || state.logoAnimatedFrames.size > 1
     // Image Mask drives data/finder colors via its own promoted controls inside the Style tab.
     val showForegroundSwatch = styleDef.supportsForegroundColor && state.style != QrStyle.IMAGE
     val showMediaRow = styleDef.supportsSourceImage || styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (state.isAscii) {
-            Text(stringResource(R.string.vf_qr_ascii_palette), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(if (state.isAsciiSymbols) R.string.vf_qr_ascii_symbols_hint else R.string.vf_qr_ascii_palette), style = MaterialTheme.typography.bodySmall)
         } else {
             QrSectionHeader(stringResource(R.string.vf_qr_palette))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -172,7 +172,7 @@ internal fun QrColorsMediaTab(
                 onPick = actions.onPickLogo,
                 onRemove = actions.onRemoveLogo,
             )
-            if (styleDef.supportsSourceImage) {
+            if (!state.isAsciiSymbols && styleDef.supportsSourceImage) {
                 QrMediaTile(
                     label = stringResource(R.string.vf_qr_lbl_source),
                     bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
@@ -289,7 +289,7 @@ internal fun QrColorsMediaTab(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (styleDef.supportsAnimatedSource) {
+                    if (!state.isAsciiSymbols && styleDef.supportsAnimatedSource) {
                         FilledTonalButton(onClick = actions.onPickSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.vf_qr_anim_source), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -424,7 +424,7 @@ internal fun QrGeometryTab(
         }
 
         if (state.isAscii) {
-            Text(stringResource(R.string.vf_qr_ascii_shapes), style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(if (state.isAsciiSymbols) R.string.vf_qr_ascii_symbols_hint else R.string.vf_qr_ascii_shapes), style = MaterialTheme.typography.bodySmall)
         } else if (showShapesCard) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -499,8 +499,9 @@ internal fun QrExportTab(
 ) {
     val styleDef = QrStyleRegistry.get(state.style)
     val hasContent = state.content.isNotBlank()
-    val canExport = hasContent && !state.isRenderingPreview && !state.isExporting
-    val hasAnim = (styleDef.supportsAnimatedSource && state.animatedFrames.size > 1) ||
+    val canExport = hasContent && !state.isRenderingPreview && !state.isExporting &&
+        (!state.isAsciiImage || state.sourceImage != null || state.animatedFrames.isNotEmpty())
+    val hasAnim = (!state.isAsciiSymbols && styleDef.supportsAnimatedSource && state.animatedFrames.size > 1) ||
         (styleDef.supportsAnimatedLogo && state.logoAnimatedFrames.size > 1)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -559,12 +560,6 @@ internal fun QrExportTab(
                 }
             }
         }
-
-        // Regeneration clears the report before the debounce, while the old matrix
-        // is still displayed. Never put that previous payload on the clipboard.
-        QrTextExportCard(
-            matrix = state.matrix.takeIf { canExport && state.scanabilityReport != null },
-        )
 
         VfExpressiveReveal(visible = hasAnim) {
             Surface(

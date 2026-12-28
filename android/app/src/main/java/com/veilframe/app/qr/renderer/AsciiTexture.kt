@@ -15,15 +15,15 @@ internal class AsciiTexture(
     private val tones: ByteArray,
     opacity: Float,
     outputSize: Int,
-) {
+) : AsciiSurface {
     private val n = matrix.size
     private val glyphSize = when {
         outputSize < n * 8 -> 2
         outputSize < n * 16 || n > 89 -> 4
         else -> 8
     }
-    val stripHeight = 3 * glyphSize
-    val width = n * stripHeight
+    override val stripHeight = 3 * glyphSize
+    override val width = n * stripHeight
     private val strength = opacity.coerceIn(0f, 1f) * (1f - protection.tint)
 
     init {
@@ -58,7 +58,7 @@ internal class AsciiTexture(
         }
     }
 
-    fun writeStrip(row: Int, pixels: IntArray) {
+    override fun writeStrip(row: Int, pixels: IntArray) {
         for (column in 0 until n) {
             val dark = matrix.isDark(column, row)
             val left = column * stripHeight

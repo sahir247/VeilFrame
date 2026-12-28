@@ -149,7 +149,8 @@ data class ImageNode(
     val clipPath: Path? = null,
     val transform: String? = null,
     val style: String? = null,
-    val key: String? = null
+    val key: String? = null,
+    val filterBitmap: Boolean = true,
 ) : QrGeometryNode
 
 data class AnimatedImageNode(

@@ -29,21 +29,22 @@ object ResampleGeometryBuilder {
         val defs = mutableListOf<String>()
         val masks = mutableMapOf<String, QrMaskDefinition>()
         val ascii = design.resampleStyle.asciiProtection
-        if (ascii != null) {
+        val glyph = design.resampleStyle.asciiGlyph
+        if (ascii != null || glyph != null) {
             val frames = design.imageSource.animatedFrames
             val source = pixelSource ?: design.imageSource.bitmap?.let(::BitmapPixelSource)
-            if (!frames.isNullOrEmpty() || source != null) {
-                fun grid(pixels: PixelSource) = AsciiGridNode(
-                    matrix, pixels, design.imageSource, ascii, geometry, design.outputSize,
+            if (glyph != null || !frames.isNullOrEmpty() || source != null) {
+                fun grid(pixels: PixelSource?) = AsciiGridNode(
+                    matrix, pixels, design.imageSource, ascii ?: AsciiProtection.THIRD, geometry, design.outputSize, glyph,
                 )
                 nodes.add(RectNode(0f, 0f, width, height, fill = Color.WHITE))
-                if (!frames.isNullOrEmpty()) {
+                if (glyph == null && !frames.isNullOrEmpty()) {
                     nodes.add(AnimatedGroupNode(
                         frameNodes = frames.map { listOf(grid(BitmapPixelSource(it))) },
                         frameDelaysMs = design.imageSource.frameDelaysMs ?: List(frames.size) { 100 },
                     ))
                 } else {
-                    nodes.add(grid(checkNotNull(source)))
+                    nodes.add(grid(source))
                 }
                 VeilIconPipeline.appendIconNodes(
                     nodes = nodes, defs = defs, design = design, ox = ox, oy = oy,
