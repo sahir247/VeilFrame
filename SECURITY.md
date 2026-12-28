@@ -26,7 +26,9 @@ VeilFrame is designed around strict defense-in-depth principles:
 
 ## HTML document access
 
-**Open HTML** requests a single web document. Companion assets require a separate user selection. Opening an HTML document grants no general directory access. The viewer disables direct file and content URL access inside WebView. It serves the imported document and assets from a temporary origin. The network setting resets when a new document or replacement set of assets loads.
+**Open HTML** asks for a single document. For **Auto**, choose only the folder containing that page and its related files. Android grants access to the selected folder and its subfolders. VeilFrame lists the required directories and opens referenced files by name. A page can name files you did not intend to share. If the folder contains private data, choose files manually or skip them. The importer does not persist the folder grant.
+
+The viewer disables direct file and content URL access inside WebView. It serves imported content from a temporary origin. Network access starts off for each new document. When a page needs both files and internet, VeilFrame finishes local selection before asking about HTTPS. The same file decision applies to preview and PDF export.
 
 An embedded PNG download requires a confirmation and a user-selected destination. Avoid opening unexpected content from untrusted senders. If a document requires external scripts, consider whether the source and the requested hosts are trustworthy before enabling Internet.
 

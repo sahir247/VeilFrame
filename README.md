@@ -168,9 +168,13 @@ Document tools organized into 4 sections (24 tools in `ToolOperationRegistry.pdf
 #### Opening and converting HTML
 
 1. Open a local file from a file manager with **VeilFrame HTML Viewer**, or go to **PDF Studio → HTML to PDF**. Use **Open HTML** for a single `.html`, `.htm` or `.xhtml` file. The converter also accepts pasted markup.
-2. If a page needs companion files, use **Choose linked files** after opening it. In the viewer this action is in the overflow menu. Select all required local files together, with unique filenames. The limits are 24 MiB for HTML, 64 linked files, 12 MiB per linked file and 40 MiB combined.
-3. **Open viewer** supports search, pinch zoom, text size, desktop layout, JavaScript controls and system printing. Embedded PNG downloads up to 6 MiB require confirmation and a save location. External HTTPS access is optional per document. Some pages depend on browser features or servers that the viewer cannot provide.
-4. For direct conversion, choose A4 or US Letter and portrait or landscape. Preview the first page before saving. Preview and export render the source again. To print a live interaction, use **Print / PDF** in the viewer. Split documents exceeding 50 pages before direct export.
+2. A self-contained page opens without questions. If the page needs local files, **This page needs other files** opens with **Auto** selected. Tap **Choose folder** and select the folder containing the page. VeilFrame looks for the linked pictures, styles, scripts and fonts, including those in subfolders.
+3. To pick individual files, use **Show file names** and **Choose files myself**. If Android won’t let you select the folder, use this option. To leave missing items out, select **Continue without missing files**. You can revisit **Choose linked files** in PDF Studio or in the viewer’s ⋮ menu.
+4. If the page requests internet access, VeilFrame asks after the file step. **Keep offline** leaves online content out. Only choose **Allow internet** for trusted pages. A page with scripts can send linked content to external sites.
+5. **Open viewer** supports search, pinch zoom, text size, desktop layout, JavaScript controls and system printing. Embedded PNG downloads up to 6 MiB require confirmation and a save location. External HTTPS access is optional per document. Some pages depend on browser features or servers that the viewer cannot provide.
+6. For direct conversion, choose A4 or US Letter and portrait or landscape. Preview the first page before saving. Preview and export render the source again. To print a live interaction, use **Print / PDF** in the viewer. Split documents exceeding 50 pages before direct export.
+
+File limits are 24 MiB for HTML, 64 linked files, 12 MiB per linked file and 40 MiB combined. Auto follows detectable references. For scripts that build filenames while running, use manual selection. Auto preserves folders. Manual selection uses filenames, so use distinct names.
 
 For high-resolution PDF to Image export, PNG and JPEG use 8 MiB raster strips with a 10,240 px edge limit and 72 MP page limit. WebP requires a full bitmap, with limits of 8192 px and 40 MP. Available memory can reduce the practical limit.
 

@@ -787,7 +787,7 @@ The [targeted audit](PR47_DEEP_AUDIT_2026_12_28.md) records new triggers, patche
 
 | Flow | Change | Verification boundary |
 | --- | --- | --- |
-| Open HTML | Both entry points request one HTML or XHTML document. Linked assets have their own selection. Provider names and types are checked before reading the main file. | The focused suite includes ignored filters, misleading extensions, uppercase HTM, extensionless HTML, invalid bytes and partial selection state. Run file-manager selection and cancellation on Android. |
+| Open HTML | Both entry points select one web document. Auto looks up linked files under a chosen folder. Manual and skip are available. The internet question waits until local files have been resolved. | Checks cover misleading names, nested CSS and scripts, duplicate names, bounded reads and prompt order. Exercise the system pickers and WebView on Android. |
 | HTML viewer and PDF | Script and HTTPS controls, paginated output and embedded PNG confirmation | Host checks cover local decoding and page coverage. Android WebView and save-picker behaviour require connected coverage. |
 | QR and video | ASCII images replace TXT output. Image selection and playback ownership are separate from the main previews. | Check camera readability, downloads, seeking, backgrounding and audio on hardware. |
 | Scanner | Rotate and compare, per-page rendering, capture feedback and Back handling | Check physical autofocus, dim-light retries and page switching during processing. |

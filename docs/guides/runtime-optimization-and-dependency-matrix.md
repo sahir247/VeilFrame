@@ -31,6 +31,7 @@ Selected compile, runtime and test dependencies for Android 2.3.2 are listed bel
 | AndroidX | Lifecycle runtime / ViewModel | 2.11.0 | Runtime and ViewModel aligned, so not selected |
 | AndroidX | Fragment KTX | 1.9.1 | Pinned in Gradle |
 | AndroidX | DocumentFile | 1.1.0 | Pinned in Gradle |
+| AndroidX | Activity Compose | 1.13.0 | HTML file and folder picker results |
 | AndroidX | Compose BOM | 2026.09.00 | UI, Foundation and Compose tests |
 | AndroidX | Material 3 | 1.5.0-beta02 | Explicit version for Expressive APIs |
 | AndroidX | Vertical text | 1.0.0-beta03 | Office rendering |

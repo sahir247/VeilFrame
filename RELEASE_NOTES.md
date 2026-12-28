@@ -14,7 +14,9 @@
 
 ### HTML viewer and PDF conversion
 
-- Open an HTML file from a file manager or use **PDF Studio → HTML to PDF**. **Open HTML** selects one HTML, HTM or XHTML document. Use **Choose linked files** separately for images, stylesheets, scripts or fonts. Pasted markup is still supported.
+- Open one HTML, HTM or XHTML file from a file manager or **PDF Studio → HTML to PDF**. Pasted markup is still supported.
+- Standalone pages need no setup. When files are missing, **Auto** is selected first. Choose the containing folder once and VeilFrame finds referenced files in that folder and its subfolders. You can also select files yourself or continue without them. **Show file names** gives the details.
+- If internet access is needed too, the internet question waits for the file step. PDF Studio reuses the choice for the viewer, preview and export. Check the preview if you chose to leave content out.
 - Use Find, zoom, desktop layout, text size, reload, the JavaScript switch and system print in the viewer. Embedded PNGs can be saved through a confirmation and the Android document picker.
 - Files start offline. Enabling Internet lets page scripts request external HTTPS resources for that document. Only enable it for files you trust. Complex sites that require sign-in, frames or browser storage may render differently.
 - Preview page one or export using the same A4 or US Letter layout in portrait or landscape. The converter waits for assets and layout, respects page breaks and reports a failure if the document exceeds 50 pages. A file can contain up to 24 MiB of HTML and 64 linked files, with 12 MiB per linked file and 40 MiB total.

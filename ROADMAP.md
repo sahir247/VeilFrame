@@ -14,7 +14,7 @@
 
 The [release notes](RELEASE_NOTES.md) describe this branch. Published downloads are listed on [GitHub Releases](https://github.com/sahir247/VeilFrame/releases).
 
-- **HTML and PDF.** Open a single HTML, HTM or XHTML document, then choose any linked assets separately. The viewer adds Find, zoom, desktop layout, optional HTTPS, script controls, PNG saving and printing. Direct conversion shares paper settings with the first-page preview and rejects output over 50 pages.
+- **HTML and PDF.** Open a single HTML, HTM or XHTML document. Auto looks up references inside a selected folder. Manual selection and skipping are available. Optional internet access is decided after file selection. The viewer includes Find, zoom, desktop layout, script controls, PNG saving and printing. PDF preview and export share the same settings and 50-page limit.
 - **QR Studio.** Swipe between tabs without stealing slider gestures. ASCII offers Letter and Plain `##`. ASCII Image adds automatic or manual protection. Both default to 2048 px. Static image pickers are separate from animated inputs.
 - **Video and scanner.** Editing tools pause the main video. Stable focus and exposure permit immediate capture. Unsettled shots prompt a retry after the decision window. Page editing includes rotation, hold-to-compare and opt-in Deep Unblur.
 - **Runtime.** Reduce transient buffers in photo and PDF workflows, limit VeilNet CPU tile sizes, and avoid double retries after a backend fallback.
