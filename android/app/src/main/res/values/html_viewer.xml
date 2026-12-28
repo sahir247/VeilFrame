@@ -1,0 +1,16 @@
+<resources>
+    <string name="vf_html_title">VeilFrame HTML Viewer</string>
+    <string name="vf_html_open">Open HTML</string>
+    <string name="vf_html_close">Close</string>
+    <string name="vf_html_print">Print / PDF</string>
+    <string name="vf_html_reload">Reload</string>
+    <string name="vf_html_find">Find</string>
+    <string name="vf_html_previous">Prev</string>
+    <string name="vf_html_next">Next</string>
+    <string name="vf_html_scripts">JavaScript</string>
+    <string name="vf_html_offline">Offline · Pinch to zoom. External resources are blocked.</string>
+    <string name="vf_html_missing">Some files are missing. Open the HTML and its images, CSS or scripts together.</string>
+    <string name="vf_html_print_error">Printing is unavailable. Try HTML to PDF in PDF Studio.</string>
+    <string name="vf_html_read_error">Could not open this HTML document.</string>
+    <string name="vf_html_timeout">The document took too long to load. Try reloading with JavaScript off.</string>
+</resources>
