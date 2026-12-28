@@ -1,5 +1,7 @@
 # VeilFrame Expressive Design System v3.0 — "Quiet Intensity"
 
+> This document records the earlier Views migration. [ADR 0009](../adr/0009-jetpack-compose-m3-expressive-architecture.md) supersedes the Views-only constraint. The [current build matrix](runtime-optimization-and-dependency-matrix.md) and [Android architecture](../../ARCHITECTURE.md) cover Compose, Android 13 and the current toolchain.
+
 > The design-system update emphasized in the migration: **emotional engagement + usability through strategic color, shape, size, motion, and containment.**
 > Personality: *forensic-grade calm, spring-loaded energy.* Monochrome-first; chroma is meaning, never decoration.
 > Backed by M3 Expressive research: elements spotted 4× faster with size/color contrast; waiting feels shorter with living progress; springs read as "alive"; containment groups carry hierarchy. Calmer variants are preferred by a strong minority — VeilFrame's audience (privacy/forensics) sits squarely in that cohort, so expressiveness comes from **physics, shape and hierarchy**, with disciplined color.

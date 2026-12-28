@@ -1,20 +1,13 @@
-# cv/motion — Production Wiring & Dormant Features
+# Motion Lab on Android
 
-Status per ADR 0006, ADR 0007, and CV_RELIABILITY_UPGRADE_PLAN Phase C.
+## Version 2.3.2
 
-## Production Status (v2.2.9)
+[MotionLabController](../../media/MotionLabController.kt) owns selection, off-main-thread inspection, source and output playback, cancellation and saving. Interpolation uses RIFE v4 or OpenCV optical flow. Target FPS and 2× or 4× cadence are independent of the backend.
 
-- **Wired in Production (Alpha Workspace)**:
-  `FlowEstimator` and `FrameSynthesizer` are actively wired into `media/MotionLabController`
-  for the **Motion Lab (14th Workspace)**, supporting 2× and 4× pairwise optical flow
-  frame synthesis under native OpenCV execution (DIS and Farnebäck algorithms).
-  Execution is governed via `CvEngine` on the `VIDEO` lane with pairwise flat memory
-  management, disk scratch cleanup, and direct export to MediaStore (`Movies/VeilFrame`).
-
-- **Dormant (Experimental / Unconsumed)**:
-  `FlowConsistency`, `FlowInterpolator`, and `MotionDetector` remain compiled into release
-  builds but currently have zero production consumers. They are preserved for future
-  flow-guided temporal denoise and advanced keyframe interpolation pipelines.
+- [Geometry](MotionLabSourceGeometry.kt) applies orientation, a 1920 px long-edge cap and encoder padding before the [storage estimate](MotionLabDiskBudget.kt).
+- [Timing](MotionLabTimingContract.kt) streams interpolation fractions. [VFR muxing](MotionLabVfrMux.kt) preserves presentation timing. [Hardware encoding](MotionLabHardwareEncoder.kt) uses MediaCodec when available.
+- [FrameSynthesizer](FrameSynthesizer.kt) uses [FlowEstimator](FlowEstimator.kt) and [FlowConsistency](FlowConsistency.kt) for optical flow and occlusion handling. `FlowInterpolator` and `MotionDetector` remain separate helpers.
+- Preview plays the source or generated file. Frame synthesis runs during processing. Saving publishes the reviewed output to MediaStore.
 
 ## Contract Before Additional Wiring (Non-Negotiable)
 

@@ -30,7 +30,7 @@
 ### PDF, Office and navigation
 
 - Preview rotation on thumbnails and the larger page view. Clearing all pages disables rotation export. Image to PDF previews paper placement.
-- PDF to Image supports selected pages, ZIP or individual outputs and custom dimensions up to 8192 px per edge and 40 million pixels per page. Every selected page is checked before export. Individual images are staged before publication and failed publication triggers cleanup.
+- PDF to Image supports selected pages, ZIP or individual outputs and custom dimensions. PNG and JPEG file exports stream in strips of up to 8 MiB and allow 10,240 px per edge and 72 MP per page. WebP uses a full-page bitmap with limits of 8192 px and 40 MP. Every selected page is checked before export. Individual images are staged before publication and failed publication triggers cleanup.
 - Print Studio offers vector imposition for selectable content and raster output for bleed. PDF locking now applies the selected AES-128 or AES-256 setting, with independent owner and user passwords and form-fill permissions.
 - DOCX rendering adds Carlito fonts and improves hanging indents. OCR previews have separate navigation and loading state. Narrow layouts and predictive Back handling have been updated across the workspace.
 

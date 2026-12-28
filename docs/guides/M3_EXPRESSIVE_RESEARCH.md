@@ -1,5 +1,7 @@
 # M3 Expressive — Research Digest for VeilFrame
 
+> This document records the earlier Views migration. [ADR 0009](../adr/0009-jetpack-compose-m3-expressive-architecture.md) supersedes the Views-only constraint. The [current build matrix](runtime-optimization-and-dependency-matrix.md) and [Android architecture](../../ARCHITECTURE.md) cover Compose, Android 13 and the current toolchain.
+
 Sources: the two provided links (fully read), m3.material.io style/component docs, Material Components Android **1.14.0** docs & library sources (fetched from GitHub), community discussions.
 
 ---

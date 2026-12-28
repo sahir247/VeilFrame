@@ -1,4 +1,6 @@
-# VeilFrame Android — Current UI Inventory (Baseline Audit)
+# VeilFrame Android — Historical UI inventory before Compose
+
+> This document records the earlier Views migration. [ADR 0009](../adr/0009-jetpack-compose-m3-expressive-architecture.md) supersedes the Views-only constraint. The [current build matrix](runtime-optimization-and-dependency-matrix.md) and [Android architecture](../../ARCHITECTURE.md) cover Compose, Android 13 and the current toolchain.
 
 > Source: `github.com/sahir247/VeilFrame` @ `main` (v2.2.9, commit `8f090a7`, Oct 7 2026)
 > Stack: **Native Views + XML + ViewBinding** (ADR 0004 forbids Compose rewrite) · `com.google.android.material:material:1.12.0` · minSdk 26 · compileSdk/targetSdk 35 · AGP 8.8.2 / Gradle 8.10.2 · Kotlin 2.0.21

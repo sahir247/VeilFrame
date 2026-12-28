@@ -749,7 +749,7 @@ VeilFrame pairs **Jetpack Compose + Material 3 Expressive (`1.5.0-beta02`, `comp
                    ┌─────────────────────────┼─────────────────────────┐
                    ▼                         ▼                         ▼
              [   HOME   ]              [  TOOLS  ]               [  LIBRARY  ]
-         • Intent Launcher          • 14 Workspaces           • Recent Work
+         • Intent Launcher          • 17 routes               • Recent Work
          • Quick Tools (<=6)        • 24 PDF Operations       • Scanner Sessions
          • Status / Privacy         • Inline Search           • Completed Exports
                    │                         │                         │

@@ -1,5 +1,7 @@
 # VeilFrame → M3 Expressive: Complete UI Migration Plan
 
+> This document records the earlier Views migration. [ADR 0009](../adr/0009-jetpack-compose-m3-expressive-architecture.md) supersedes the Views-only constraint. The [current build matrix](runtime-optimization-and-dependency-matrix.md) and [Android architecture](../../ARCHITECTURE.md) cover Compose, Android 13 and the current toolchain.
+
 **Goal**: make VeilFrame feel *alive and expressive* — Better, Easier, Emotional UX — via strategic **color, shape, size, motion, containment**, with **Monochrome Classic as a first-class expressive theme** (not a fallback).
 **Constraints (ADR 0004, honored)**: no Compose rewrite; studio engines untouched; OpenCV/ONNX decoupled from UI; ViewBinding + Material Components only.
 **Target baseline**: Material Components **1.14.0** (expressive themes stable), AGP 8.11.1+ / Gradle 8.13, minSdk 26 unchanged.

@@ -23,7 +23,7 @@
 
 **VeilFrame** brings video and image editing, document conversion, QR generation and local privacy tools into one workspace. The Android source in this branch targets **2.3.2**. See the [release notes](RELEASE_NOTES.md) for the Android 13 minimum and other changes.
 
-Originally architected as a specialized bitstream privacy sanitizer, VeilFrame has grown into a comprehensive workstation organizing **14 dedicated creative, computer vision, document, and forensic workspaces** under a single independent verification pipeline.
+The Android [workspace catalogue](android/app/src/main/java/com/veilframe/app/navigation/WorkspaceRoute.kt) defines 17 routes, including PDF Studio, Verify PDF and Unlock PDF. The HTML viewer opens from a file manager or from PDF Studio.
 
 > <img src="docs/images/icons/security.svg" width="16" height="16" alt="" /> **Offline-first processing**<br>
 > Android media processing runs on the device. Updates and optional model downloads use the network. HTML opens offline by default. If you allow Internet for a document, its scripts can make external HTTPS requests. Only do this for trusted content. Local checks cannot guarantee anonymity or perfect visual fidelity.
@@ -32,7 +32,7 @@ Originally architected as a specialized bitstream privacy sanitizer, VeilFrame h
 
 ## <img src="docs/images/icons/architecture.svg" width="22" height="22" alt="" /> The Five Core Domains
 
-To make VeilFrame's extensive toolset easy to navigate, its 14 workspaces are organized into **5 core operational domains**:
+The five groups below illustrate common workflows.
 
 ```
                                   [ VeilFrame Core Engine ]
@@ -47,7 +47,7 @@ To make VeilFrame's extensive toolset easy to navigate, its 14 workspaces are or
 ```
 
 ### 1. <img src="docs/images/icons/upscale.svg" width="18" height="18" alt="" /> AI & Neural Computer Vision
-High-throughput on-device neural processing powered by **native Tencent NCNN C++**, **Vulkan GPU compute**, and **LiteRT 2.5.0** (no ONNX Runtime dependency in the Android APK; optional downloaded OCRia-nano `v1.5.2` packs are loaded separately via OpenCV 5.1.0 DNN):
+The Android app uses native Tencent NCNN, Vulkan and LiteRT 2.5.0. OpenCV 5.1.0 DNN reads the WeChat QR models. ML Kit remains the default OCR backend. See the [OCRia model notes](docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) for the optional packs.
 * **AI Image Upscaler:** Native Real-ESRGAN super-resolution (2×, 3×, 4×) with dual Vulkan compute queues, smoothstep Hermite tiled streaming, and dynamic memory governance.
 * **Motion Lab:** AI neural frame synthesis powered by **RIFE v4** with a dedicated default **60 FPS target mode**, dynamic timestep scheduling, and OpenCV DIS/Farnebäck optical flow fallbacks.
 * **Background Remover & Lift & Shift Matting:** High-speed U^2-Net-P / MODNet NCNN segmentation and **ColorOS Lift & Shift** (`RembgModel.COLOROS_LIFT_SHIFT`, `image_matting_mobile.tflite` LiteRT GPU/XNNPACK) strictly inside Background Remover, with morphological trimap generation, guided alpha filtering, and interactive touch brush/eraser refinement.
@@ -135,9 +135,9 @@ VeilFrame delivers 100% offline neural super-resolution executing exclusively on
 ### 2. <img src="docs/images/icons/motion.svg" width="20" height="20" alt="" /> Motion Lab: RIFE v4 AI Neural Frame Synthesis & 60 FPS Mode
 Preview the source and the result before saving. Motion Lab inspects video metadata off the UI thread and estimates temporary space using the planned frame size, capped at 1920 px on the long edge.
 * **RIFE v4 AI Neural Synthesis:** State-of-the-art Real-time Intermediate Flow Estimation running on hardware Vulkan compute alongside CPU OpenMP multi-threading.
-* **Dedicated 60 FPS Target (Default):** Automatically calculates intermediate temporal timesteps ($t=0.5$ for 24–30 FPS sources; $t=0.25, 0.50, 0.75$ for $\le 20$ FPS sources) to produce smooth motion without frame skipping artifacts.
+* **Target frame rate.** The default is 60 FPS. The timing planner uses source timestamps and the selected cadence to choose intermediate frames. A target rate and a fixed 2× or 4× multiplier can yield different results.
 * **Optical Flow Fallbacks:** High-speed DIS Optical Flow and dense Farnebäck Optical Flow algorithms.
-* **Clean Gallery Export:** Encodes to universal YUV420p MP4 committed directly to `Movies/VeilFrame` in the device gallery.
+* **Review and save.** Play the result before choosing whether to save it to the gallery or discard it.
 
 ### 3. <img src="docs/images/icons/image_studio.svg" width="20" height="20" alt="" /> Background Remover & ColorOS Lift & Shift
 Portrait and object matting with transparent alpha output:
@@ -171,6 +171,8 @@ Document tools organized into 4 sections (24 tools in `ToolOperationRegistry.pdf
 2. If a page needs companion files, use **Choose linked files** after opening it. In the viewer this action is in the overflow menu. Select all required local files together, with unique filenames. The limits are 24 MiB for HTML, 64 linked files, 12 MiB per linked file and 40 MiB combined.
 3. **Open viewer** supports search, pinch zoom, text size, desktop layout, JavaScript controls and system printing. Embedded PNG downloads up to 6 MiB require confirmation and a save location. External HTTPS access is optional per document. Some pages depend on browser features or servers that the viewer cannot provide.
 4. For direct conversion, choose A4 or US Letter and portrait or landscape. Preview the first page before saving. Preview and export render the source again. To print a live interaction, use **Print / PDF** in the viewer. Split documents exceeding 50 pages before direct export.
+
+For high-resolution PDF to Image export, PNG and JPEG use 8 MiB raster strips with a 10,240 px edge limit and 72 MP page limit. WebP requires a full bitmap, with limits of 8192 px and 40 MP. Available memory can reduce the practical limit.
 
 ### 6. <img src="docs/images/icons/document.svg" width="20" height="20" alt="" /> Document Scanner & Progressive PDF Exporter
 The camera submits immediately when focus and exposure are stable. Otherwise it allows up to 250 ms for metering. If the camera still reports a problem, refocus and tap again. The indicator continues through image capture and processing.

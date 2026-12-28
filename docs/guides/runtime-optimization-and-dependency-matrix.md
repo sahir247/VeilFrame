@@ -1,75 +1,73 @@
 # Runtime optimization and dependency compatibility review
 
-**Review date:** 2026-11-16  
-**Baseline:** PR #43, branch `upgrade/android-toolchain-dependencies-2026-11`
-
-This review is deliberately compatibility-led. A newer version is selected only when the complete toolchain and its runtime dependencies can be used together without relying on an untested preview.
+Updated 28 December 2026 for PR 47. The [app build](../../android/app/build.gradle.kts), [root build](../../android/build.gradle.kts) and [wrapper](../../android/gradle/wrapper/gradle-wrapper.properties) define the selected versions. The historical research links at the end relate to the November dependency review.
 
 ## Selected Android build matrix
 
 | Layer | Selected version | Reason |
 |---|---:|---|
-| Android Gradle Plugin | 9.3.3 | Latest stable patch in the AGP 9.3 line; KGP 2.4.21's published matrix lists 9.3.1 as its ceiling, so patch compatibility is verified by CI |
+| Android Gradle Plugin | 9.3.3 | App and library plugins use the same version |
 | Gradle wrapper | 9.5.0 | AGP 9.3.x minimum supported Gradle |
-| Kotlin Gradle Plugin | 2.4.21 | Latest stable KGP in the selected compatibility range |
+| Kotlin Gradle Plugin | 2.4.21 | Matches Compose compiler plugin |
 | JDK / Java target | 17 | POI 6.0.0 requires Java 17; retains app bytecode target |
 | Compile SDK | 37.0 | Stable Android 17 SDK, required by AndroidX Core 1.19.1. Explicit `minorApiLevel = 0` matches the SDK package `platforms;android-37.0`; AGP 9.3.x supports API 37 |
-| Target SDK | 36 | Meets the current Google Play target API requirement; verify Android 16 behavior |
-| minSdk | 26 | Retained: the selected ML Kit, AndroidX and LiteRT artifacts do not require API 30/32 |
+| Target SDK | 36 | Android 16 target behaviour |
+| minSdk | 33 | Android 13 minimum across the app and OpenCV library |
 | Android NDK | 27.2.12479018 (r27c) | Aligns app native compilation, custom OpenCV SDK build and maintained FFmpegKit 8.1.9 |
 | CMake | 3.22.1 | Kept with the existing custom OpenCV build script; no CMake 4.x migration is bundled here |
 
-KGP 2.4.21's published compatibility matrix lists AGP 9.3.1 as its maximum fully supported AGP version and Gradle 9.7 as its maximum Gradle version. AGP 9.3.3 is a patch release in the same 9.3 line and includes D8/R8 fixes; CI is verifying this patch-level pairing. AGP 9.5.1 is the newer stable AGP line, but it is outside KGP 2.4.21's published full-compatibility range. KGP 2.5 was not selected because the available release is not stable.
-
-AGP 9's built-in Kotlin and new Android DSL defaults are not yet a clean fit for the external KGP 2.4.21 plugin. The project therefore sets `android.builtInKotlin=false` and `android.newDsl=false` as a compatibility bridge. Revisit these flags when the external KGP supports the new DSL or when the project deliberately migrates to AGP's built-in Kotlin compiler.
-
-Compilation uses the installed stable Android 17 API 37.0 platform, while **targetSdk remains API 36** and minSdk remains 26. This corrects the earlier CI failure in `:app:checkDebugAarMetadata`: `androidx.core:core` and `core-ktx` 1.19.1 both require compiling against API 37 or newer. CI must install `platforms;android-37.0` (not nonexistent `platforms;android-37`) to avoid API 37 platform lookup issues. AGP 9.3.3's supported API range includes 37.0; the app's runtime opt-in does not change.
+AGP provides built-in Kotlin. The root buildscript pins the Kotlin Gradle plugin classpath to 2.4.21. The app applies the Compose compiler plugin and uses the new Android DSL. CI installs `platforms;android-37.0` for compilation. Connected tests use API 33.
 
 ## Direct dependency inventory
 
-Versions below reflect the selected stable dependency set as of the review date.
+Selected compile, runtime and test dependencies for Android 2.3.2 are listed below.
 
 | Area | Dependency | Selected version | Compatibility / decision |
 |---|---|---:|---|
-| AndroidX | Core KTX | 1.19.1 | Current stable; requires compileSdk 37.0 or newer, while targetSdk can remain 36 |
-| AndroidX | AppCompat | 1.8.0 | Current stable |
-| AndroidX | ConstraintLayout | 2.2.2 | Current stable |
-| AndroidX | DynamicAnimation | 1.1.0 | Current stable |
-| AndroidX | Lifecycle runtime / ViewModel | 2.11.0 | Latest stable; 2.12.0 is alpha-only, so not selected |
-| AndroidX | Fragment KTX | 1.9.1 | Current stable |
-| AndroidX | DocumentFile | 1.1.0 | Current stable |
-| AndroidX | ViewPager2 | 1.1.0 | Latest stable line |
-| AndroidX | WebKit | 1.18.0 | Current stable |
-| AndroidX | ExifInterface | 1.4.2 | Current stable |
+| AndroidX | Core KTX | 1.19.1 | Pinned in Gradle; requires compileSdk 37.0 or newer, while targetSdk can remain 36 |
+| AndroidX | AppCompat | 1.8.0 | Pinned in Gradle |
+| AndroidX | ConstraintLayout | 2.2.2 | Pinned in Gradle |
+| AndroidX | DynamicAnimation | 1.1.0 | Pinned in Gradle |
+| AndroidX | Lifecycle runtime / ViewModel | 2.11.0 | Runtime and ViewModel aligned, so not selected |
+| AndroidX | Fragment KTX | 1.9.1 | Pinned in Gradle |
+| AndroidX | DocumentFile | 1.1.0 | Pinned in Gradle |
+| AndroidX | Compose BOM | 2026.09.00 | UI, Foundation and Compose tests |
+| AndroidX | Material 3 | 1.5.0-beta02 | Explicit version for Expressive APIs |
+| AndroidX | Vertical text | 1.0.0-beta03 | Office rendering |
+| Material | Material Components | 1.14.0 | Android View integration |
+| Computer vision | OpenCV | 5.1.0 | In-tree `:opencv-sdk` and custom JNI build |
+| Token counting | jtokkit | 1.1.0 | Offline bundled tokenizers |
+| AndroidX | WebKit | 1.18.0 | Pinned in Gradle |
+| AndroidX | ExifInterface | 1.4.2 | Pinned in Gradle |
 | AndroidX | Media3 ExoPlayer / UI | 1.11.1 | Keep modules aligned |
 | AndroidX | CameraX | 1.6.2 | Keep CameraX artifacts aligned |
 | Kotlin | Coroutines Android / Test | 1.11.0 | Keep runtime and test artifacts aligned |
 | ML Kit | Bundled barcode scanning | 17.3.0 | Current bundled model; does not require a Play-services model download |
 | ML Kit | Bundled text recognition | 16.0.1 | Retained; current bundled artifact |
-| LiteRT | Core | 2.3.2 | Current CompiledModel runtime |
-| LiteRT | GPU accelerator | 2.3.2 | Must match core exactly |
+| LiteRT | Core | 2.5.0 | Current CompiledModel runtime |
+| LiteRT | GPU accelerator | 2.5.0 | Must match core exactly |
 | FFmpegKit maintained | Full GPL | 8.1.9 | Uses NDK r27c; app NDK aligned to r27.2 |
-| Apache POI | POI / OOXML | 6.0.0 | Current stable; Java 17 baseline |
+| Apache POI | POI / OOXML | 6.0.0 | Pinned in Gradle; Java 17 baseline |
 | Apache POI | Full OOXML schemas | 6.0.0 | Retained for broad OOXML schema coverage and to avoid the prior lite-schema D8 class issue |
 | Apache Commons | Compress | 1.28.0 | Matches POI 6.0.0 |
 | Apache Commons | IO | 2.22.0 | Matches POI 6.0.0 |
 | Bouncy Castle | bcprov / bcpkix / bcutil | 1.86 | All modules aligned; avoids the earlier mixed-version runtime linkage failure |
-| ZXing | Core | 3.5.4 | Latest published stable |
+| ZXing | Core | 3.5.4 | Pinned in Gradle |
 | PDFBox Android | Tom Roush Android fork | 2.0.27.0 | Kept; Apache PDFBox 3.x is not a drop-in replacement for the Android fork |
 | Smart Exception | smart-exception-java | 0.2.1 | Retained current artifact |
-| JSON | org.json | 20260814 | Latest published stable at review date |
-| jose4j | jose4j | 0.9.7 | Latest published stable at review date |
-| Netty (build classpath constraint) | Netty modules | 4.2.20.Final | Keep modules on one version |
+| JSON | org.json | 20260814 | Pinned in Gradle |
+| jose4j | jose4j | 0.9.7 | Pinned in Gradle |
+| Netty (build classpath constraint) | Netty modules | 4.2.20.Final | Buildscript constraint. Host-tool configurations requesting 4.1.x pin 4.1.137.Final |
 | Protocol Buffers (build classpath constraint) | protobuf-java | 4.36.2 | Latest stable runtime selected for the build classpath; CI must validate plugin compatibility |
 | JDOM (build classpath constraint) | jdom2 | 2.0.6.1 | Latest published release |
 | Tests | JUnit 4 | 4.13.2 | Current JUnit 4 line |
-| Tests | Robolectric | 4.18 | Current stable |
-| Tests | AndroidX Test JUnit | 1.3.0 | Current stable |
-| Tests | Espresso Core | 3.7.0 | Current stable |
+| Tests | Robolectric | 4.18 | Pinned in Gradle |
+| Tests | AndroidX Test JUnit | 1.3.0 | Pinned in Gradle |
+| Tests | Espresso Core | 3.7.0 | Pinned in Gradle |
 
 ### Deliberately retained major-version boundaries
 
-- **OpenCV 4.14.0:** OpenCV 5.1.0 is newer upstream, but the app consumes a custom Android SDK with WeChatQRCode/contrib integration and JNI code. A major OpenCV upgrade needs a separate API, ABI, native build and output-parity migration; it is not safe to slip into a dependency-only change.
+- **OpenCV 5.1.0** uses the custom [Android SDK workflow](../../.github/workflows/build-opencv-sdk.yml) with WeChatQRCode and DNN. Production uses ARM64. The emulator test configuration adds x86_64.
 - **PDFBox Android 2.0.27.0:** this is an Android-specific fork. Apache PDFBox 3.0.8 is not a direct replacement for the fork's package/API surface.
 - **CMake 3.22.1:** kept with the existing OpenCV build recipe; moving to CMake 4.x is a separate native build compatibility change.
 - **protobuf-java 4.36.2:** this is a buildscript classpath constraint, not an Android runtime dependency. CI must confirm the Gradle/AGP plugin graph accepts it; if a plugin requires a specific older runtime, prefer its compatible version rather than forcing a classpath conflict.
@@ -78,7 +76,9 @@ Versions below reflect the selected stable dependency set as of the review date.
 
 ### LiteRT inference
 
-Both FairScan document segmentation and ColorOS Lift & Shift matting now use LiteRT 2.3.2 `CompiledModel`, rather than the legacy TFLite `Interpreter` / `GpuDelegate` API.
+The app pins LiteRT and its GPU accelerator to 2.5.0. FairScan, Lift & Shift and the optional per-page Deep Unblur pipeline use LiteRT.
+
+The following implementation notes describe the original FairScan and matting paths. The deblur engine has its own allocation and concurrency limits.
 
 - The runtime is bundled locally. No Play-services inference dependency is introduced, preserving offline model availability.
 - Each model owns a single-thread executor. Creation, warm-up, inference, tensor-buffer access and close remain on that thread to avoid GPU delegate/thread-affinity errors.
@@ -132,7 +132,7 @@ Version and compatibility checks were made against release documentation and art
 - [AndroidX stable release channel](https://developer.android.com/jetpack/androidx/versions/stable-channel) — Core, AppCompat, Fragment, CameraX, Media3 and WebKit release versions.
 - [Lifecycle release notes](https://developer.android.com/jetpack/androidx/releases/lifecycle) — 2.11.0 is stable; 2.12.0-alpha05 is still pre-release.
 - [Material Components Android releases](https://github.com/material-components/material-components-android/releases) — Material 1.14.0 stable release.
-- [LiteRT for Android](https://developers.google.com/edge/litert/android) — CompiledModel as the modern CPU/GPU/NPU API; LiteRT 2.3.2 is latest and supports API 23.
+- [LiteRT for Android](https://developers.google.com/edge/litert/android)
 - [LiteRT CompiledModel API reference](https://developers.google.com/edge/api/litert/kotlin/com/google/ai/edge/litert/CompiledModel) — model, tensor-buffer and accelerator APIs.
 - [ML Kit release notes](https://developers.google.com/ml-kit/release-notes) and [bundled barcode scanning setup](https://developers.google.com/ml-kit/vision/barcode-scanning/android) — bundled model versions and API requirements.
 - [Maven Central artifact versions](https://central.sonatype.com/artifact/dev.ffmpegkit-maintained/ffmpeg-kit-full-gpl/versions) — 8.1.9 Android release built with NDK r27c.
@@ -140,4 +140,4 @@ Version and compatibility checks were made against release documentation and art
 - [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878) — API 36 requirement for new apps and updates from 2026-08-31.
 - [Maven Central org.json versions](https://central.sonatype.com/artifact/org.json/json/versions), [Netty BOM versions](https://central.sonatype.com/artifact/io.netty/netty-bom/versions), [Protobuf Java versions](https://central.sonatype.com/artifact/com.google.protobuf/protobuf-java/versions), [ZXing Core](https://central.sonatype.com/artifact/com.google.zxing/core/versions), and [jose4j](https://central.sonatype.com/artifact/org.bitbucket.b_c/jose4j) — selected artifact releases.
 - [Android NDK revision history](https://developer.android.com/ndk/downloads/revision_history) — NDK r27c package identifier.
-- [OpenCV upstream releases](https://github.com/opencv/opencv/releases) — major-version boundary considered before retaining the app's custom 4.14.0 SDK.
+- [OpenCV upstream releases](https://github.com/opencv/opencv/releases)

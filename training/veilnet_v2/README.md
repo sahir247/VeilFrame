@@ -1,5 +1,7 @@
 # VeilNet training and evaluation for V2, V2.1 and V2.2
 
+> These V2 experiments predate the [V3.1 deployment and evaluation](../veilnet_v3/README.md). The Android asset basename stayed the same after promotion.
+
 Standalone, reproducible training, benchmarking, PNNX/NCNN FP16 export, and black-box evaluation pipeline for VeilFrame's on-device `VeilNet` purifier (`in0 -> out0`, RGB `[0, 1]`, drop-in compatible with `android/app/src/main/cpp/veilnet_jni.cpp`).
 
 Raw datasets, temporary archive chunks, uint8 patch caches, and `.pth`/`.pt`/`.ncnn.*` binaries are excluded from git via `.gitignore`. Historical V2 and V2.1 reports live in `reports/`. New V2.1 and V2.2 runs stay in the local lab.
@@ -288,7 +290,7 @@ Key upgrades over V2:
 - **Pure Stage-1 PRNU ranking:** `v21_stage1` alone drops `mean_sPCE` by `90.9%` (`537.77 -> 49.09`), yet relative ranking AUC remains `0.9178`; pairing with Stage 2 drops AUC to `0.5656` (`mean_sPCE=1.73`, `scaleSearch=17.56`).
 - **Adaptive attacker:** a fresh 8-epoch `SRMBayarNet` trained directly on purified outputs still achieves `13.9%` on `v21_full_s1s2` (vs `3.7%` random chance).
 - **OnePlus 15R (`CPH2767`) PRNU:** 3-shot mixed-lighting enrollment stays at the noise floor even clean (`1.52`), so it validates OOD visual quality only.
-- **On-device latency/memory (`NOT VERIFIED`):** hardware Vulkan/CPU timing on `CPH2767` has not yet been measured, and `android/app/src/main/assets/models/veilnet/` still holds the original legacy model until explicitly promoted.
+- **V2.1 device coverage.** This run did not measure hardware Vulkan or CPU timing on CPH2767. For later hardware results see [the V3.1 evaluation](../veilnet_v3/README.md).
 
 ### Local Trained Artifact Locations (Untracked)
 - `scratch/veilnet_v2_lab/weights/veilnet_v21.ncnn.param` (`5,368 B`)

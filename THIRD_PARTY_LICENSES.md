@@ -237,3 +237,10 @@ SOFTWARE.
 - **License**: GNU General Public License v3.0 (compatible with VeilFrame GPL-3.0)
 - **Repository**: https://github.com/pynicolas/FairScan and https://github.com/pynicolas/fairscan-segmentation-model
 - **Usage**: Bundled offline LiteRT document segmentation model, contour/quad detection heuristics, perspective metrology, and Retinex/Sauvola document post-processing.
+
+
+## 12. Bundled Office fonts and QR assets
+
+The [Android notices](android/app/src/main/assets/legal/THIRD_PARTY_LICENSES.txt) identify the Carlito, Caladea and Liberation Sans families. The [Office assets](android/app/src/main/assets/fonts/office/) include the regular, bold, italic and bold italic variants of Carlito and Caladea, plus the italic and bold italic variants of Liberation Sans. The regular and bold sans-serif files are under [fonts](android/app/src/main/assets/fonts/).
+
+The QR detector and super-resolution files ship with their [WeChatQRCode notice](android/app/src/main/assets/cv/wechat_qr/LICENSE).

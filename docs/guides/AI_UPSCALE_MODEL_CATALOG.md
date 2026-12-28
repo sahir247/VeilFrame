@@ -67,7 +67,7 @@ VeilFrame enforces strict scale honesty across all renderers and controllers:
 
 ### 1. Zero ONNX Runtime in Android APK
 - Super-resolution runs through native C++ JNI (`realsr_jni.cpp`, `realsr.cpp`).
-- ONNX Runtime is completely excluded from Android Gradle dependencies (Background Remover uses NCNN `U^2-Net-P` / `MODNet` and LiteRT `2.5.0` `image_matting_mobile.tflite`; optional downloaded OCRia-nano `v1.5.2` packs execute via OpenCV `5.1.0` DNN).
+- ONNX Runtime is completely excluded from Android Gradle dependencies (Background Remover uses NCNN `U^2-Net-P` / `MODNet` and LiteRT `2.5.0` `image_matting_mobile.tflite`; OCRia-nano `v1.5.2` packs are optional and the [OCR backend switch](OCRIA_LICENSING_ARCHITECTURE.md) remains gated).
 
 ### 2. Download Security & Atomic Rollback
 - **Allowed Origin Enforcement**: Model downloads and redirects are strictly restricted to approved hosts (`github.com`, `githubusercontent.com`, `huggingface.co`, `hf.co`).
