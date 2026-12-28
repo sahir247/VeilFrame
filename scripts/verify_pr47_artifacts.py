@@ -102,6 +102,44 @@ def verify_pdf(path, source, metadata=False, scripts=False, attachments=False,
             "attachments": attachments, "flattened": flattened}, "scope": "reachable PDF structure only"}
 
 
+def verify_pdf_appearance(path, source, require_non_blank_when_source_non_blank=True, min_text_ratio=0.5):
+    """Separate appearance/content check catching blank or erased pages that pass structure checks (H08)."""
+    original, output = read_pdf(source), read_pdf(path)
+    require(len(original.pages) == len(output.pages), "page count changed")
+    page_checks = []
+    for index, (before, after) in enumerate(zip(original.pages, output.pages), start=1):
+        src_text = (before.extract_text() or "").strip()
+        out_text = (after.extract_text() or "").strip()
+        src_contents = before.get_contents()
+        out_contents = after.get_contents()
+        src_stream = len(src_contents.get_data()) if src_contents is not None else 0
+        out_stream = len(out_contents.get_data()) if out_contents is not None else 0
+        if require_non_blank_when_source_non_blank and (src_text or src_stream > 0):
+            require(out_text or out_stream > 0, f"page {index} became blank while source page has visible content")
+        if src_text:
+            src_tokens = set(src_text.split())
+            out_tokens = set(out_text.split())
+            ratio = len(src_tokens & out_tokens) / max(1, len(src_tokens))
+            if out_text and ratio < min_text_ratio:
+                raise VerificationError(
+                    f"page {index} extracted text overlap too low ({ratio:.2f} < {min_text_ratio:.2f})"
+                )
+        page_checks.append({
+            "page": index,
+            "source_text_len": len(src_text),
+            "output_text_len": len(out_text),
+            "source_stream_bytes": src_stream,
+            "output_stream_bytes": out_stream,
+        })
+    return {
+        "pages": len(output.pages),
+        "source_sha256": digest(source),
+        "sha256": digest(path),
+        "page_checks": page_checks,
+        "scope": "extracted text and content-stream non-blank check (use independent rasterizer for pixel parity)",
+    }
+
+
 def probe(path, *options):
     with tempfile.TemporaryFile() as report:
         result = subprocess.run(["ffprobe", "-v", "error", *options, "-of", "json", str(path)],

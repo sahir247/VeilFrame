@@ -182,6 +182,11 @@ V2_PROSE = [
 ]
 
 
+def _lang_salt(lang: str) -> int:
+    """Deterministic process-independent salt replacing Python's randomized hash()."""
+    return int(hashlib.sha256(f"v2_lang::{lang}".encode("utf-8")).hexdigest()[:8], 16) % 997
+
+
 def _rng(split: str, salt: int) -> random.Random:
     hx = hashlib.sha256(f"v2_indep::{split}::{salt}".encode("utf-8")).hexdigest()[:16]
     return random.Random(int(hx, 16))
@@ -374,7 +379,7 @@ def _build_split(out_root: Path, split: str, en_table_pages: int, per_lang_pages
     # 2. All 18 non-English script pages (novel V2 phrases)
     for lang, phrases in sorted(V2_PHRASES.items()):
         for j in range(per_lang_pages):
-            rng = _rng(split, 30000 + hash(lang) % 997 + j * 13)
+            rng = _rng(split, 30000 + _lang_salt(lang) + j * 13)
             pii = _synth_v2_pii(rng) if j == 0 else []
             degrad = "clean" if j != per_lang_pages - 1 else "lowres_jpeg"
             tag_num = f"{rng.randint(100, 999)}"
@@ -401,7 +406,7 @@ def _build_split(out_root: Path, split: str, en_table_pages: int, per_lang_pages
     # 3. Mixed Indic + English pages (te, kn, gu, as, hi, bn, ml, ta)
     for lang in ("hi", "bn", "as", "gu", "ta", "te", "kn", "ml"):
         for j in range(mixed_per_lang):
-            rng = _rng(split, 50000 + hash(lang) % 997 + j * 19)
+            rng = _rng(split, 50000 + _lang_salt(lang) + j * 19)
             pii = _synth_v2_pii(rng)
             ph = V2_PHRASES[lang]
             body = (
@@ -437,7 +442,7 @@ def _build_split(out_root: Path, split: str, en_table_pages: int, per_lang_pages
     cid = 0
     for lang, phrases in sorted(all_crop_langs.items()):
         for j in range(crops_per_lang):
-            rng = _rng(split, 80000 + hash(lang) % 997 + j * 29)
+            rng = _rng(split, 80000 + _lang_salt(lang) + j * 29)
             base_txt = phrases[j % len(phrases)]
             txt = f"{base_txt} #{rng.randint(10, 99)}"
             css = f"body {{ font-family: {V2_SCRIPT_FONTS[lang]}; font-size: 18pt; margin: 0; color: #111; }}"
