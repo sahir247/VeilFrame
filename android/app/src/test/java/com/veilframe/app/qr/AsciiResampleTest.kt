@@ -4,7 +4,10 @@ import android.graphics.Bitmap
 import com.veilframe.app.qr.decoder.DecodeResult
 import com.veilframe.app.qr.decoder.QrDecoder
 import com.veilframe.app.qr.decoder.ZxingQrDecoder
+import com.veilframe.app.qr.error.QrError
+import com.veilframe.app.qr.exporter.QrExporter
 import com.veilframe.app.qr.exporter.SvgExporter
+import com.veilframe.app.qr.model.QrOutputResult
 import com.veilframe.app.qr.model.AsciiProtection
 import com.veilframe.app.qr.model.ImageSource
 import com.veilframe.app.qr.model.ImageSourceStyle
@@ -93,6 +96,48 @@ class AsciiResampleTest {
                 result.bitmap?.recycle()
             }
         }
+    }
+
+    @Test fun autoContinuesOnlyWhenTheEncodedFileFailsVerification() = runBlocking {
+        for (mode in listOf(AsciiProtection.AUTO, AsciiProtection.THIRD)) {
+            val reads = mutableListOf<Bitmap>()
+            val levels = mutableListOf<AsciiProtection?>()
+            ScanabilityValidator.primaryDecoder = object : QrDecoder {
+                override val id = "encoded JPEG mismatch"
+                override suspend fun decode(bitmap: Bitmap): DecodeResult {
+                    reads.add(bitmap)
+                    // First render scans correctly. The first reopened JPEG does not.
+                    return DecodeResult(true, if (reads.size == 2) "different" else payload)
+                }
+            }
+            val result = QrExporter.withVerifiedOutput(
+                payload, design(mode),
+                render = { QrGenerator.generateStrictWithResultSuspend(payload, it) },
+            ) { bitmap, verified ->
+                levels.add(verified.design.resampleStyle.asciiProtection)
+                QrExporter.encodeVerifiedRaster(
+                    bitmap, payload, verified.design, verified.matrix, Bitmap.CompressFormat.JPEG, 95
+                )
+            }
+            val auto = mode == AsciiProtection.AUTO
+            assertEquals(auto, result.isSuccess)
+            assertEquals(if (auto) 4 else 2, reads.size)
+            assertEquals(AsciiProtection.THIRD, levels.first())
+            if (auto) assertEquals(AsciiProtection.HALF, levels.last())
+            assertTrue(reads.all { it.isRecycled })
+        }
+    }
+
+    @Test fun publicationFailureDoesNotRetryWithDifferentArtwork() = runBlocking {
+        val images = decodeOn(1)
+        val failure = QrError.Platform.ExportUriUnavailable("out of storage")
+        val result = QrExporter.withVerifiedOutput<Unit>(
+            payload, design(AsciiProtection.AUTO),
+            render = { QrGenerator.generateStrictWithResultSuspend(payload, it) },
+        ) { _, _ -> QrOutputResult.Failure(failure) }
+        assertSame(failure, result.errorOrNull())
+        assertEquals(1, images.size)
+        assertTrue(images.single().isRecycled)
     }
 
     @Test fun manualArtworkDecodesOnCanvasAndFromActualSvg() {

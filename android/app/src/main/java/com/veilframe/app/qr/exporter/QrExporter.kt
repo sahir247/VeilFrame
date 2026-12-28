@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.veilframe.app.qr.AnimatedQrGenerator
 import com.veilframe.app.qr.QrGenerator
+import com.veilframe.app.qr.GenerationMode
 import com.veilframe.app.qr.QrRenderResult
 import com.veilframe.app.qr.error.QrError
 import androidx.annotation.VisibleForTesting
@@ -981,6 +982,68 @@ object QrExporter {
     ): Uri? = saveApngTyped(context, apngFile).getOrNull()
 
     /**
+     * A strict bitmap read is only the first gate. If compression or PDF rendering loses
+     * the code, continue Auto at the next level. A storage failure must never republish.
+     */
+    internal suspend fun <T> withVerifiedOutput(
+        content: String,
+        design: QrDesign,
+        render: suspend (QrDesign) -> QrRenderResult,
+        release: (Bitmap) -> Unit = { it.recycle() },
+        finish: suspend (Bitmap, QrRenderResult.Success) -> QrOutputResult<T>,
+    ): QrOutputResult<T> = design.firstReadableAscii<QrOutputResult<T>>(
+        attempt = { candidate ->
+            currentCoroutineContext().ensureActive()
+            when (val result = render(candidate)) {
+                is QrRenderResult.Failure -> QrOutputResult.Failure(result.qrError)
+                is QrRenderResult.Success -> {
+                    val bitmap = result.bitmap ?: return QrOutputResult.Failure(
+                        QrError.Rendering.BitmapAllocationFailed(candidate.outputSize, candidate.outputSize)
+                    )
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        if (isVerified(result.report, content)) {
+                            finish(bitmap, result)
+                        } else {
+                            QrOutputResult.Failure(QrError.Validation.ScanabilityFailed(
+                                result.report.warnings.firstOrNull() ?: "Strict verification failed",
+                                result.report.warnings,
+                            ))
+                        }
+                    } finally {
+                        release(bitmap)
+                    }
+                }
+            }
+        },
+        retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
+    )
+
+    internal suspend fun saveStatic(
+        context: Context,
+        content: String,
+        design: QrDesign,
+        mode: GenerationMode,
+        format: QrOutputFormat,
+    ): QrOutputResult<Uri> = withVerifiedOutput(
+        content, design,
+        render = { QrGenerator.generateStrictWithResultSuspend(content, it, mode) },
+    ) { bitmap, result ->
+        when (format) {
+            is QrOutputFormat.Png -> saveVerifiedRaster(
+                context, bitmap, content, result.design, result.matrix, Bitmap.CompressFormat.PNG, 100
+            )
+            is QrOutputFormat.Jpeg -> saveVerifiedRaster(
+                context, bitmap, content, result.design, result.matrix, Bitmap.CompressFormat.JPEG, format.quality
+            )
+            is QrOutputFormat.Pdf -> savePdfTyped(
+                context, bitmap, format.pageWidthPoints, format.pageHeightPoints, content, result.design, result.matrix
+            )
+            else -> error("Expected a PNG, JPEG or printable PDF")
+        }
+    }
+
+    /**
      * Authoritative typed export dispatcher implementing EFQRCode-grade multi-format export pipeline.
      */
     suspend fun exportTyped(
@@ -1004,55 +1067,8 @@ object QrExporter {
         }
 
         return when (format) {
-            is QrOutputFormat.Png -> {
-                val renderResult = QrGenerator.generateStrictWithResultSuspend(content, effectiveDesign, mode = mode)
-                if (renderResult is QrRenderResult.Failure) {
-                    return QrOutputResult.Failure(renderResult.qrError)
-                }
-                val success = renderResult as QrRenderResult.Success
-                if (!isVerified(success.report, content)) {
-                    return QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed(
-                            success.report.warnings.firstOrNull() ?: "Scanability validation failed",
-                            success.report.warnings
-                        )
-                    )
-                }
-                val bmp = success.bitmap
-                    ?: return QrOutputResult.Failure(
-                        QrError.Rendering.BitmapAllocationFailed(effectiveDesign.outputSize, effectiveDesign.outputSize)
-                    )
-                try {
-                    saveVerifiedRaster(context, bmp, content, success.design, success.matrix, Bitmap.CompressFormat.PNG, 100)
-                } finally {
-                    bmp.recycle()
-                }
-            }
-            is QrOutputFormat.Jpeg -> {
-                val renderResult = QrGenerator.generateStrictWithResultSuspend(content, effectiveDesign, mode = mode)
-                if (renderResult is QrRenderResult.Failure) {
-                    return QrOutputResult.Failure(renderResult.qrError)
-                }
-                val success = renderResult as QrRenderResult.Success
-                if (!isVerified(success.report, content)) {
-                    return QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed(
-                            success.report.warnings.firstOrNull() ?: "Scanability validation failed",
-                            success.report.warnings
-                        )
-                    )
-                }
-                val bmp = success.bitmap
-                    ?: return QrOutputResult.Failure(
-                        QrError.Rendering.BitmapAllocationFailed(effectiveDesign.outputSize, effectiveDesign.outputSize)
-                    )
-
-                try {
-                    saveVerifiedRaster(context, bmp, content, success.design, success.matrix, Bitmap.CompressFormat.JPEG, format.quality)
-                } finally {
-                    bmp.recycle()
-                }
-            }
+            is QrOutputFormat.Png, is QrOutputFormat.Jpeg, is QrOutputFormat.Pdf ->
+                saveStatic(context, content, effectiveDesign, mode, format)
             is QrOutputFormat.Svg -> {
                 if (AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
                     val validationErr = validateAnimatedSvgScanability(matrix, effectiveDesign, content)
@@ -1069,30 +1085,6 @@ object QrExporter {
                     saveSvgStringTyped(context, svgData)
                 } else {
                     saveSvgTyped(context, matrix, effectiveDesign, content)
-                }
-            }
-            is QrOutputFormat.Pdf -> {
-                val renderResult = QrGenerator.generateStrictWithResultSuspend(content, effectiveDesign, mode = mode)
-                if (renderResult is QrRenderResult.Failure) {
-                    return QrOutputResult.Failure(renderResult.qrError)
-                }
-                val success = renderResult as QrRenderResult.Success
-                if (!isVerified(success.report, content)) {
-                    return QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed(
-                            success.report.warnings.firstOrNull() ?: "Scanability validation failed",
-                            success.report.warnings
-                        )
-                    )
-                }
-                val bmp = success.bitmap
-                    ?: return QrOutputResult.Failure(
-                        QrError.Rendering.BitmapAllocationFailed(effectiveDesign.outputSize, effectiveDesign.outputSize)
-                    )
-                try {
-                    savePdfTyped(context, bmp, format.pageWidthPoints, format.pageHeightPoints, content, effectiveDesign, matrix)
-                } finally {
-                    bmp.recycle()
                 }
             }
             is QrOutputFormat.Gif -> {

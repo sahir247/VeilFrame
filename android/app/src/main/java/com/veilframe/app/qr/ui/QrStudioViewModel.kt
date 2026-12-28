@@ -1634,77 +1634,56 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     // Strict verification belongs to the requested output, which may differ in
     // resolution or even content from the preview now on screen.
-    private fun reportExportRejection(revision: Long, report: ScanabilityReport) {
+    private fun reportExportFailure(revision: Long, failure: QrError, action: String) {
         _state.update { current ->
-            val message = if (current.draftRevision == revision) {
-                "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}"
-            } else {
-                "The previous QR could not be exported. The current design has changed."
+            val message = when {
+                current.draftRevision != revision ->
+                    "The previous QR could not be exported. The current design has changed."
+                failure is QrError.Validation.ScanabilityFailed -> "Export rejected: ${failure.reason}"
+                else -> "$action failed: ${failure.description}"
             }
             current.copy(saveResult = message, lastSavedUri = null)
         }
     }
 
-    fun saveJpeg() {
+    fun saveJpeg() = saveStatic(QrOutputFormat.Jpeg(95))
+
+    fun saveToGallery() = saveStatic(QrOutputFormat.Png)
+
+    fun savePdf() = saveStatic(QrOutputFormat.Pdf())
+
+    private fun saveStatic(format: QrOutputFormat) {
         val requested = _state.value
         val content = requested.content
         if (content.isBlank()) {
-            _state.value = _state.value.copy(
-                saveResult = "Content is required to export QR code",
-                isExporting = false
-            )
+            _state.update { it.copy(saveResult = "Content is required to export QR code", isExporting = false) }
             return
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(requested, isPreview = false)
-            val mode = requested.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
+            val design = buildDesignFromState(requested, isPreview = false)
+            val result = withContext(Dispatchers.Default) {
+                val materialized = ImageSourceLoader.materializeDesign(getApplication(), design)
+                QrExporter.saveStatic(getApplication(), content, materialized, requested.generationMode, format)
             }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "Save failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
+            when (result) {
+                is QrOutputResult.Success -> {
+                    val message = when (format) {
+                        is QrOutputFormat.Pdf -> "Printable PDF saved to Downloads"
+                        else -> {
+                            val type = if (format is QrOutputFormat.Jpeg) "JPEG" else "PNG"
+                            "$type saved to Gallery (${design.outputSize}x${design.outputSize})"
+                        }
+                    }
+                    _state.update { it.copy(
+                        saveResult = message,
+                        lastSavedUri = result.value,
+                        exportedRevision = requested.draftRevision,
+                    ) }
                 }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "Save failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
+                is QrOutputResult.Failure -> reportExportFailure(
+                    requested.draftRevision, result.error, if (format is QrOutputFormat.Pdf) "PDF export" else "Save"
                 )
-                return@launchExportJob
-            }
-            try {
-                if (!QrExporter.isVerified(report, content)) {
-                    reportExportRejection(requested.draftRevision, report)
-                    return@launchExportJob
-                }
-                val verified = renderResult
-                val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.saveVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix, Bitmap.CompressFormat.JPEG, 95)
-                }
-                when (exportResult) {
-                    is QrOutputResult.Success -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "JPEG saved to Gallery (${exportDesign.outputSize}x${exportDesign.outputSize})",
-                            lastSavedUri = exportResult.value,
-                            exportedRevision = requested.draftRevision,
-                        )
-                    }
-                    is QrOutputResult.Failure -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "Save failed: ${exportResult.error.description}",
-                            lastSavedUri = null
-                        )
-                    }
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
             }
         }
     }
@@ -2045,70 +2024,6 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Export Actions (Serialized with single-flight Job execution) ---
 
-    fun saveToGallery() {
-        val requested = _state.value
-        val content = requested.content
-        if (content.isBlank()) {
-            _state.value = _state.value.copy(
-                saveResult = "Content is required to export QR code",
-                isExporting = false
-            )
-            return
-        }
-        if (exportJob?.isActive == true) return
-        exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(requested, isPreview = false)
-            val mode = requested.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
-            }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "Save failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
-                }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "Save failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
-                )
-                return@launchExportJob
-            }
-            try {
-                if (!QrExporter.isVerified(report, content)) {
-                    reportExportRejection(requested.draftRevision, report)
-                    return@launchExportJob
-                }
-                val verified = renderResult
-                val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.saveVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix, Bitmap.CompressFormat.PNG, 100)
-                }
-                when (exportResult) {
-                    is QrOutputResult.Success -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "PNG saved to Gallery (${exportDesign.outputSize}x${exportDesign.outputSize})",
-                            lastSavedUri = exportResult.value,
-                            exportedRevision = requested.draftRevision,
-                        )
-                    }
-                    is QrOutputResult.Failure -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "Save failed: ${exportResult.error.description}",
-                            lastSavedUri = null
-                        )
-                    }
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
-            }
-        }
-    }
-
     fun saveSvg() {
         val requested = _state.value
         val content = requested.content
@@ -2139,70 +2054,6 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 lastSavedUri = exportResult.getOrNull(),
                 exportedRevision = if (exportResult.isSuccess) requested.draftRevision else _state.value.exportedRevision,
             )
-        }
-    }
-
-    fun savePdf() {
-        val requested = _state.value
-        val content = requested.content
-        if (content.isBlank()) {
-            _state.value = _state.value.copy(
-                saveResult = "Content is required to export QR code",
-                isExporting = false
-            )
-            return
-        }
-        if (exportJob?.isActive == true) return
-        exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(requested, isPreview = false)
-            val mode = requested.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResultSuspend(getApplication(), content, exportDesign, mode = mode)
-            }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "PDF export failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
-                }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "PDF export failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
-                )
-                return@launchExportJob
-            }
-            try {
-                if (!QrExporter.isVerified(report, content)) {
-                    reportExportRejection(requested.draftRevision, report)
-                    return@launchExportJob
-                }
-                val verified = renderResult
-                val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.savePdfTyped(getApplication(), bmp, content = content, design = verified.design, matrix = verified.matrix)
-                }
-                when (exportResult) {
-                    is QrOutputResult.Success -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "Printable PDF saved to Downloads",
-                            lastSavedUri = exportResult.value,
-                            exportedRevision = requested.draftRevision,
-                        )
-                    }
-                    is QrOutputResult.Failure -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "PDF export failed: ${exportResult.error.description}",
-                            lastSavedUri = null
-                        )
-                    }
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
-            }
         }
     }
 
@@ -2387,38 +2238,19 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         exportJob = launchExportJob {
             val exportDesign = buildDesignFromState(requested, isPreview = false)
             val mode = requested.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                render(getApplication(),content,exportDesign,mode)
+            val result = QrExporter.withVerifiedOutput(
+                content, exportDesign,
+                render = { candidate ->
+                    withContext(Dispatchers.Default) { render(getApplication(), content, candidate, mode) }
+                },
+                release = { bitmap ->
+                    if (bitmap !== _state.value.bitmap && bitmap !== preRepairSnapshot?.bitmap) bitmap.recycle()
+                },
+            ) { bitmap, verified ->
+                QrExporter.shareVerifiedRaster(getApplication(), bitmap, content, verified.design, verified.matrix)
             }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "Share failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
-                }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "Share failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
-                )
-                return@launchExportJob
-            }
-            try {
-                if (!QrExporter.isVerified(report, content)) {
-                    reportExportRejection(requested.draftRevision, report)
-                    return@launchExportJob
-                }
-                val verified = renderResult
-                val shared = QrExporter.shareVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix)
-                if (shared is QrOutputResult.Failure) {
-                    _state.value = _state.value.copy(saveResult = "Share failed: ${shared.error.description}", lastSavedUri = null)
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
+            if (result is QrOutputResult.Failure) {
+                reportExportFailure(requested.draftRevision, result.error, "Share")
             }
         }
     }
