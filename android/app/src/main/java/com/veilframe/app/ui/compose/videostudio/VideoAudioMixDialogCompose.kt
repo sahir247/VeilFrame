@@ -842,18 +842,6 @@ private fun OriginalAudioInspector(
                 color = colors.onSurfaceVariant,
             )
         } else {
-            Text(stringResource(R.string.vf_vs_audio_mode), style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AUDIO_MODE_CHOICES.forEach { (m, label) ->
-                    FilterChip(selected = mode == m, onClick = { onModeChange(m) }, label = { Text(label) })
-                }
-            }
-            Text(stringResource(R.string.vf_vs_audio_channels), style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AUDIO_CHANNELS.forEach { (id, label) ->
-                    FilterChip(selected = channels == id, onClick = { onChannelsChange(id) }, label = { Text(label) })
-                }
-            }
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.vf_vs_audio_volume), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Text("$volumePct%", style = MaterialTheme.typography.labelLarge, color = colors.primary)
@@ -870,6 +858,18 @@ private fun OriginalAudioInspector(
                 enabled = mode != AudioMode.MUTE,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Text(stringResource(R.string.vf_vs_audio_mode), style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                AUDIO_MODE_CHOICES.forEach { (m, label) ->
+                    FilterChip(selected = mode == m, onClick = { onModeChange(m) }, label = { Text(label) })
+                }
+            }
+            Text(stringResource(R.string.vf_vs_audio_channels), style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AUDIO_CHANNELS.forEach { (id, label) ->
+                    FilterChip(selected = channels == id, onClick = { onChannelsChange(id) }, label = { Text(label) })
+                }
+            }
         }
     }
 }

@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -339,13 +341,17 @@ fun ToolsComposeScreen(
                             items.chunked(2).forEachIndexed { rowIdx, pair ->
                                 item(key = "grow_${cat.name}_$rowIdx") {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(IntrinsicSize.Max),
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
                                         pair.forEach { op ->
                                             ToolGridItem(
                                                 op = op,
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight(),
                                                 onClick = { openOpAndDismiss(op) },
                                             )
                                         }
@@ -387,10 +393,12 @@ private fun ToolGridItem(
         shape = MaterialTheme.shapes.large,
         modifier = modifier
             .vfPressScale(interactionSource, pressedScale = 0.96f)
-            .heightIn(min = 96.dp),
+            .heightIn(min = 120.dp),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
@@ -423,6 +431,7 @@ private fun ToolGridItem(
                 text = if (op.titleRes != 0) stringResource(op.titleRes) else op.title,
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
