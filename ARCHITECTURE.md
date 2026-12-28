@@ -776,11 +776,37 @@ VeilFrame pairs **Jetpack Compose + Material 3 Expressive (`1.5.0-beta02`, `comp
    - **Real AES-128 / AES-256 (`PdfSecurityManager`)**: `StandardProtectionPolicy.isPreferAES = true`, split user/owner passwords, and independent form-fill permissions.
    - **Print Studio Vector & Raster Imposition (`ImpositionPdfExporter`)**: PDFBox `LayerUtility` / `PDFormXObject` vector placement preserving text selectability, `nonClosingOutput` stream safety, quarter-turn cropBox alignment, and raster bleed fallback (`EXTEND_EDGE` / `MIRROR_EDGE`, blocking vector export when bleed `> 0.5 pt`).
    - **DOCX Rendering (`DocxStyledRunHelper`, `OpenXmlDocumentParser`, `DocxToPdfRenderer`)**: Bundled SIL OFL `Carlito` (Calibri metric-compatible) fonts with fail-closed `OfficeVisibleFonts` fallback, plus `w:ind`/`w:numPr/w:ilvl` hanging bullet indentation.
-   - **HTML-to-PDF (`HtmlToPdfConverter`)**: Post-layout re-measurement (`MAX_HTML_PDF_PAGES = 50`), syntax-only main-thread URL checks (no blocking DNS on Main), and inline-only / public-URL SSRF guards.
+   - **HTML import and rendering.** See [HTML, QR and playback contracts](#html-qr-and-playback-contracts) for file selection, document isolation and pagination.
    - **Optional OCRia-nano `v1.5.2` Packs (`OcrModelPack`)**: 5 SHA-256-pinned separately licensed packs (`CORE_LATIN`, `LANG_WORLD`, `DOC_INTELLIGENCE`, `LANG_CJK`, `LANG_RTL`) hosted under GitHub prerelease tag `ocria-models-v1.5.2` (runtime backend migration remains gated behind `MIGRATION_GATES_PASSED = false`).
 4. **Tri-Destination Shell & Predictive Back**: `Home`, `Tools`, and `Library` with `Compact` bottom bar and `Medium`/`Expanded` rail adaptation, opaque stacked-card transitions, and `vfClearFocusOnTapOutside` global keyboard dismissal.
 5. **Shared Workflows & Isolated CV Contracts**: Reusable `SharedSourcePickerSheet`, streaming/file-backed PDF export handoffs, and isolated Kotlin CV contracts (`DocumentDetectionResult`, `SegmentationResult`, `QualityScore`) backed by in-tree **OpenCV 5.1.0** (`:opencv-sdk`).
-6. **On-Demand Model Delivery & Release Gate**: RIFE v4 pairs and `image_matting_mobile.tflite` are tracked in `models/`; `Deblurring_0209_BCHW.tflite` is staged under `android/app/src/main/assets/models/deblur/` for APK bundling. In `.github/workflows/ci.yml`, Windows/Linux/macOS/Python desktop build jobs are paused (`desktop-changes` gate against `c6af4922`, overridable via `force_desktop_build=true`) until desktop/macOS/Python source files change, so `v2.3.2` publishes **Android ARM64 only** via `scripts/assemble_release_assets.py --android-only` alongside `image_matting_mobile.tflite`, `modnet.ncnn.{bin,param}`, and `SHA256SUMS.txt`.
+6. **Models and packaging.** RIFE v4 and Lift & Shift assets are available in `models/`. The bundled Deep Unblur model runs only for pages that enable it. CI targets ARM64 for releases. Desktop and Python package jobs depend on the changed source paths.
+
+---
+
+## HTML, QR and playback contracts
+
+### HTML
+
+[HtmlDocument](android/app/src/main/java/com/veilframe/app/html/HtmlDocument.kt) separates the main document from related files. Open HTML requests one `text/html` or `application/xhtml+xml` document. A supplied extension must be HTML, HTM or XHTML. An extensionless provider result needs an HTML MIME type. A separate multi-select action supplies up to 64 linked assets, each at most 12 MiB. The HTML limit is 24 MiB and the combined limit is 40 MiB.
+
+[HtmlViewerActivity](android/app/src/main/java/com/veilframe/app/html/HtmlViewerActivity.kt) handles file-manager VIEW intents. PDF Studio embeds the same viewer. [OfflineHtml](android/app/src/main/java/com/veilframe/app/html/OfflineHtml.kt) maps the snapshot to a unique origin. Direct filesystem and content URL access are disabled. External requests start blocked. The user can allow HTTPS for the current document or disable scripts. User-confirmed inline PNG saving uses a system document picker.
+
+[HtmlPdfRenderer](android/app/src/main/java/com/veilframe/app/html/HtmlPdfRenderer.kt) handles PDF Studio preview and export. It bounds the software viewport to 16 million pixels, waits for stable layout and assets, and checks page boundaries before writing. Direct output supports A4 and US Letter in both orientations. Incomplete coverage or more than 50 pages fails conversion. Interactive system printing uses the viewer’s current WebView state and a separate print adapter.
+
+### QR Studio
+
+ASCII and ASCII Image share the Image Resample renderer. Letter and Plain `##` render deterministic shapes around solid module centres while keeping function patterns intact. [AsciiProtection](android/app/src/main/java/com/veilframe/app/qr/model/AsciiProtection.kt) defines the order for picture-based Auto. The output is rechecked at the selected size. ASCII starts at 2048 px, and the regular and ASCII export sizes are tracked separately. A manual protection level takes one attempt.
+
+### Playback and capture
+
+[VideoPlayerController](android/app/src/main/java/com/veilframe/app/media/VideoPlayerController.kt) pauses the workspace player even when buffering, grants playback to one Trim preview and releases it on dismissal. Closing the editor keeps the workspace paused. Motion Lab inspects metadata off the main thread and estimates disk use from the planned encode.
+
+The document camera checks recent focus, exposure and lens state before submission. The 250 ms bound applies to that decision. Delivery, correction and page insertion run afterward. The scanner exposes left and right rotation, hold-to-compare and per-page Deep Unblur. Rendering failure must leave the last committed page intact.
+
+### Model and release identity
+
+The [VeilNet evaluation](training/veilnet_v3/README.md) describes V3.1. The Android asset basename remains `veilnet_nano` for compatibility. Android source 2.3.2 uses version code 232, minimum API 33, target API 36 and compile SDK 37. Release CI signs the updater manifest. The checked-in [update manifest](android/update.json) follows the last signed release and may lag the branch.
 
 ---
 

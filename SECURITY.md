@@ -15,7 +15,7 @@
 ## Threat Model & Security Architecture
 
 VeilFrame is designed around strict defense-in-depth principles:
-1. **Local-Only Execution:** All media processing, encoding, and auditing execute 100% locally on the host machine. No telemetry, metadata, or media streams are transmitted over network sockets.
+1. **Local media processing.** Android media transformations and analysis run on the device. Update checks and optional model downloads use network connections. The HTML viewer and HTML to PDF start offline. Allowing Internet for a document lets page scripts make external HTTPS requests. This can expose page content or data from selected resources to remote hosts. Leave Internet off for sensitive files and disable JavaScript for untrusted documents.
 2. **Read-Only Auditor Trust Boundary:** The transformation engine (`pipeline.py`, `encoder.py`) is decoupled from the independent read-only validator (`validator.py`). The validator cannot alter the processed output, and the transformer cannot falsify validation metrics.
 3. **Dual-Mode Cryptographic Signing:**
    - **Ephemeral Mode (Default):** Ed25519 signing keys are generated fresh in RAM for each export audit. Private keys are never serialized to disk, saved in logs, or embedded in manifests.
@@ -23,6 +23,12 @@ VeilFrame is designed around strict defense-in-depth principles:
 4. **Pinned Public Key Fingerprinting:** Public keys are fingerprinted via SHA-256 over raw 32-byte Ed25519 public key bytes (`SHA256:...`) and SubjectPublicKeyInfo PEM bytes to detect key substitution attacks.
 
 ---
+
+## HTML document access
+
+**Open HTML** requests a single web document. Companion assets require a separate user selection. Opening an HTML document grants no general directory access. The viewer disables direct file and content URL access inside WebView. It serves the imported document and assets from a temporary origin. The network setting resets when a new document or replacement set of assets loads.
+
+An embedded PNG download requires a confirmation and a user-selected destination. Avoid opening unexpected content from untrusted senders. If a document requires external scripts, consider whether the source and the requested hosts are trustworthy before enabling Internet.
 
 ## Reporting a Vulnerability
 
