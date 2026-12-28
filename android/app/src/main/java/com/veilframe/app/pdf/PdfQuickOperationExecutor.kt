@@ -49,6 +49,7 @@ internal sealed interface QuickPdfRequest {
         val height: Int,
         val scripts: Boolean = true,
         val allowNetwork: Boolean = false,
+        val omitRemote: Boolean = false,
     ) : QuickPdfRequest
     data class Office(val uri: Uri, val name: String, val identity: OfficeSourceSnapshot.Identity,
         val savedPrint: Boolean) : QuickPdfRequest
@@ -284,6 +285,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                     height = request.height,
                     scripts = request.scripts,
                     allowNetwork = request.allowNetwork,
+                    omitRemote = request.omitRemote,
                 ) {}.getOrThrow()
             }
             is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,

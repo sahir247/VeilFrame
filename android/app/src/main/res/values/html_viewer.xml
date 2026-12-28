@@ -78,4 +78,5 @@
     <string name="vf_html_partial">Some files were found. Choose the remaining files or continue without them.</string>
     <string name="vf_html_no_matches">No matching files found. Check the folder or choose files by name.</string>
     <string name="vf_html_link_failed">Couldn’t load these files. Try another folder or choose files manually.</string>
+    <string name="vf_html_skipped_banner">You skipped some files. Check the preview before saving.</string>
 </resources>

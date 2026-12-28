@@ -14,7 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.R
 import com.veilframe.app.html.HtmlDocument
-import com.veilframe.app.html.HtmlNetworkPolicy
+import com.veilframe.app.html.HtmlSetupStep
+import com.veilframe.app.html.setupStep
+import com.veilframe.app.ui.compose.pdf.HtmlSetupReason
 import com.veilframe.app.ui.compose.components.VfDialogOption
 import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
@@ -420,18 +422,31 @@ class PdfQuickToolController(
             onHtmlInputChange = {
                 if (it != uiState.htmlInput) {
                     invalidateHtmlExport()
-                    uiState = uiState.copy(htmlInput = it, htmlAllowNetwork = false)
+                    uiState = uiState.copy(htmlInput = it, htmlAllowNetwork = false, htmlNetworkDecided = false)
                 }
             },
             onHtmlAssets = {
                 if (!isExecuting && !uiState.htmlLoading && uiState.htmlFile != null) {
-                    onPickFileRequest(HtmlDocument.assetTypes, true)
+                    uiState = uiState.copy(htmlSetup = HtmlSetupReason.MANAGE)
+                }
+            },
+            onHtmlSetupDone = { original, resolved, network ->
+                if (activeMode == QuickMode.HTML_TO_PDF && uiState.htmlFile === original && uiState.htmlSetup != null) {
+                    if (resolved == null) {
+                        // Back while managing existing files preserves the last working document.
+                        uiState = if (uiState.htmlSetup == HtmlSetupReason.MANAGE) uiState.copy(htmlSetup = null)
+                        else uiState.copy(htmlSetup = null, htmlFile = null)
+                    } else {
+                        invalidateHtmlExport()
+                        uiState = uiState.copy(htmlSetup = null, htmlFile = resolved,
+                            htmlAllowNetwork = network == true, htmlNetworkDecided = network != null)
+                    }
                 }
             },
             onUseMarkup = {
                 if (!isExecuting && !uiState.htmlLoading) {
                     invalidateHtmlExport()
-                    uiState = uiState.copy(htmlFile = null, htmlAllowNetwork = false)
+                    uiState = uiState.copy(htmlFile = null, htmlAllowNetwork = false, htmlNetworkDecided = false, htmlSetup = null)
                 }
             },
             onHtmlPaper = { letter, landscape ->
@@ -447,14 +462,14 @@ class PdfQuickToolController(
                 }
             },
             onHtmlNetworkChange = { allow ->
-                if (!isExecuting && !uiState.htmlLoading && allow != uiState.htmlAllowNetwork) {
+                if (!isExecuting && !uiState.htmlLoading && (!uiState.htmlNetworkDecided || allow != uiState.htmlAllowNetwork)) {
                     invalidateHtmlExport()
-                    uiState = uiState.copy(htmlAllowNetwork = allow)
+                    uiState = uiState.copy(htmlAllowNetwork = allow, htmlNetworkDecided = true)
                 }
             },
             onPreviewHtml = {
                 if (activeMode == QuickMode.HTML_TO_PDF && !isExecuting && uiState.hasHtml) {
-                    withHtmlNetworkDecision(networkDecided = false) { allowNetwork ->
+                    withHtmlNetworkDecision { allowNetwork ->
                         val request = htmlRequest(allowNetwork)
                         pagePreviews.showGeneratedFirstPage {
                             withContext(Dispatchers.IO) {
@@ -665,39 +680,40 @@ class PdfQuickToolController(
             height = height,
             scripts = uiState.htmlAllowScripts,
             allowNetwork = allowNetwork,
+            omitRemote = uiState.htmlNetworkDecided && !allowNetwork,
         )
     }
 
-    private fun withHtmlNetworkDecision(networkDecided: Boolean, proceed: (allowNetwork: Boolean) -> Unit) {
-        if (networkDecided || uiState.htmlAllowNetwork || !uiState.hasHtml) {
+    private fun withHtmlNetworkDecision(proceed: (allowNetwork: Boolean) -> Unit) {
+        if (!uiState.hasHtml) return
+        if (uiState.htmlNetworkDecided || uiState.htmlAllowNetwork) {
             proceed(uiState.htmlAllowNetwork)
             return
         }
-        val info = HtmlNetworkPolicy.detect(uiState.currentHtml())
+        val generation = selectionGeneration
+        val source = uiState.htmlFile
+        val snapshot = uiState.currentHtml()
+        fun current() = generation == selectionGeneration && activeMode == QuickMode.HTML_TO_PDF &&
+            uiState.hasHtml && uiState.htmlFile === source && !isExecuting
+        fun decide(allow: Boolean) {
+            if (!current()) return
+            if (allow) invalidateHtmlExport()
+            uiState = uiState.copy(htmlAllowNetwork = allow, htmlNetworkDecided = true)
+            proceed(allow)
+        }
+        val info = snapshot.ensureNetworkInfo()
         if (!info.needed) {
             proceed(false)
             return
         }
-        val generation = selectionGeneration
-        val docSnapshot = uiState.currentHtml()
         showVfConfirmDialog(
             activity = activity,
             title = activity.getString(R.string.vf_html_net_title),
             message = activity.getString(R.string.vf_html_net_message) + "\n\n" + info.summary(),
             confirmLabel = activity.getString(R.string.vf_html_net_allow),
             cancelLabel = activity.getString(R.string.vf_html_net_keep_offline),
-            onCancel = {
-                if (generation == selectionGeneration && activeMode == QuickMode.HTML_TO_PDF && uiState.hasHtml && uiState.currentHtml() === docSnapshot) {
-                    proceed(false)
-                }
-            },
-            onConfirm = {
-                if (generation == selectionGeneration && activeMode == QuickMode.HTML_TO_PDF && uiState.hasHtml && uiState.currentHtml() === docSnapshot) {
-                    invalidateHtmlExport()
-                    uiState = uiState.copy(htmlAllowNetwork = true)
-                    proceed(true)
-                }
-            },
+            onCancel = { decide(false) },
+            onConfirm = { decide(true) },
         )
     }
 
@@ -710,26 +726,23 @@ class PdfQuickToolController(
         isSaved = false
     }
 
-    internal fun handleHtmlAssets(uris: List<Uri>) {
-        if (activeMode != QuickMode.HTML_TO_PDF || uiState.htmlLoading) return
-        importHtml(uris, uiState.htmlFile ?: return)
-    }
-
-    private fun importHtml(uris: List<Uri>, page: HtmlDocument? = null) {
-        if (isExecuting) return
+    private fun importHtml(uris: List<Uri>) {
+        if (isExecuting || uiState.htmlSetup != null) return
         pagePreviews.invalidate()
         activeJob?.cancel()
         val generation = ++selectionGeneration
         uiState = uiState.copy(htmlLoading = true)
         activeJob = launchTransient {
             try {
-                val document = if (page == null) HtmlDocument.read(activity.applicationContext, uris)
-                else HtmlDocument.attachAssets(activity.applicationContext, page, uris)
+                val document = HtmlDocument.read(activity.applicationContext, uris)
+                val needsSetup = document.ensureNetworkInfo().setupStep() != HtmlSetupStep.DONE
                 withContext(Dispatchers.Main) {
                     if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
                     invalidateHtmlExport()
                     // Preserve pasted markup separately. Large file contents never enter a TextField or Bundle.
-                    uiState = uiState.copy(htmlLoading = false, htmlFile = document, htmlAllowNetwork = false)
+                    uiState = uiState.copy(htmlLoading = false, htmlFile = document,
+                        htmlSetup = if (needsSetup) HtmlSetupReason.OPEN else null,
+                        htmlAllowNetwork = false, htmlNetworkDecided = false)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1364,20 +1377,17 @@ class PdfQuickToolController(
             )
             return
         }
-        if (activeMode == QuickMode.HTML_TO_PDF && !htmlNetworkDecided && !uiState.htmlAllowNetwork && uiState.hasHtml) {
-            val info = HtmlNetworkPolicy.detect(uiState.currentHtml())
-            if (info.needed) {
-                withHtmlNetworkDecision(networkDecided = false) { allow ->
-                    executeActiveOperation(
-                        rasterConfirmed = rasterConfirmed,
-                        xlsxPrintLayout = xlsxPrintLayout,
-                        previewCompression = previewCompression,
-                        htmlNetworkDecided = true,
-                        htmlAllowNetworkOverride = allow,
-                    )
-                }
-                return
+        if (activeMode == QuickMode.HTML_TO_PDF && !htmlNetworkDecided) {
+            withHtmlNetworkDecision { allow ->
+                executeActiveOperation(
+                    rasterConfirmed = rasterConfirmed,
+                    xlsxPrintLayout = xlsxPrintLayout,
+                    previewCompression = previewCompression,
+                    htmlNetworkDecided = true,
+                    htmlAllowNetworkOverride = allow,
+                )
             }
+            return
         }
         if (activeMode == QuickMode.SIGN && attachedSignCanvas?.getAllPlacements().orEmpty().isEmpty() &&
             uiState.signPageTarget == SignPageTarget.CUSTOM && (uiState.signCustomPageText.toIntOrNull() ?: 0) !in 1..primaryDocPages

@@ -97,6 +97,23 @@ class HtmlRenderingDeviceTest {
         }
     }
 
+    @Test fun explicitlySkippedFilesAndOfflineChoiceStillExportButUnexpectedMissingFilesFail() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val page = HtmlDocument("""<p>Keep this text</p><link rel="stylesheet" href="theme.css">
+            <img src="local/photo.jpg"><img src="https://blocked.example.com/pixel.png">""")
+        page.ensureNetworkInfo()
+        val output = ByteArrayOutputStream()
+        val result = HtmlPdfRenderer.convert(context, page.withoutMissingFiles(), output, 595, 842,
+            allowNetwork = false, omitRemote = true).getOrThrow()
+        assertEquals(1, result.pageCount)
+        assertTrue(output.size() > 0)
+        val incomplete = ByteArrayOutputStream()
+        val error = HtmlPdfRenderer.convert(context, page, incomplete, 595, 842,
+            allowNetwork = false, omitRemote = true)
+        assertTrue(error.isFailure)
+        assertEquals(0, incomplete.size())
+    }
+
     @Test fun offlineModeReportsBlockedExternalHost() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val output = ByteArrayOutputStream()

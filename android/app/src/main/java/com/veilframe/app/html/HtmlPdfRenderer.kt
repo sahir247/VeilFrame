@@ -88,6 +88,7 @@ internal object HtmlPdfRenderer {
         client: OfflineHtml,
         document: HtmlDocument,
         allowNetwork: Boolean,
+        omitRemote: Boolean,
     ): JSONArray {
         var prior = ""
         var stable = 0
@@ -100,10 +101,10 @@ internal object HtmlPdfRenderer {
                 stable = if (raw == prior && m.getInt(3) == 0) stable + 1 else 0
                 prior = raw
                 if (stable >= 3 && it >= 5 && m.getInt(0) > 0 && m.getInt(2) > 0) {
-                    if (!allowNetwork && client.blockedNetwork) {
+                    if (!allowNetwork && !omitRemote && client.blockedNetwork) {
                         throw HtmlNetworkBlockedException(client.blockedHosts)
                     }
-                    if (!allowNetwork && (m.getInt(4) > 0 || client.missingAssets)) {
+                    if (!allowNetwork && !omitRemote && m.getInt(5) > 0) {
                         val detected = document.cachedNetworkInfo ?: withContext(Dispatchers.Default) {
                             document.ensureNetworkInfo()
                         }
@@ -111,14 +112,15 @@ internal object HtmlPdfRenderer {
                             throw HtmlNetworkBlockedException(detected.hosts)
                         }
                     }
-                    check(m.getInt(4) == 0 && !client.missingAssets) {
+                    val excluded = if (!allowNetwork && omitRemote) m.getInt(5) else 0
+                    check(m.getInt(4) == excluded && !client.missingAssets) {
                         "Some resources did not load. Use Choose linked files to select local assets, or embed them and try again."
                     }
                     return m
                 }
             }
         }
-        if (!allowNetwork && client.blockedNetwork) {
+        if (!allowNetwork && !omitRemote && client.blockedNetwork) {
             throw HtmlNetworkBlockedException(client.blockedHosts)
         }
         throw IOException("The document is still changing. Open the viewer and print when it is ready.")
@@ -132,6 +134,7 @@ internal object HtmlPdfRenderer {
         height: Int,
         scripts: Boolean = true,
         allowNetwork: Boolean = false,
+        omitRemote: Boolean = false,
         progress: (Float) -> Unit = {},
     ): Result<HtmlConversionResult> = withContext(Dispatchers.Main) {
         try {
@@ -161,7 +164,7 @@ internal object HtmlPdfRenderer {
                     client.load(view, forPdf = true, scripts = true)
                     loaded.await()
                     check(view.js(HtmlPagination.PREPARE) == "true") { "HTML could not be laid out." }
-                    val m = metrics(view, client, document, allowNetwork)
+                    val m = metrics(view, client, document, allowNetwork, omitRemote)
                     val cssWidth = m.getInt(0)
                     val fullWidth = m.getInt(1)
                     val cssHeight = m.getInt(2)
@@ -214,7 +217,7 @@ internal object HtmlPdfRenderer {
                             }
                             progress(.30f + .60f * (index + 1) / pages)
                         }
-                        if (!allowNetwork && client.blockedNetwork) {
+                        if (!allowNetwork && !omitRemote && client.blockedNetwork) {
                             throw HtmlNetworkBlockedException(client.blockedHosts)
                         }
                         withContext(Dispatchers.IO) { pdf.writeTo(output) }

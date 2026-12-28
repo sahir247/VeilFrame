@@ -308,10 +308,8 @@ class PdfSuiteCoordinator(
         activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (!uris.isNullOrEmpty()) {
                 workspaceHost.getOrInflatePdfQuickTool()
-                // HTML imports are read once. Do not keep long-lived grants for every stylesheet and image.
-                if (quickToolController.currentMode == PdfQuickToolController.QuickMode.HTML_TO_PDF) {
-                    quickToolController.handleHtmlAssets(uris)
-                } else {
+                // The HTML setup dialog owns its own session-scoped file and folder launchers.
+                if (quickToolController.currentMode != PdfQuickToolController.QuickMode.HTML_TO_PDF) {
                     uris.forEach { safStorageManager.persistReadPermission(it) }
                     quickToolController.handleFilesSelected(uris)
                 }

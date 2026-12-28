@@ -81,6 +81,14 @@ internal class OfflineHtml(
             if (!request.isForMainFrame) {
                 val asset = resolveAsset(document.resources, uri.path, uri.lastPathSegment)
                 if (asset != null) return response(asset.mime, asset.bytes)
+                val path = uri.path?.trimStart('/')
+                if (path != null && path in document.omittedFiles) {
+                    // Omitted images reserve their layout box without a broken-image icon.
+                    if (HtmlDocument.assetMime(path)?.startsWith("image/") == true) {
+                        return response("image/svg+xml", EMPTY_IMAGE)
+                    }
+                    return blockedResponse("Skipped")
+                }
                 if (uri.lastPathSegment != "favicon.ico") {
                     if (missing.compareAndSet(false, true)) {
                         mainHandler.post { onMissingAsset() }
@@ -175,6 +183,7 @@ internal class OfflineHtml(
     }
 
     companion object {
+        private val EMPTY_IMAGE = """<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>""".toByteArray()
         private val TEARDOWN_CLIENT = object : WebViewClient() {
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
         }

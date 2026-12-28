@@ -11,22 +11,29 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.veilframe.app.R
 import com.veilframe.app.html.HtmlDocument
-import com.veilframe.app.html.HtmlNetworkPolicy
+import com.veilframe.app.html.HtmlFileSetup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import com.veilframe.app.html.HtmlViewerPane
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallbacks) {
-    val editable = !state.isExecuting && !state.htmlLoading
     val file = state.htmlFile
+    val editable = !state.isExecuting && !state.htmlLoading && state.htmlSetup == null
     var viewer by remember(file) { mutableStateOf<HtmlDocument?>(null) }
-    val networkInfo = remember(file, state.htmlInput) {
-        val doc = when {
-            file != null -> file
-            state.htmlInput.isNotBlank() -> HtmlDocument(state.htmlInput, "html_document.html")
-            else -> null
+    if (file != null && state.htmlSetup != null) {
+        HtmlFileSetup(file, forceFiles = state.htmlSetup == HtmlSetupReason.MANAGE,
+            onCancel = { cb.onHtmlSetupDone(file, null, null) },
+            onReady = { page, network -> cb.onHtmlSetupDone(file, page, network) })
+    }
+    val networkNeeded by produceState(false, file, state.htmlInput) {
+        value = file?.cachedNetworkInfo?.needed == true
+        if (file == null && state.htmlInput.isNotBlank()) {
+            delay(250)
+            value = withContext(Dispatchers.Default) { HtmlDocument(state.htmlInput).ensureNetworkInfo().needed }
         }
-        doc?.let(HtmlNetworkPolicy::detect)
     }
     viewer?.let { document ->
         val close = { viewer = null }
@@ -42,6 +49,8 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
                     landscape = state.htmlLandscape,
                     initialAllowNetwork = state.htmlAllowNetwork,
                     initialAllowScripts = state.htmlAllowScripts,
+                    initialNetworkDecided = state.htmlNetworkDecided,
+                    onNetworkDecision = cb.onHtmlNetworkChange,
                 )
             }
         }
@@ -130,7 +139,10 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
             )
         }
     }
-    if (networkInfo?.needed == true && !state.htmlAllowNetwork) {
+    if (!file?.omittedFiles.isNullOrEmpty() && state.htmlSetup == null) {
+        Text(stringResource(R.string.vf_html_skipped_banner), style = MaterialTheme.typography.bodySmall)
+    }
+    if (networkNeeded && !state.htmlAllowNetwork && state.htmlSetup == null) {
         Text(
             stringResource(R.string.vf_html_net_blocked_banner),
             style = MaterialTheme.typography.bodySmall,

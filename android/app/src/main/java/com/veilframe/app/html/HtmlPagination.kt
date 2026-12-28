@@ -25,13 +25,19 @@ internal object HtmlPagination {
     const val METRICS = """
         (() => {
           const root = document.documentElement
-          let pending = 0, broken = 0
+          let pending = 0, broken = 0, remote = 0
           for (const im of document.images) {
             if (!im.complete) pending++
-            else if (!im.naturalWidth && im.currentSrc) broken++
+            else if (!im.naturalWidth && im.currentSrc) {
+              broken++
+              try {
+                const url = new URL(im.currentSrc)
+                if (url.origin !== location.origin && ['http:', 'https:'].includes(url.protocol)) remote++
+              } catch (_) {}
+            }
           }
           if (document.fonts && document.fonts.status === 'loading') pending++
-          return [window.innerWidth,Math.max(root.scrollWidth,window.innerWidth),root.scrollHeight,pending,broken]
+          return [window.innerWidth,Math.max(root.scrollWidth,window.innerWidth),root.scrollHeight,pending,broken,remote]
         })()
     """
 

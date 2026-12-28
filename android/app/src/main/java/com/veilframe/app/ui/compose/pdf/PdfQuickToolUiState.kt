@@ -11,6 +11,7 @@ import com.veilframe.app.pdf.operations.MergePageItem
 import com.veilframe.app.pdf.operations.PageSize
 import com.veilframe.app.pdf.operations.RotationAngle
 
+enum class HtmlSetupReason { OPEN, MANAGE }
 enum class MergeArrangementMode { FILES, PAGES }
 enum class SplitMode { ALL, SELECTED, RANGES }
 enum class ReorderMode { VISUAL, MANUAL }
@@ -107,6 +108,8 @@ data class PdfQuickToolUiState(
     val htmlInput: String = "",
     val htmlFile: HtmlDocument? = null,
     val htmlLoading: Boolean = false,
+    val htmlSetup: HtmlSetupReason? = null,
+    val htmlNetworkDecided: Boolean = false,
     val htmlLetter: Boolean = false,
     val htmlLandscape: Boolean = false,
     val htmlAllowScripts: Boolean = true,
@@ -141,7 +144,7 @@ data class PdfQuickToolUiState(
     )
 
     internal val hasHtml: Boolean
-        get() = !htmlLoading && (htmlFile != null || htmlInput.isNotBlank())
+        get() = !htmlLoading && htmlSetup == null && (htmlFile != null || htmlInput.isNotBlank())
 
     internal val htmlPageSizePt: Pair<Int, Int>
         get() {
@@ -252,6 +255,7 @@ class PdfQuickToolCallbacks(
     val onPreviewHtml: () -> Unit,
     val onUseMarkup: () -> Unit,
     val onHtmlAssets: () -> Unit,
+    val onHtmlSetupDone: (original: HtmlDocument, resolved: HtmlDocument?, network: Boolean?) -> Unit,
     val onHtmlPaper: (letter: Boolean, landscape: Boolean) -> Unit,
     val onHtmlScriptsChange: (Boolean) -> Unit = {},
     val onHtmlNetworkChange: (Boolean) -> Unit = {},

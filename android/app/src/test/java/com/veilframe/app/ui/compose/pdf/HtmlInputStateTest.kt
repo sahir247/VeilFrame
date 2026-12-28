@@ -23,6 +23,21 @@ class HtmlInputStateTest {
         assertEquals(pasted.htmlInput, selected.copy(htmlFile = null).currentHtml().markup)
     }
 
+    @Test fun noPreviewOrExportWhileAskingForFilesOrInternet() {
+        val file = HtmlDocument("""<img src="photo.png"><img src="https://example.org/icon.png">""")
+        file.ensureNetworkInfo()
+        val prompt = state.copy(htmlFile = file, htmlSetup = HtmlSetupReason.OPEN)
+        assertFalse(prompt.hasHtml)
+        assertThrows(IllegalArgumentException::class.java) { prompt.currentHtml() }
+        assertFalse(prompt.copy(htmlSetup = HtmlSetupReason.MANAGE).hasHtml)
+        val skipped = prompt.copy(htmlSetup = null, htmlFile = file.withoutMissingFiles(), htmlNetworkDecided = true)
+        assertTrue(skipped.hasHtml)
+        assertFalse(skipped.htmlAllowNetwork)
+        assertEquals(setOf("photo.png"), skipped.currentHtml().omittedFiles)
+        assertTrue(file.omittedFiles.isEmpty())
+        assertTrue(skipped.currentHtml().withResources(emptyMap()).omittedFiles.isEmpty())
+    }
+
     @Test fun paperOrientationAndPrivacyDefaultsApplyCleanly() {
         assertEquals(595 to 842, state.htmlPageSizePt)
         assertEquals(842 to 595, state.copy(htmlLandscape = true).htmlPageSizePt)

@@ -146,7 +146,10 @@ internal fun HtmlFileSetup(
                         when (choice) {
                             FileChoice.AUTO -> folder.launch(original.sourceUri)
                             FileChoice.MANUAL -> manual.launch(HtmlDocument.assetTypes)
-                            FileChoice.SKIP -> step = info.setupStep(filesDecided = true)
+                            FileChoice.SKIP -> {
+                                document = document.withoutMissingFiles()
+                                step = info.setupStep(filesDecided = true)
+                            }
                         }
                     } catch (_: ActivityNotFoundException) {
                         notice = R.string.vf_html_link_failed

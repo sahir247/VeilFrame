@@ -23,11 +23,21 @@ class HtmlDocument(
     val name: String = "document.html",
     val resources: Map<String, Resource> = emptyMap(),
     internal val sourceUri: Uri? = null,
+    internal val omittedFiles: Set<String> = emptySet(),
 ) {
     class Resource(val mime: String, val bytes: ByteArray, internal val flat: Boolean = true)
 
     internal fun withResources(files: Map<String, Resource>) =
         HtmlDocument(markup, name, files, sourceUri).also { it.ensureNetworkInfo() }
+    // Only an explicit Skip may exempt a known missing path. Never exempt a damaged attachment.
+    internal fun withoutMissingFiles(): HtmlDocument {
+        val info = requireNotNull(cachedNetworkInfo)
+        if (info.missingFiles.isEmpty()) return this
+        return HtmlDocument(markup, name, resources, sourceUri, info.missingFiles.toSet()).also {
+            it.cachedNetworkInfo = info
+        }
+    }
+
     val stem: String get() = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} _.-]"), "_")
         .trim(' ', '.').take(100).ifBlank { "document" }
     internal val markupBytes: ByteArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
