@@ -112,7 +112,7 @@ internal object HtmlPdfRenderer {
                         }
                     }
                     check(m.getInt(4) == 0 && !client.missingAssets) {
-                        "Some resources did not load. Select the HTML with its local assets or embed them and try again."
+                        "Some resources did not load. Use Choose linked files to select local assets, or embed them and try again."
                     }
                     return m
                 }

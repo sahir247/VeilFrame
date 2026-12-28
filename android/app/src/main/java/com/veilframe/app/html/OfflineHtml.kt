@@ -166,6 +166,8 @@ internal class OfflineHtml(
         if (!gone) {
             view.stopLoading()
         }
+        view.setDownloadListener(null)
+        view.setOnLongClickListener(null)
         view.setFindListener(null)
         view.setOnScrollChangeListener(null)
         view.webChromeClient = null

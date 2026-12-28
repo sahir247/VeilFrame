@@ -6,6 +6,17 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class HtmlDocumentTest {
+    @Test fun imageSaveOnlyAcceptsBoundedInlinePngData() {
+        val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        val prefix = "data:image/png;base64,"
+        assertArrayEquals(java.util.Base64.getDecoder().decode(png), HtmlImageSave.decode(prefix + png))
+        for (bad in listOf("file:///a.png", "content://demo/a.png", "https://example.org/a.png",
+            "data:text/html;base64,$png", prefix + "dGV4dA==", prefix + png.take(80))) {
+            assertThrows(IllegalArgumentException::class.java) { HtmlImageSave.decode(bad) }
+        }
+        assertFalse(HtmlImageSave.accepts(prefix + "A".repeat(8 * 1024 * 1024 + 1)))
+    }
+
     @Test fun openHtmlUsesOnlyWebDocumentTypes() {
         assertArrayEquals(arrayOf("text/html", "application/xhtml+xml"), HtmlDocument.pickerTypes)
         assertFalse(HtmlDocument.assetTypes.any { it in HtmlDocument.pickerTypes })

@@ -57,4 +57,8 @@
     <string name="vf_html_paper_letter">US Letter</string>
     <string name="vf_html_landscape">Landscape</string>
     <string name="vf_html_portrait">Portrait</string>
+    <string name="vf_html_save_png">Save PNG</string>
+    <string name="vf_html_saved_png">PNG saved</string>
+    <string name="vf_html_png_error">Could not save this PNG.</string>
+    <string name="vf_html_png_only">Only embedded PNG downloads up to 6 MB are supported.</string>
 </resources>

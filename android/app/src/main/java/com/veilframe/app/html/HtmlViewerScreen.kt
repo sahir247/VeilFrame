@@ -98,6 +98,7 @@ internal fun HtmlViewerPane(
     initialAllowScripts: Boolean = true,
 ) {
     val context = LocalContext.current
+    val savePng = rememberHtmlImageSave(document)
     val initialNetwork = document.cachedNetworkInfo
     val detectedNetwork by produceState(initialValue = initialNetwork ?: ExternalNetworkInfo(), document) {
         if (initialNetwork == null) {
@@ -726,6 +727,14 @@ internal fun HtmlViewerPane(
                                 settings.displayZoomControls = false
                                 settings.textZoom = textZoom
                                 isLongClickable = true
+                                setDownloadListener { url, _, _, _, _ -> savePng(url) }
+                                setOnLongClickListener {
+                                    val url = hitTestResult?.extra
+                                    if (!HtmlImageSave.accepts(url)) false else {
+                                        savePng(url)
+                                        true
+                                    }
+                                }
                             }
                         },
                         onRelease = { view ->
