@@ -313,14 +313,22 @@ internal fun QrColorsMediaTab(
                     onValueChange = { vm.updateMaxAnimationFrames(it.toInt()) },
                     onValueChangeFinished = actions.onReimportAnimatedMediaForLimit,
                 )
-                val note = when {
-                    !styleDef.supportsAnimatedSource && state.animatedFrames.size > 1 ->
-                        "${styleDef.displayName} uses animated Logo only; switch to Image Mask, Fill, or Dither for full-canvas video."
-                    !styleDef.supportsAnimatedSource ->
-                        "Animated Logo works on all styles. Pick Image Mask / Fill / Dither for video backdrops."
-                    hasAnyAnim ->
-                        "Loaded ${maxOf(state.animatedFrames.size, state.logoAnimatedFrames.size)} frame(s) (${state.previewAnimatedFrames.size} in preview loop)."
-                    else -> "Import a GIF, WebP, or short video to loop inside the QR code."
+                val verifyLimit = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.frameLimit(state.outputSize)
+                val estMiB = ((minOf(state.maxAnimationFrames, verifyLimit).coerceAtLeast(1) + 1L) *
+                    (state.outputSize.toLong() * state.outputSize * 5L + 65_536L)) / (1024L * 1024L)
+                val note = buildString {
+                    append(
+                        when {
+                            !styleDef.supportsAnimatedSource && state.animatedFrames.size > 1 ->
+                                "${styleDef.displayName} uses animated Logo only; switch to Image Mask, Fill, or Dither for full-canvas video."
+                            !styleDef.supportsAnimatedSource ->
+                                "Animated Logo works on all styles. Pick Image Mask / Fill / Dither for video backdrops."
+                            hasAnyAnim ->
+                                "Loaded ${maxOf(state.animatedFrames.size, state.logoAnimatedFrames.size)} frame(s) (${state.previewAnimatedFrames.size} in preview loop)."
+                            else -> "Import a GIF, WebP, or short video to loop inside the QR code."
+                        }
+                    )
+                    append("\nAt ${state.outputSize}px, full verification supports up to $verifyLimit frame(s) (~${estMiB} MiB temp space).")
                 }
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

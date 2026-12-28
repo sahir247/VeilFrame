@@ -64,28 +64,76 @@ class PdfSuiteCoordinator(
     val isQuickToolControllerInitialized: Boolean
         get() = ::quickToolController.isInitialized
 
-    // Pending export bytes
-    private var pendingWatermarkSaveBytes: ByteArray? = null
-    private var pendingExtractTextSaveBytes: ByteArray? = null
-    private var pendingExtractTextSaveFile: File? = null
-    private var pendingExtractTextSaveMessage: String = "Extracted document saved"
-    private var pendingExtractPagesSaveBytes: ByteArray? = null
-    private var pendingFlattenSaveFile: File? = null
-    private var pendingImpositionSaveBytes: ByteArray? = null
-    private var pendingQuickToolSaveBytes: ByteArray? = null
-    private var pendingWatermarkSaveFile: File? = null
-    private var pendingExtractPagesSaveFile: File? = null
-    private var pendingImpositionSaveFile: File? = null
-    private var pendingQuickToolSaveFile: File? = null
+    // Durable disk-backed save tickets survive Activity recreation (S04/S05).
+    private var pendingWatermarkTicketId: String? = null
+    private var pendingExtractTextTicketId: String? = null
+    private var pendingExtractPagesTicketId: String? = null
+    private var pendingFlattenTicketId: String? = null
+    private var pendingImpositionTicketId: String? = null
+    private var pendingQuickToolTicketId: String? = null
+
+    private fun stageAndLaunch(
+        tool: String,
+        file: File?,
+        bytes: ByteArray?,
+        fileName: String,
+        mimeType: String,
+        successMessage: String,
+        launcher: ActivityResultLauncher<Pair<String, String>>,
+        onTicketId: (String?) -> Unit,
+        revision: Long = 0L,
+    ) {
+        val ticket = when {
+            file != null -> PdfPendingSaveStore.stageFile(activity, tool, file, fileName, mimeType, successMessage, revision)
+            bytes != null -> PdfPendingSaveStore.stageBytes(activity, tool, bytes, fileName, mimeType, successMessage, revision)
+            else -> throw java.io.IOException("Nothing staged to save")
+        }
+        onTicketId(ticket.id)
+        try {
+            launcher.launch(fileName to mimeType)
+        } catch (error: Exception) {
+            PdfPendingSaveStore.consume(activity, ticket.id, deleteFile = true)
+            onTicketId(null)
+            throw error
+        }
+    }
+
+    private fun completeTicketSave(
+        tool: String,
+        ticketId: String?,
+        destination: Uri?,
+        fallbackSuccessMessage: String,
+        onComplete: ((Boolean) -> Unit)? = null,
+    ) {
+        val ticket = ticketId?.let { PdfPendingSaveStore.consume(activity, it, deleteFile = false) }
+            ?: PdfPendingSaveStore.latestForTool(activity, tool)?.also {
+                PdfPendingSaveStore.consume(activity, it.id, deleteFile = false)
+            }
+        if (ticket == null) {
+            if (destination != null) {
+                Toast.makeText(
+                    activity,
+                    "Pending save expired or was lost during recreation. Please export again.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            onComplete?.invoke(false)
+            return
+        }
+        val file = File(ticket.filePath)
+        val message = ticket.successMessage.ifBlank { fallbackSuccessMessage }
+        savePendingFile(file, destination, message, onComplete)
+    }
 
     /**
-     * Keep generated outputs on disk until the system document picker returns.
-     * Ownership transfers from the producing controller to this coordinator.
-     * A cancelled picker, failed destination or successful copy all release the temp file.
+     * Stream staged output to destination, verify length and SHA-256 readback where supported,
+     * and keep a retryable staged copy if writing or verification fails (S03).
      */
     private fun savePendingFile(
-        file: File, destination: Uri?, successMessage: String,
-        onComplete: ((Boolean) -> Unit)? = null
+        file: File,
+        destination: Uri?,
+        successMessage: String,
+        onComplete: ((Boolean) -> Unit)? = null,
     ) {
         if (destination == null) {
             file.delete()
@@ -94,54 +142,42 @@ class PdfSuiteCoordinator(
         }
         scope.launch(Dispatchers.IO) {
             var successful = false
+            var verified = false
             try {
-                PdfFileExport.copyAndDelete(file) {
-                    PdfFileExport.openTruncatingOutputStream(activity.contentResolver, destination)
-                }
+                val result = PdfFileExport.writeAndVerify(
+                    file = file,
+                    contentResolver = activity.contentResolver,
+                    destination = destination,
+                    deleteOnVerified = true,
+                )
                 successful = true
+                verified = result is PdfFileExport.VerifiedWriteResult.Verified
+                val toastText = when (result) {
+                    is PdfFileExport.VerifiedWriteResult.Verified -> successMessage
+                    is PdfFileExport.VerifiedWriteResult.Unverified ->
+                        "$successMessage (unverified: ${result.reason}). Please verify the saved file."
+                }
+                if (!verified) {
+                    // Keep retryable stage for bounded expiry when provider denied readback.
+                    PdfPendingSaveStore.pruneExpired(activity)
+                }
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, successMessage, Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, toastText, Toast.LENGTH_LONG).show()
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                // Keep retryable staged copy on write/verification failure instead of deleting it.
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Save failed: ${error.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        activity,
+                        "Save failed: ${error.message}. A temporary copy was retained for retry.",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
             } finally {
-                file.delete()
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                     onComplete?.invoke(successful)
-                }
-            }
-        }
-    }
-
-    private fun savePendingBytes(
-        bytes: ByteArray,
-        destination: Uri,
-        successMessage: String,
-        onComplete: ((Boolean) -> Unit)? = null
-    ) {
-        scope.launch(Dispatchers.IO) {
-            var successful = false
-            try {
-                writeBytesToDestination(activity.contentResolver, destination, bytes)
-                successful = true
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, successMessage, Toast.LENGTH_LONG).show()
-                }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-            } finally {
-                if (onComplete != null) {
-                    withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
-                        onComplete.invoke(successful)
-                    }
                 }
             }
         }
@@ -159,20 +195,10 @@ class PdfSuiteCoordinator(
 
     private val watermarkSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
-            val bytes = pendingWatermarkSaveBytes
-            val file = pendingWatermarkSaveFile
-            pendingWatermarkSaveBytes = null
-            pendingWatermarkSaveFile = null
-            if (file != null) {
-                savePendingFile(file, destUri, "Watermarked PDF saved") { success ->
-                    if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
-                }
-            } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Watermarked PDF saved") { success ->
-                    if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
-                }
-            } else {
-                if (::watermarkController.isInitialized) watermarkController.onSaveResult(false)
+            val id = pendingWatermarkTicketId
+            pendingWatermarkTicketId = null
+            completeTicketSave("watermark", id, destUri, "Watermarked PDF saved") { success ->
+                if (::watermarkController.isInitialized) watermarkController.onSaveResult(success)
             }
         }
 
@@ -196,22 +222,10 @@ class PdfSuiteCoordinator(
 
     private val extractTextSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
-            val bytes = pendingExtractTextSaveBytes
-            val file = pendingExtractTextSaveFile
-            val msg = pendingExtractTextSaveMessage
-            pendingExtractTextSaveBytes = null
-            pendingExtractTextSaveFile = null
-            pendingExtractTextSaveMessage = "Extracted document saved"
-            if (file != null) {
-                savePendingFile(file, destUri, msg) { success ->
-                    if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
-                }
-            } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, msg) { success ->
-                    if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
-                }
-            } else {
-                if (::extractTextController.isInitialized) extractTextController.onSaveResult(false)
+            val id = pendingExtractTextTicketId
+            pendingExtractTextTicketId = null
+            completeTicketSave("extract_text", id, destUri, "Extracted document saved") { success ->
+                if (::extractTextController.isInitialized) extractTextController.onSaveResult(success)
             }
         }
 
@@ -226,20 +240,10 @@ class PdfSuiteCoordinator(
 
     private val extractPagesSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
-            val bytes = pendingExtractPagesSaveBytes
-            val file = pendingExtractPagesSaveFile
-            pendingExtractPagesSaveBytes = null
-            pendingExtractPagesSaveFile = null
-            if (file != null) {
-                savePendingFile(file, destUri, "Extracted pages saved") { success ->
-                    if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
-                }
-            } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Extracted pages saved") { success ->
-                    if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
-                }
-            } else {
-                if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(false)
+            val id = pendingExtractPagesTicketId
+            pendingExtractPagesTicketId = null
+            completeTicketSave("extract_pages", id, destUri, "Extracted pages saved") { success ->
+                if (::extractPagesController.isInitialized) extractPagesController.onSaveResult(success)
             }
         }
 
@@ -254,14 +258,10 @@ class PdfSuiteCoordinator(
 
     private val flattenSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
-            val file = pendingFlattenSaveFile
-            pendingFlattenSaveFile = null
-            if (file != null) {
-                savePendingFile(file, destUri, "Flattened PDF saved") { success ->
-                    if (::flattenController.isInitialized) flattenController.onSaveResult(success)
-                }
-            } else {
-                if (::flattenController.isInitialized) flattenController.onSaveResult(false)
+            val id = pendingFlattenTicketId
+            pendingFlattenTicketId = null
+            completeTicketSave("flatten", id, destUri, "Flattened PDF saved") { success ->
+                if (::flattenController.isInitialized) flattenController.onSaveResult(success)
             }
         }
 
@@ -276,20 +276,10 @@ class PdfSuiteCoordinator(
 
     private val impositionSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
-            val bytes = pendingImpositionSaveBytes
-            val file = pendingImpositionSaveFile
-            pendingImpositionSaveBytes = null
-            pendingImpositionSaveFile = null
-            if (file != null) {
-                savePendingFile(file, destUri, "Print imposition PDF saved") { success ->
-                    if (::impositionController.isInitialized) impositionController.onSaveResult(success)
-                }
-            } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Print imposition PDF saved") { success ->
-                    if (::impositionController.isInitialized) impositionController.onSaveResult(success)
-                }
-            } else {
-                if (::impositionController.isInitialized) impositionController.onSaveResult(false)
+            val id = pendingImpositionTicketId
+            pendingImpositionTicketId = null
+            completeTicketSave("imposition", id, destUri, "Print imposition PDF saved") { success ->
+                if (::impositionController.isInitialized) impositionController.onSaveResult(success)
             }
         }
 
@@ -318,20 +308,10 @@ class PdfSuiteCoordinator(
 
     private val quickToolSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
-            val bytes = pendingQuickToolSaveBytes
-            val file = pendingQuickToolSaveFile
-            pendingQuickToolSaveBytes = null
-            pendingQuickToolSaveFile = null
-            if (file != null) {
-                savePendingFile(file, destUri, "Processed PDF saved") { success ->
-                    quickToolController.onSaveResult(success)
-                }
-            } else if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Processed PDF saved") { success ->
-                    quickToolController.onSaveResult(success)
-                }
-            } else {
-                quickToolController.onSaveResult(false)
+            val id = pendingQuickToolTicketId
+            pendingQuickToolTicketId = null
+            completeTicketSave("quick_tool", id, destUri, "Processed PDF saved") { success ->
+                if (::quickToolController.isInitialized) quickToolController.onSaveResult(success)
             }
         }
 
@@ -374,22 +354,22 @@ class PdfSuiteCoordinator(
             scope = scope,
             onPickPdfRequest = { watermarkPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { bytes, fileName ->
-                pendingWatermarkSaveFile?.delete()
-                pendingWatermarkSaveFile = null
-                pendingWatermarkSaveBytes = bytes
-                watermarkSaveLauncher.launch(fileName to "application/pdf")
+                stageAndLaunch(
+                    tool = "watermark", file = null, bytes = bytes,
+                    fileName = fileName, mimeType = "application/pdf",
+                    successMessage = "Watermarked PDF saved",
+                    launcher = watermarkSaveLauncher,
+                    onTicketId = { pendingWatermarkTicketId = it },
+                )
             },
             onSaveFileFromDiskRequest = { file, fileName ->
-                pendingWatermarkSaveFile?.delete()
-                pendingWatermarkSaveFile = file
-                pendingWatermarkSaveBytes = null
-                try {
-                    watermarkSaveLauncher.launch(fileName to "application/pdf")
-                } catch (error: Exception) {
-                    pendingWatermarkSaveFile = null
-                    file.delete()
-                    throw error
-                }
+                stageAndLaunch(
+                    tool = "watermark", file = file, bytes = null,
+                    fileName = fileName, mimeType = "application/pdf",
+                    successMessage = "Watermarked PDF saved",
+                    launcher = watermarkSaveLauncher,
+                    onTicketId = { pendingWatermarkTicketId = it },
+                )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
@@ -403,24 +383,22 @@ class PdfSuiteCoordinator(
             onPickPdfRequest = { extractTextPickerLauncher.launch(arrayOf("application/pdf")) },
             onPickImagesRequest = { extractTextImagesPickerLauncher.launch(arrayOf("image/*")) },
             onSaveTextRequest = { bytes, fileName ->
-                pendingExtractTextSaveFile?.delete()
-                pendingExtractTextSaveFile = null
-                pendingExtractTextSaveBytes = bytes
-                pendingExtractTextSaveMessage = "Extracted text saved"
-                extractTextSaveLauncher.launch(fileName to "text/plain")
+                stageAndLaunch(
+                    tool = "extract_text", file = null, bytes = bytes,
+                    fileName = fileName, mimeType = "text/plain",
+                    successMessage = "Extracted text saved",
+                    launcher = extractTextSaveLauncher,
+                    onTicketId = { pendingExtractTextTicketId = it },
+                )
             },
             onSaveFileFromDiskRequest = { file, fileName, mimeType ->
-                pendingExtractTextSaveFile?.delete()
-                pendingExtractTextSaveFile = file
-                pendingExtractTextSaveBytes = null
-                pendingExtractTextSaveMessage = "Saved $fileName"
-                try {
-                    extractTextSaveLauncher.launch(fileName to mimeType)
-                } catch (error: Exception) {
-                    pendingExtractTextSaveFile = null
-                    file.delete()
-                    throw error
-                }
+                stageAndLaunch(
+                    tool = "extract_text", file = file, bytes = null,
+                    fileName = fileName, mimeType = mimeType,
+                    successMessage = "Saved $fileName",
+                    launcher = extractTextSaveLauncher,
+                    onTicketId = { pendingExtractTextTicketId = it },
+                )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
@@ -433,9 +411,6 @@ class PdfSuiteCoordinator(
             scope = scope,
             onPickPdfRequest = { extractPagesPickerLauncher.launch(arrayOf("application/pdf")) },
             onSaveFileRequest = { bytes, fileName ->
-                pendingExtractPagesSaveFile?.delete()
-                pendingExtractPagesSaveFile = null
-                pendingExtractPagesSaveBytes = bytes
                 val mime = when {
                     fileName.endsWith(".zip", true) -> "application/zip"
                     fileName.endsWith(".webp", true) -> "image/webp"
@@ -443,26 +418,29 @@ class PdfSuiteCoordinator(
                     fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true) -> "image/jpeg"
                     else -> "application/pdf"
                 }
-                extractPagesSaveLauncher.launch(fileName to mime)
+                stageAndLaunch(
+                    tool = "extract_pages", file = null, bytes = bytes,
+                    fileName = fileName, mimeType = mime,
+                    successMessage = "Extracted pages saved",
+                    launcher = extractPagesSaveLauncher,
+                    onTicketId = { pendingExtractPagesTicketId = it },
+                )
             },
             onSaveFileFromDiskRequest = { file, fileName ->
-                pendingExtractPagesSaveFile?.delete()
-                pendingExtractPagesSaveFile = file
-                pendingExtractPagesSaveBytes = null
-                try {
-                    val mime = when {
-                        fileName.endsWith(".zip", true) -> "application/zip"
-                        fileName.endsWith(".webp", true) -> "image/webp"
-                        fileName.endsWith(".png", true) -> "image/png"
-                        fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true) -> "image/jpeg"
-                        else -> "application/pdf"
-                    }
-                    extractPagesSaveLauncher.launch(fileName to mime)
-                } catch (error: Exception) {
-                    pendingExtractPagesSaveFile = null
-                    file.delete()
-                    throw error
+                val mime = when {
+                    fileName.endsWith(".zip", true) -> "application/zip"
+                    fileName.endsWith(".webp", true) -> "image/webp"
+                    fileName.endsWith(".png", true) -> "image/png"
+                    fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true) -> "image/jpeg"
+                    else -> "application/pdf"
                 }
+                stageAndLaunch(
+                    tool = "extract_pages", file = file, bytes = null,
+                    fileName = fileName, mimeType = mime,
+                    successMessage = "Extracted pages saved",
+                    launcher = extractPagesSaveLauncher,
+                    onTicketId = { pendingExtractPagesTicketId = it },
+                )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
@@ -475,13 +453,13 @@ class PdfSuiteCoordinator(
             scope = scope,
             onPickPdfRequest = { flattenPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { file, fileName ->
-                pendingFlattenSaveFile = file
-                try {
-                    flattenSaveLauncher.launch(fileName to "application/pdf")
-                } catch (error: Exception) {
-                    pendingFlattenSaveFile = null
-                    throw error
-                }
+                stageAndLaunch(
+                    tool = "flatten", file = file, bytes = null,
+                    fileName = fileName, mimeType = "application/pdf",
+                    successMessage = "Flattened PDF saved",
+                    launcher = flattenSaveLauncher,
+                    onTicketId = { pendingFlattenTicketId = it },
+                )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
@@ -494,22 +472,22 @@ class PdfSuiteCoordinator(
             scope = scope,
             onPickPdfRequest = { impositionPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { bytes, fileName ->
-                pendingImpositionSaveFile?.delete()
-                pendingImpositionSaveFile = null
-                pendingImpositionSaveBytes = bytes
-                impositionSaveLauncher.launch(fileName to "application/pdf")
+                stageAndLaunch(
+                    tool = "imposition", file = null, bytes = bytes,
+                    fileName = fileName, mimeType = "application/pdf",
+                    successMessage = "Print imposition PDF saved",
+                    launcher = impositionSaveLauncher,
+                    onTicketId = { pendingImpositionTicketId = it },
+                )
             },
             onSaveFileFromDiskRequest = { file, fileName ->
-                pendingImpositionSaveFile?.delete()
-                pendingImpositionSaveFile = file
-                pendingImpositionSaveBytes = null
-                try {
-                    impositionSaveLauncher.launch(fileName to "application/pdf")
-                } catch (error: Exception) {
-                    pendingImpositionSaveFile = null
-                    file.delete()
-                    throw error
-                }
+                stageAndLaunch(
+                    tool = "imposition", file = file, bytes = null,
+                    fileName = fileName, mimeType = "application/pdf",
+                    successMessage = "Print imposition PDF saved",
+                    launcher = impositionSaveLauncher,
+                    onTicketId = { pendingImpositionTicketId = it },
+                )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
@@ -528,9 +506,6 @@ class PdfSuiteCoordinator(
                 }
             },
             onSaveFileRequest = { bytes, fileName ->
-                pendingQuickToolSaveFile?.delete()
-                pendingQuickToolSaveFile = null
-                pendingQuickToolSaveBytes = bytes
                 val mime = when {
                     fileName.endsWith(".zip", true) -> "application/zip"
                     fileName.endsWith(".webp", true) -> "image/webp"
@@ -538,26 +513,29 @@ class PdfSuiteCoordinator(
                     fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true) -> "image/jpeg"
                     else -> "application/pdf"
                 }
-                quickToolSaveLauncher.launch(fileName to mime)
+                stageAndLaunch(
+                    tool = "quick_tool", file = null, bytes = bytes,
+                    fileName = fileName, mimeType = mime,
+                    successMessage = "Processed PDF saved",
+                    launcher = quickToolSaveLauncher,
+                    onTicketId = { pendingQuickToolTicketId = it },
+                )
             },
             onSaveFileFromDiskRequest = { file, fileName ->
-                pendingQuickToolSaveFile?.delete()
-                pendingQuickToolSaveFile = file
-                pendingQuickToolSaveBytes = null
-                try {
-                    val mime = when {
-                        fileName.endsWith(".zip", true) -> "application/zip"
-                        fileName.endsWith(".webp", true) -> "image/webp"
-                        fileName.endsWith(".png", true) -> "image/png"
-                        fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true) -> "image/jpeg"
-                        else -> "application/pdf"
-                    }
-                    quickToolSaveLauncher.launch(fileName to mime)
-                } catch (error: Exception) {
-                    pendingQuickToolSaveFile = null
-                    file.delete()
-                    throw error
+                val mime = when {
+                    fileName.endsWith(".zip", true) -> "application/zip"
+                    fileName.endsWith(".webp", true) -> "image/webp"
+                    fileName.endsWith(".png", true) -> "image/png"
+                    fileName.endsWith(".jpg", true) || fileName.endsWith(".jpeg", true) -> "image/jpeg"
+                    else -> "application/pdf"
                 }
+                stageAndLaunch(
+                    tool = "quick_tool", file = file, bytes = null,
+                    fileName = fileName, mimeType = mime,
+                    successMessage = "Processed PDF saved",
+                    launcher = quickToolSaveLauncher,
+                    onTicketId = { pendingQuickToolTicketId = it },
+                )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }

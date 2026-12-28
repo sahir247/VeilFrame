@@ -281,6 +281,12 @@ class AppUpdateDownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Update download foreground service timeout reached (startId=$startId, type=$fgsType); cancelling")
+        handleCancellation()
+        stopSelfSafely(removeNotification = true)
+    }
+
     override fun onDestroy() {
         isDownloading = false
         downloadJob?.cancel()

@@ -530,12 +530,12 @@ object DocumentPostProcessor {
     }
 
     /**
-     * Clean-room blur-adaptive edge-gated unsharp sharpening on top of [enhanceCrispDocument].
-     * Uses [com.veilframe.app.cv.analysis.BlurAnalyzer] and directional gradient energy on a
-     * bounded working copy (`<= 800 px`) to leave sharp pages untouched at gentle defaults while
-     * recovering mild/moderate defocus without halos or noise on pure white paper.
+     * General-purpose blur-adaptive edge-gated unsharp deblur/sharpening for documents.
+     * Operates directly on [src] luminance (preserving chroma/hue on color images and white
+     * paper neutrality) using [com.veilframe.app.cv.analysis.BlurAnalyzer] and directional
+     * gradient anisotropy damping on a bounded working copy (`<= 800 px`).
      */
-    fun enhanceSharpText(
+    fun applyAdaptiveUnblur(
         src: Mat,
         preserveInkColor: Boolean = true,
         amount: Double = DEFAULT_SHARP_PARAMS.amount,
@@ -546,7 +546,6 @@ object DocumentPostProcessor {
         if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
             return if (src.nativeObj != 0L) src.clone() else src
         }
-        val crisp = enhanceCrispDocument(src, preserveInkColor = preserveInkColor)
         val is4Channel = src.channels() == 4
         val is1Channel = src.channels() == 1
         val bgr = Mat()
@@ -562,12 +561,10 @@ object DocumentPostProcessor {
         return try {
             val lumaSrc: Mat
             if (!preserveInkColor || is1Channel) {
-                when (crisp.channels()) {
-                    4 -> Imgproc.cvtColor(crisp, bgr, Imgproc.COLOR_BGRA2BGR)
-                    3 -> crisp.copyTo(bgr)
-                    else -> {
-                        crisp.copyTo(bgr)
-                    }
+                when (src.channels()) {
+                    4 -> Imgproc.cvtColor(src, bgr, Imgproc.COLOR_BGRA2BGR)
+                    3 -> src.copyTo(bgr)
+                    else -> src.copyTo(bgr)
                 }
                 if (bgr.channels() == 3) {
                     val g = Mat()
@@ -577,7 +574,7 @@ object DocumentPostProcessor {
                     lumaSrc = bgr.clone()
                 }
             } else {
-                if (is4Channel) Imgproc.cvtColor(crisp, bgr, Imgproc.COLOR_BGRA2BGR) else crisp.copyTo(bgr)
+                if (is4Channel) Imgproc.cvtColor(src, bgr, Imgproc.COLOR_BGRA2BGR) else src.copyTo(bgr)
                 Imgproc.cvtColor(bgr, ycrcb, Imgproc.COLOR_BGR2YCrCb)
                 Core.split(ycrcb, planes)
                 lumaSrc = planes[0].clone()
@@ -654,7 +651,6 @@ object DocumentPostProcessor {
             }
             result
         } finally {
-            crisp.release()
             bgr.release()
             ycrcb.release()
             planes.forEach { it.release() }
@@ -665,6 +661,36 @@ object DocumentPostProcessor {
             gate.release()
             boost.release()
             outY.release()
+        }
+    }
+
+    /**
+     * Clean-room blur-adaptive edge-gated unsharp sharpening on top of [enhanceCrispDocument].
+     * Delegates the adaptive deblur pass to [applyAdaptiveUnblur].
+     */
+    fun enhanceSharpText(
+        src: Mat,
+        preserveInkColor: Boolean = true,
+        amount: Double = DEFAULT_SHARP_PARAMS.amount,
+        sigma: Double = DEFAULT_SHARP_PARAMS.sigma,
+        edgeThreshold: Double = DEFAULT_SHARP_PARAMS.edgeThreshold,
+        adaptiveToBlur: Boolean = true,
+    ): Mat {
+        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
+            return if (src.nativeObj != 0L) src.clone() else src
+        }
+        val crisp = enhanceCrispDocument(src, preserveInkColor = preserveInkColor)
+        return try {
+            applyAdaptiveUnblur(
+                src = crisp,
+                preserveInkColor = preserveInkColor,
+                amount = amount,
+                sigma = sigma,
+                edgeThreshold = edgeThreshold,
+                adaptiveToBlur = adaptiveToBlur,
+            )
+        } finally {
+            crisp.release()
         }
     }
 

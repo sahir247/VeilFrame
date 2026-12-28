@@ -79,10 +79,15 @@ internal class OfflineHtml(
                 return response("text/html", document.markupBytes)
             }
             if (!request.isForMainFrame) {
-                val asset = resolveAsset(document.resources, uri.path, uri.lastPathSegment)
+                val asset = resolveAsset(
+                    resources = document.resources,
+                    path = uri.path,
+                    lastSegment = uri.lastPathSegment,
+                    ambiguousBasenames = document.ambiguousBasenames,
+                )
                 if (asset != null) return response(asset.mime, asset.bytes)
                 val path = uri.path?.trimStart('/')
-                if (path != null && path in document.omittedFiles) {
+                if (path != null && (document.skipAllMissing || path in document.omittedFiles)) {
                     // Omitted images reserve their layout box without a broken-image icon.
                     if (HtmlDocument.assetMime(path)?.startsWith("image/") == true) {
                         return response("image/svg+xml", EMPTY_IMAGE)
@@ -101,8 +106,13 @@ internal class OfflineHtml(
         val scheme = uri.scheme?.lowercase()
         val reqHost = uri.host?.trimEnd('.')?.lowercase().orEmpty()
         if (!request.isForMainFrame && (scheme == "https" || scheme == "http") && reqHost.isNotEmpty() && reqHost != host) {
+            if (allowNetwork && scheme == "https" && request.method.equals("GET", ignoreCase = true)) {
+                // H05: Mediate GET subresources hop-by-hop so every redirect target passes public-authority checks.
+                val mediated = fetchPublicHttpsFollowingSafeRedirects(uri.toString(), request.requestHeaders)
+                if (mediated != null) return mediated
+                return blockedResponse("Blocked")
+            }
             if (allowNetwork && scheme == "https") {
-                // Validate host/IP on WebView's IO thread with a bounded short-TTL cache to avoid repeated DNS lookups.
                 val targetAuthority = uri.encodedAuthority
                 val isPublic = !targetAuthority.isNullOrEmpty() && isPublicAuthorityCached(targetAuthority)
                 if (isPublic) return null
@@ -224,27 +234,92 @@ internal class OfflineHtml(
             "style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; " +
             "connect-src 'self' data: blob:; media-src 'self' data: blob:"
 
+        private const val MAX_MEDIATED_REDIRECTS = 5
+        private const val MAX_MEDIATED_BYTES = 12 * 1024 * 1024
+
+        private fun fetchPublicHttpsFollowingSafeRedirects(
+            initialUrl: String,
+            requestHeaders: Map<String, String>?,
+        ): WebResourceResponse? {
+            var currentUrl = initialUrl
+            for (hop in 0..MAX_MEDIATED_REDIRECTS) {
+                val parsed = runCatching { java.net.URI(currentUrl) }.getOrNull() ?: return null
+                if (!parsed.scheme.equals("https", ignoreCase = true)) return null
+                val authority = parsed.rawAuthority?.takeIf { it.isNotEmpty() } ?: return null
+                if (!isPublicAuthorityCached(authority)) return null
+                val conn = (java.net.URL(currentUrl).openConnection() as? java.net.HttpURLConnection) ?: return null
+                try {
+                    conn.instanceFollowRedirects = false
+                    conn.connectTimeout = 8000
+                    conn.readTimeout = 10000
+                    conn.requestMethod = "GET"
+                    requestHeaders?.forEach { (k, v) ->
+                        if (k.equals("Accept", true) || k.equals("Accept-Language", true) || k.equals("User-Agent", true)) {
+                            conn.setRequestProperty(k, v)
+                        }
+                    }
+                    val code = conn.responseCode
+                    if (code in setOf(301, 302, 303, 307, 308)) {
+                        val location = conn.getHeaderField("Location")?.takeIf { it.isNotBlank() } ?: return null
+                        currentUrl = parsed.resolve(location).toString()
+                        continue
+                    }
+                    if (code !in 200..299) return null
+                    val contentType = conn.contentType.orEmpty()
+                    val mime = contentType.substringBefore(';').trim().ifEmpty { "application/octet-stream" }
+                    val charset = contentType.substringAfter("charset=", "").substringBefore(';').trim()
+                        .takeIf { it.isNotEmpty() }
+                    val bytes = conn.inputStream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_MEDIATED_BYTES) return null
+                            out.write(buf, 0, n)
+                        }
+                        out.toByteArray()
+                    }
+                    return WebResourceResponse(
+                        mime,
+                        charset,
+                        code,
+                        conn.responseMessage ?: "OK",
+                        mapOf("X-Content-Type-Options" to "nosniff", "Referrer-Policy" to "no-referrer"),
+                        ByteArrayInputStream(bytes),
+                    )
+                } catch (_: Exception) {
+                    return null
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            return null
+        }
+
         const val CONTENT_POLICY_ONLINE = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-src https:; " +
             "object-src 'none'; worker-src 'none'; script-src 'self' 'unsafe-inline' blob: data: https:; " +
             "style-src 'self' 'unsafe-inline' data: https:; img-src 'self' data: blob: https:; " +
-            "font-src 'self' data: https:; connect-src 'self' data: blob: https: wss:; " +
+            "font-src 'self' data: https:; connect-src 'self' data: blob: https:; " +
             "media-src 'self' data: blob: https:"
 
         const val CONTENT_POLICY_ONLINE_NO_SCRIPTS = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-src https:; " +
             "object-src 'none'; worker-src 'none'; script-src 'none'; " +
             "style-src 'self' 'unsafe-inline' data: https:; img-src 'self' data: blob: https:; " +
-            "font-src 'self' data: https:; connect-src 'self' data: blob: https: wss:; " +
+            "font-src 'self' data: https:; connect-src 'self' data: blob: https:; " +
             "media-src 'self' data: blob: https:"
 
         /**
          * Prefer exact relative-path lookup when resource keys preserve directories.
-         * Fall back to a flat basename entry only for SAF-picked files that have no directory info,
-         * never cross-matching a nested key from a different directory.
+         * Fall back to a flat basename entry only when it is unambiguous across referenced paths.
          */
         internal fun resolveAsset(
             resources: Map<String, HtmlDocument.Resource>,
             path: String?,
             lastSegment: String?,
+            ambiguousBasenames: Set<String> = emptySet(),
         ): HtmlDocument.Resource? {
             val normalized = path?.trimStart('/')?.takeIf { it.isNotEmpty() && !it.contains('\\') }
             if (normalized != null) {
@@ -254,6 +329,7 @@ internal class OfflineHtml(
             }
             val base = lastSegment?.takeIf { it.isNotEmpty() && '/' !in it && '\\' !in it && it != "." && it != ".." }
                 ?: return null
+            if (base in ambiguousBasenames) return null
             return resources[base]?.takeIf { it.flat }
         }
     }

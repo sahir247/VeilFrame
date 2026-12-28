@@ -761,6 +761,10 @@ class ImageStudioController(
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
                     if (!current()) return@withContext
+                    // S08: Retain coverage/truncation notice per image rather than only a transient toast.
+                    summary.coverageNote?.let { note ->
+                        uiState = uiState.copy(actualStatsText = note)
+                    }
                     if (summary.failedEngines.isNotEmpty()) {
                         val failedCount = summary.failedEngines.size
                         val failedExamples = summary.failedEngines.keys.take(4).joinToString(", ")
@@ -850,6 +854,7 @@ class ImageStudioController(
             }
         }
 
+        val priorCount = editState.piiDetections.size
         PiiRedactionDialog.showItemSelectionDialog(
             context = activity,
             title = "Detected Sensitive Targets (${detections.size})",
@@ -857,8 +862,10 @@ class ImageStudioController(
             items = items,
             availableStyles = PiiRedactionStyle.entries,
             initialStyle = editState.piiRedactionStyle,
-            hasActiveRedactions = editState.piiDetections.isNotEmpty(),
-            onApply = { chosenIds, chosenStyle ->
+            hasActiveRedactions = priorCount > 0,
+            existingRedactionCount = priorCount,
+            onApply = { _, _ -> },
+            onApplyWithReplace = { chosenIds, chosenStyle, replaceExisting ->
                 if (!isCurrent()) return@showItemSelectionDialog
                 val selectedDetections = detections.filterIndexed { idx, _ -> "pii_$idx" in chosenIds }
                 if (selectedDetections.isEmpty()) {
@@ -866,9 +873,22 @@ class ImageStudioController(
                     return@showItemSelectionDialog
                 }
                 pushUndoSnapshot()
-                editState.piiDetections = selectedDetections
+                // S07: Preserve existing redactions by default; only replace when user explicitly checks Replace.
+                val finalDetections = if (replaceExisting || editState.piiDetections.isEmpty()) {
+                    selectedDetections
+                } else {
+                    ImagePiiRegionScanner.mergeRegionDetections(editState.piiDetections + selectedDetections)
+                }
+                editState.piiDetections = finalDetections
                 editState.piiRedactionStyle = chosenStyle
                 refreshPreview()
+                val modeDesc = if (replaceExisting && priorCount > 0) {
+                    "Replaced $priorCount prior mask(s) with ${selectedDetections.size} selected target(s)."
+                } else if (priorCount > 0) {
+                    "Preserved existing masks; ${finalDetections.size} total active redaction target(s)."
+                } else {
+                    "Selected ${selectedDetections.size} redaction targets."
+                }
                 val statusSuffix = if (chosenStyle.isForensicLayerC) {
                     "Solid redaction applied; inspect the exported image. Detection is not a privacy guarantee."
                 } else {
@@ -876,7 +896,7 @@ class ImageStudioController(
                 }
                 Toast.makeText(
                     activity,
-                    "Selected ${selectedDetections.size} redaction targets.\n$statusSuffix",
+                    "$modeDesc\n$statusSuffix",
                     Toast.LENGTH_LONG,
                 ).show()
             },

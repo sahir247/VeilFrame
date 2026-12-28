@@ -4,18 +4,29 @@ import java.net.URI
 
 internal data class ExternalNetworkInfo(
     val hosts: List<String> = emptyList(),
+    val hostsOverflow: Boolean = false,
+    val totalDetectedHosts: Int = hosts.size,
     val hasDynamicRequests: Boolean = false,
     val hasInsecureHttp: Boolean = false,
     val missingFiles: List<String> = emptyList(),
+    val missingFilesOverflow: Boolean = false,
+    val ambiguousBasenames: Set<String> = emptySet(),
 ) {
     val needed: Boolean get() = hosts.isNotEmpty() || hasDynamicRequests
 
-    fun summary(): String = when {
-        hosts.isNotEmpty() && hasDynamicRequests ->
-            hosts.joinToString(", ") + " (+ dynamic script requests)"
-        hosts.isNotEmpty() -> hosts.joinToString(", ")
-        hasDynamicRequests -> "Dynamic script network requests (fetch / XHR / WebSocket)"
-        else -> ""
+    fun summary(): String {
+        val hostPart = if (hostsOverflow) {
+            val extra = (totalDetectedHosts - hosts.size).coerceAtLeast(1)
+            hosts.joinToString(", ") + " (+$extra more detected)"
+        } else {
+            hosts.joinToString(", ")
+        }
+        return when {
+            hosts.isNotEmpty() && hasDynamicRequests -> "$hostPart (+ dynamic script requests)"
+            hosts.isNotEmpty() -> hostPart
+            hasDynamicRequests -> "Dynamic script network requests (fetch / XHR / WebSocket)"
+            else -> ""
+        }
     }
 }
 
@@ -85,10 +96,13 @@ internal object HtmlNetworkPolicy {
 
     fun detect(document: HtmlDocument): ExternalNetworkInfo {
         val hosts = linkedSetOf<String>()
+        val allHostsSeen = linkedSetOf<String>()
         var dynamic = false
         var insecureHttp = false
 
         val missing = linkedSetOf<String>()
+        var missingOverflow = false
+        val pathsByBasename = linkedMapOf<String, MutableSet<String>>()
         fun record(raw: String, owner: String) {
             val trimmed = raw.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) return
@@ -107,16 +121,26 @@ internal object HtmlNetworkPolicy {
                 }
                 lower.startsWith("//") && trimmed.length > 2 && trimmed[2] != '/' -> "https:$trimmed"
                 else -> {
-                    if (missing.size <= HtmlLinkedFiles.MAX_FILES) {
-                        val path = HtmlLinkedFiles.path(trimmed, owner) ?: return
-                        if (path !in document.resources &&
-                            document.resources[path.substringAfterLast('/')]?.flat != true) missing.add(path)
+                    val path = HtmlLinkedFiles.path(trimmed, owner) ?: return
+                    val base = path.substringAfterLast('/')
+                    pathsByBasename.getOrPut(base) { linkedSetOf() }.add(path)
+                    if (path !in document.resources) {
+                        val isUnambiguousFlat = document.resources[base]?.flat == true &&
+                            (pathsByBasename[base]?.size ?: 0) <= 1
+                        if (!isUnambiguousFlat) {
+                            if (missing.size < HtmlLinkedFiles.MAX_FILES) {
+                                missing.add(path)
+                            } else {
+                                missingOverflow = true
+                            }
+                        }
                     }
                     return
                 }
             }
             val host = extractHost(normalized) ?: return
             if (host.endsWith(".invalid")) return
+            allHostsSeen.add(host)
             if (hosts.size < MAX_HOSTS) hosts.add(host)
         }
 
@@ -233,11 +257,33 @@ internal object HtmlNetworkPolicy {
             if (scanLinked(resource) { record(it, owner) }) dynamic = true
         }
 
+        val ambiguousBasenames = pathsByBasename
+            .filterValues { it.size > 1 }
+            .keys
+            .toSet()
+        // Re-flag any missing path whose basename became ambiguous after scanning later elements.
+        for (base in ambiguousBasenames) {
+            if (document.resources[base]?.flat == true) {
+                for (path in pathsByBasename[base].orEmpty()) {
+                    if (path !in document.resources) {
+                        if (missing.size < HtmlLinkedFiles.MAX_FILES) {
+                            missing.add(path)
+                        } else {
+                            missingOverflow = true
+                        }
+                    }
+                }
+            }
+        }
         return ExternalNetworkInfo(
             hosts = hosts.toList(),
+            hostsOverflow = allHostsSeen.size > hosts.size,
+            totalDetectedHosts = allHostsSeen.size,
             hasDynamicRequests = dynamic,
             hasInsecureHttp = insecureHttp,
             missingFiles = missing.toList(),
+            missingFilesOverflow = missingOverflow,
+            ambiguousBasenames = ambiguousBasenames,
         )
     }
 

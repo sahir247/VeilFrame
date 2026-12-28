@@ -31,11 +31,13 @@ internal suspend fun exportVerifiedPdf(
     document: PDDocument,
     expectedPages: Int,
     verify: (PDDocument) -> Unit = {},
+    reopenDestination: (() -> InputStream?)? = null,
     openDestination: () -> OutputStream
 ) {
     if(expectedPages<=0 || document.numberOfPages!=expectedPages)
         throw IOException("Invalid expected PDF page count before serialization")
     val staged = File.createTempFile("vf_verified_", ".pdf", context.cacheDir)
+    var verifiedTransfer = false
     try {
         currentCoroutineContext().ensureActive()
         document.save(staged)
@@ -55,8 +57,21 @@ internal suspend fun exportVerifiedPdf(
             output.flush()
         }
         currentCoroutineContext().ensureActive()
+        // S03: Reopen destination when caller supplies a readback opener to catch short/non-truncating writes.
+        if (reopenDestination != null) {
+            val readback = reopenDestination()
+            if (readback != null) {
+                readback.use { input ->
+                    val actualDigest = readVerifiedPdfBytes(input, null, expectedBytes)
+                    if (!MessageDigest.isEqual(expectedDigest, actualDigest)) {
+                        throw IOException("Destination PDF readback digest mismatch; staged copy retained at ${staged.name}")
+                    }
+                }
+            }
+        }
+        verifiedTransfer = true
     } finally {
-        staged.delete()
+        if (verifiedTransfer) staged.delete()
     }
 }
 

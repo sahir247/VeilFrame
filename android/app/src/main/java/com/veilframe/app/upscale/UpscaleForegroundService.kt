@@ -144,6 +144,13 @@ class UpscaleForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Upscale foreground service timeout reached (startId=$startId, type=$fgsType); cancelling")
+        cancelHook?.invoke()
+        cancelHook = null
+        stopSelfSafely(removeNotification = true)
+    }
+
     override fun onDestroy() {
         cancelHook = null
         super.onDestroy()

@@ -124,6 +124,13 @@ class VideoStudioForegroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Foreground service timeout reached (startId=$startId, type=$fgsType); cancelling active job")
+        cancelHook?.invoke()
+        cancelHook = null
+        stopSelfSafely()
+    }
+
     override fun onDestroy() {
         cancelHook = null
         super.onDestroy()

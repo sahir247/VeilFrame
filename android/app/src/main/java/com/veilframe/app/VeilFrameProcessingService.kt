@@ -592,8 +592,34 @@ class VeilFrameProcessingService : Service() {
             // Consume the entire raw stream to EOF before remuxing audio. An
             // output -t on the pipe can cause the encoder to stop reading early.
             val videoOnly = if (sourceAudioTracks.isEmpty()) stage else File(workDir, "encoded_video.mp4")
+            // M03: Preflight impossible direct-mux + non-unit SAR combination BEFORE model init or encoding.
+            val requiresDirectMediaMuxer =
+                timing.preservedDurationUs != null && timing.sourceFrames > com.veilframe.app.cv.motion.MotionLabVfrMux.MAX_SETTS_TREE_FRAMES
+            val preflightPlan = sourceGeometry.plan(methodStr.equals("RIFE", ignoreCase = true))
+            if (requiresDirectMediaMuxer && (preflightPlan.sarNum != 1L || preflightPlan.sarDen != 1L)) {
+                throw IllegalStateException(
+                    "Long variable-frame-rate videos (>1,800 frames) with non-square pixels (SAR ${preflightPlan.sarNum}:${preflightPlan.sarDen}) cannot use direct MP4 muxing without aspect distortion. Trim under 1,800 frames or re-encode with square pixels first."
+                )
+            }
+            val preflightEstimatedBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
+                width = preflightPlan.paddedWidth,
+                height = preflightPlan.paddedHeight,
+                outputFps = timing.outputFps,
+                durationMs = videoDurationMs,
+                sourceFileBytes = inFile.length(),
+                hasAudio = sourceAudioTracks.isNotEmpty(),
+                includesInputStage = false
+            )
+            MotionLabDiskBudget.requireUpfrontJobFit(workDir, destinationDirectory, preflightEstimatedBytes)
+
             var useRife = false
+            var rifeInitialized = false
             var rifeFallbackReason: String? = null
+            var opticalFlowFallbackFrames = 0
+            var plan = preflightPlan
+            var geometry = plan.geometry
+            var usedHardwareEncoder = false
+            try {
             if (methodStr.equals("RIFE", ignoreCase = true)) {
                 val rifeManager = RifeModelManager(this@VeilFrameProcessingService)
                 val selectedModel = rifeManager.getSelectedModel()
@@ -626,7 +652,10 @@ class VeilFrameProcessingService : Service() {
                     // CPU must be attempted before falling back to a different algorithm.
                     useRife =
                         com.veilframe.app.cv.motion.MotionLabBackendSelection.initialize(attemptGpu, ::initializeRife)
-                    if (!useRife) {
+                    if (useRife) {
+                        // M01: Enter ownership guard immediately on acquisition.
+                        rifeInitialized = true
+                    } else {
                         rifeFallbackReason = "RIFE initialization failed"
                     }
                 } else {
@@ -648,9 +677,8 @@ class VeilFrameProcessingService : Service() {
             val flowEstimator = FlowEstimator(algorithm = flowAlgo)
             val synthOptions = FrameSynthesizer.Options(estimator = flowEstimator)
 
-            var opticalFlowFallbackFrames = 0
-            var plan = sourceGeometry.plan(useRife)
-            var geometry = plan.geometry
+            plan = sourceGeometry.plan(useRife)
+            geometry = plan.geometry
             val estimatedJobBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
                 width = plan.paddedWidth,
                 height = plan.paddedHeight,
@@ -661,7 +689,7 @@ class VeilFrameProcessingService : Service() {
                 includesInputStage = false
             )
             MotionLabDiskBudget.requireUpfrontJobFit(workDir, destinationDirectory, estimatedJobBytes)
-            var usedHardwareEncoder = false
+            usedHardwareEncoder = false
 
             suspend fun runSynthesisPipeline(useHwCodec: Boolean, allowSoftwareMediaCodec: Boolean = false) {
                 var prevBuf: java.nio.ByteBuffer? = null
@@ -913,7 +941,6 @@ class VeilFrameProcessingService : Service() {
                 }
             }
 
-            try {
                 try {
                     runSynthesisPipeline(useHwCodec = true)
                 } catch (cancelled: CancellationException) {
@@ -927,16 +954,25 @@ class VeilFrameProcessingService : Service() {
                     usedHardwareEncoder = false
                     stage.delete()
                     videoOnly.delete()
-                    val requiresDirectMediaMuxer =
-                        timing.preservedDurationUs != null && timing.sourceFrames > com.veilframe.app.cv.motion.MotionLabVfrMux.MAX_SETTS_TREE_FRAMES
+                    // M02: Distinguish storage refusal from codec failure before retrying.
+                    MotionLabDiskBudget.requireUpfrontJobFit(workDir, destinationDirectory, estimatedJobBytes)
                     if (requiresDirectMediaMuxer) {
+                        if (plan.sarNum != 1L || plan.sarDen != 1L) {
+                            throw IllegalStateException(
+                                "Direct MP4 muxing does not support non-square pixel aspect ratio (${plan.sarNum}:${plan.sarDen}) on long VFR clips.",
+                                hwError
+                            )
+                        }
                         runSynthesisPipeline(useHwCodec = true, allowSoftwareMediaCodec = true)
                     } else {
                         runSynthesisPipeline(useHwCodec = false)
                     }
                 }
             } finally {
-                if (useRife) RifeNcnnNative.nativeRelease()
+                if (rifeInitialized) {
+                    RifeNcnnNative.nativeRelease()
+                    rifeInitialized = false
+                }
             }
 
             if (opticalFlowFallbackFrames > 0) {

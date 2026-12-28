@@ -37,6 +37,9 @@ data class PiiScanSummary(
     val residualPiiGuaranteedAbsent: Boolean = false,
     val ocrBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend(),
     val missingOcrPacks: Set<com.veilframe.app.ocr.packs.OcrPackId> = emptySet(),
+    /** True when raw detector candidates exceeded the retention cap prior to deduplication (S08). */
+    val truncated: Boolean = false,
+    val droppedDetectionCount: Int = 0,
 )
 
 object PiiMultiModalDetector {

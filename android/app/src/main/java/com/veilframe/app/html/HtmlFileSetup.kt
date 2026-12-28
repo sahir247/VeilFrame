@@ -38,21 +38,28 @@ private enum class FileChoice { AUTO, MANUAL, SKIP }
 internal fun HtmlFileSetup(
     original: HtmlDocument,
     forceFiles: Boolean,
+    retainedDocument: HtmlDocument? = null,
+    retainedStep: HtmlSetupStep? = null,
+    onRetainState: (HtmlDocument, HtmlSetupStep) -> Unit = { _, _ -> },
     onCancel: () -> Unit,
     onReady: (HtmlDocument, Boolean?) -> Unit,
 ) = key(original) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var document by remember { mutableStateOf(original) }
+    var document by remember { mutableStateOf(retainedDocument ?: original) }
     // Input snapshots have already been scanned on the import worker.
     val info = requireNotNull(document.cachedNetworkInfo)
-    var step by remember { mutableStateOf(if (forceFiles) HtmlSetupStep.FILES else info.setupStep()) }
+    var step by remember { mutableStateOf(retainedStep ?: if (forceFiles) HtmlSetupStep.FILES else info.setupStep()) }
     var choice by rememberSaveable {
         mutableStateOf(if (info.missingFiles.isEmpty()) FileChoice.MANUAL else FileChoice.AUTO)
     }
     var loading by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableIntStateOf(0) }
     var details by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(document, step) {
+        onRetainState(document, step)
+    }
 
     fun load(read: suspend (HtmlDocument) -> HtmlDocument) {
         if (loading != null || step != HtmlSetupStep.FILES) return
@@ -170,7 +177,12 @@ internal fun HtmlFileSetup(
                 TextButton(onClick = onCancel) { Text(stringResource(android.R.string.cancel)) }
             },
         )
-        step == HtmlSetupStep.INTERNET -> HtmlInternetPrompt(info.hosts, info.hasDynamicRequests) {
+        step == HtmlSetupStep.INTERNET -> HtmlInternetPrompt(
+            hosts = info.hosts,
+            dynamic = info.hasDynamicRequests,
+            hostsOverflow = info.hostsOverflow,
+            totalDetectedHosts = info.totalDetectedHosts,
+        ) {
             onReady(document, it)
         }
         else -> LaunchedEffect(document) { onReady(document, null) }
@@ -186,14 +198,35 @@ private fun SelectionList(files: List<String>) {
 }
 
 @Composable
-internal fun HtmlInternetPrompt(hosts: List<String>, dynamic: Boolean, decide: (Boolean) -> Unit) {
+internal fun HtmlInternetPrompt(
+    hosts: List<String>,
+    dynamic: Boolean,
+    hostsOverflow: Boolean = false,
+    totalDetectedHosts: Int = hosts.size,
+    decide: (Boolean) -> Unit,
+) {
+    val entries = buildList {
+        addAll(hosts)
+        if (hostsOverflow) {
+            val extra = (totalDetectedHosts - hosts.size).coerceAtLeast(1)
+            add(stringResource(R.string.vf_html_net_more_hosts, extra))
+        }
+        if (dynamic || hosts.isEmpty()) {
+            add(stringResource(R.string.vf_html_net_dynamic))
+        }
+    }
     AlertDialog(
         onDismissRequest = { decide(false) },
         title = { Text(stringResource(R.string.vf_html_net_title)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.vf_html_net_message))
-                SelectionList(if (dynamic || hosts.isEmpty()) hosts + stringResource(R.string.vf_html_net_dynamic) else hosts)
+                Text(
+                    text = stringResource(R.string.vf_html_net_detected_scope),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SelectionList(entries)
             }
         },
         confirmButton = {

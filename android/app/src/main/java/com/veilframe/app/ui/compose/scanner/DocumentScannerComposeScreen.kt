@@ -421,31 +421,19 @@ private fun ScannerPageManager(
                     }
                 }
 
-                // Opt-in single-page Deep Unblur (runs bundled Deblurring_0209_BCHW.tflite only on tap)
+                // Primary general-purpose adaptive unblur (fast OpenCV path, works on any filter)
                 Column(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.padding(horizontal = 16.dp),
                 ) {
                     FilterChip(
-                        selected = state.deepUnblurApplied,
-                        enabled = !state.isDeepUnblurRunning,
-                        onClick = cb.onToggleDeepUnblur,
-                        leadingIcon = if (state.isDeepUnblurRunning) {
-                            {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else null,
+                        selected = state.generalUnblurApplied,
+                        onClick = cb.onToggleGeneralUnblur,
                         label = {
                             Text(
                                 text = stringResource(
-                                    when {
-                                        state.isDeepUnblurRunning -> R.string.vf_ds_deep_unblur_running
-                                        state.deepUnblurApplied -> R.string.vf_ds_deep_unblur_active
-                                        else -> R.string.vf_ds_deep_unblur
-                                    },
+                                    if (state.generalUnblurApplied) R.string.vf_ds_unblur_active
+                                    else R.string.vf_ds_unblur,
                                 ),
                                 maxLines = 1,
                             )
@@ -453,7 +441,7 @@ private fun ScannerPageManager(
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                     Text(
-                        text = stringResource(R.string.vf_ds_deep_unblur_hint),
+                        text = stringResource(R.string.vf_ds_unblur_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -489,6 +477,44 @@ private fun ScannerPageManager(
                         onToggle = { fineTuningExpanded = !fineTuningExpanded },
                     ) {
                         FineTuningSliders(state = state, cb = cb)
+                        Spacer(Modifier.height(8.dp))
+                        // Secondary optional neural Deep Unblur relocated out of the main toolbar
+                        Text(
+                            text = stringResource(R.string.vf_ds_advanced_deblur_title),
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilterChip(
+                            selected = state.deepUnblurApplied,
+                            enabled = !state.isDeepUnblurRunning,
+                            onClick = cb.onToggleDeepUnblur,
+                            leadingIcon = if (state.isDeepUnblurRunning) {
+                                {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            } else null,
+                            label = {
+                                Text(
+                                    text = stringResource(
+                                        when {
+                                            state.isDeepUnblurRunning -> R.string.vf_ds_deep_unblur_running
+                                            state.deepUnblurApplied -> R.string.vf_ds_deep_unblur_active
+                                            else -> R.string.vf_ds_deep_unblur
+                                        },
+                                    ),
+                                    maxLines = 1,
+                                )
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        Text(
+                            text = stringResource(R.string.vf_ds_deep_unblur_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
 

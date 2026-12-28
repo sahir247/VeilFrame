@@ -98,6 +98,7 @@ internal fun HtmlViewerPane(
     initialAllowScripts: Boolean = true,
     initialNetworkDecided: Boolean = false,
     onNetworkDecision: (Boolean) -> Unit = {},
+    onScriptsDecision: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val savePng = rememberHtmlImageSave(document)
@@ -138,7 +139,13 @@ internal fun HtmlViewerPane(
     }
 
     if (showNetworkPrompt && !allowNetwork) {
-        HtmlInternetPrompt(allHosts, detectedNetwork.hasDynamicRequests, ::decideNetwork)
+        HtmlInternetPrompt(
+            hosts = allHosts,
+            dynamic = detectedNetwork.hasDynamicRequests,
+            hostsOverflow = detectedNetwork.hostsOverflow,
+            totalDetectedHosts = detectedNetwork.totalDetectedHosts,
+            decide = ::decideNetwork,
+        )
     }
 
     key(document, scripts, allowNetwork, desktopView, sequence) {
@@ -353,7 +360,12 @@ internal fun HtmlViewerPane(
                                         trailingIcon = {
                                             if (scripts) Icon(painterResource(R.drawable.ic_done), null, Modifier.size(18.dp))
                                         },
-                                        onClick = { menuExpanded = false; scripts = !scripts },
+                                        onClick = {
+                                            menuExpanded = false
+                                            val next = !scripts
+                                            scripts = next
+                                            onScriptsDecision(next)
+                                        },
                                     )
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.vf_html_internet)) },

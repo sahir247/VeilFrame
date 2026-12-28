@@ -156,8 +156,8 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
     val generation = activeGeneration
     uiState = uiState.copy(isProcessing = true, processingStatus = "Saving ${files.size} videos to $destName…")
     batchActionJob = scope.launch(Dispatchers.IO) {
+        val savedItems = mutableListOf<Pair<File, String>>()
         try {
-            var exportedCount = 0
             for ((idx, file) in files.withIndex()) {
                 coroutineContext.ensureActive()
                 withContext(Dispatchers.Main) {
@@ -167,13 +167,14 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                 }
                 val mime = SafStorageManager.getExportMimeType(file)
                 val cc = kotlin.coroutines.coroutineContext
-                if (destUri != null) {
-                    safManager.copyVerifiedFileToDocumentTree(file, destUri, mime) {
+                val savedId = if (destUri != null) {
+                    val copied = safManager.copyVerifiedFileToDocumentTree(file, destUri, mime) {
                         cc.ensureActive()
                         if (generation != activeGeneration) throw CancellationException("Stale video save")
                     }
+                    copied.toString()
                 } else {
-                    MotionGalleryPublisher.publishVideo(
+                    val published = MotionGalleryPublisher.publishVideo(
                         activity.contentResolver,
                         file,
                         mime,
@@ -181,9 +182,11 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                         cc.ensureActive()
                         if (generation != activeGeneration) throw CancellationException("Stale video save")
                     }
+                    published.toString()
                 }
-                exportedCount++
+                savedItems.add(file to savedId)
             }
+            val exportedCount = savedItems.size
             val delta = ImageCompressionEngine.formatSizeDeltaPercent(lastResultOriginalBytes, lastResultCompressedBytes)
             withContext(Dispatchers.Main) {
                 if (released || generation != activeGeneration) return@withContext
@@ -193,12 +196,33 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                 Toast.makeText(activity, "Saved $exportedCount file(s) separately to $destName", Toast.LENGTH_SHORT).show()
             }
         } catch (cancelled: CancellationException) {
+            if (savedItems.isNotEmpty()) {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!released && generation == activeGeneration) {
+                        val savedSet = savedItems.mapTo(mutableSetOf()) { it.first }
+                        lastResultFiles = files.filterNot { it in savedSet }
+                        actualStatsCache = "Cancelled after saving ${savedItems.size} of ${files.size} file(s) to $destName. Remaining: ${lastResultFiles.size}"
+                        syncUiState()
+                    }
+                }
+            }
             throw cancelled
         } catch (e: Exception) {
+            val savedSet = savedItems.mapTo(mutableSetOf()) { it.first }
+            val remaining = files.filterNot { it in savedSet }
             withContext(Dispatchers.Main) {
                 if (released || generation != activeGeneration) return@withContext
                 uiState = uiState.copy(isProcessing = false, processingStatus = "")
-                Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
+                if (savedItems.isNotEmpty()) {
+                    // S02: Retain only unsaved files for retry and visibly report partial success.
+                    lastResultFiles = remaining
+                    val summary = "Saved ${savedItems.size} of ${files.size} file(s) to $destName; ${remaining.size} remaining (tap Save to retry remaining)."
+                    actualStatsCache = summary
+                    syncUiState()
+                    Toast.makeText(activity, "$summary\nError: ${e.message}", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -241,6 +265,8 @@ internal fun VideoStudioController.executeCompression() {
         try {
             var successCount = 0
             var exportedCount = 0
+            var destCopyFailure: Throwable? = null
+            var verifiedDestUri: String? = null
             val total = itemsToProcess.size
             val encodedFiles = mutableListOf<File>()
             var lastSavedFile: File? = null
@@ -303,14 +329,16 @@ internal fun VideoStudioController.executeCompression() {
                     if (autoCopySingleToSaf) {
                         val cc = kotlin.coroutines.coroutineContext
                         try {
-                            safManager.copyVerifiedFileToDocumentTree(outFile, destUri, mime) {
+                            val copiedUri = safManager.copyVerifiedFileToDocumentTree(outFile, destUri, mime) {
                                 cc.ensureActive()
                                 if (generation != activeGeneration) throw CancellationException("Stale video export")
                             }
+                            verifiedDestUri = copiedUri.toString()
                             exportedCount++
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
+                            destCopyFailure = failure
                             Log.w(TAG, "Video destination verification failed", failure)
                         }
                     }
@@ -350,14 +378,25 @@ internal fun VideoStudioController.executeCompression() {
                     } else {
                         "${formatBytes(lastSavedFile.length())} • ${formatDuration(lastProcessedTrimMs)} • ${config.format}"
                     }
-                    actualStatsCache = if (encodedFiles.size > 1) {
-                        "Compressed $successCount of $total videos • $delta • Tap Save or Share"
-                    } else {
-                        "Processed $successCount of $total videos • Exported $exportedCount • $delta"
+                    val destVerified = autoCopySingleToSaf && exportedCount > 0 && verifiedDestUri != null
+                    actualStatsCache = when {
+                        encodedFiles.size > 1 ->
+                            "Compressed $successCount of $total videos • $delta • Tap Save or Share"
+                        autoCopySingleToSaf && !destVerified ->
+                            "Encoded ($delta) • Destination copy FAILED — temp output kept; tap Save As to retry"
+                        destVerified ->
+                            "Processed $successCount of $total • Verified copy saved • $delta"
+                        else ->
+                            "Processed $successCount of $total videos • Exported $exportedCount • $delta"
                     }
                     syncUiState()
 
-                    val destMsg = if (autoCopySingleToSaf) "\nVerified destination copy saved" else ""
+                    // S01: Drive the confirmation strictly from the verified destination result.
+                    val destMsg = when {
+                        destVerified -> "\nVerified destination copy saved"
+                        autoCopySingleToSaf -> "\nWARNING: Destination copy failed (${destCopyFailure?.message ?: "unverified"}). Output kept temporarily — tap Save As to retry."
+                        else -> ""
+                    }
                     Toast.makeText(activity, "Compressed $successCount of $total video(s) ($delta)$destMsg", Toast.LENGTH_LONG).show()
                 } else {
                     outDir.deleteRecursively()

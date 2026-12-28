@@ -409,9 +409,27 @@ class QrStudioController(
             onSaveSvg = { vm.saveSvg() },
             onSaveJpeg = { vm.saveJpeg() },
             onSavePdf = { vm.savePdf() },
-            onSaveGif = { vm.saveGif() },
-            onSaveVideo = { vm.saveVideo() },
-            onSaveAnimatedSvg = { vm.saveAnimatedSvg() },
+            onSaveGif = {
+                if (mediaJobs[QrMediaSlot.SOURCE]?.isActive == true || mediaJobs[QrMediaSlot.LOGO]?.isActive == true) {
+                    Toast.makeText(activity, "Wait for animated media update to finish before saving.", Toast.LENGTH_SHORT).show()
+                } else {
+                    vm.saveGif()
+                }
+            },
+            onSaveVideo = {
+                if (mediaJobs[QrMediaSlot.SOURCE]?.isActive == true || mediaJobs[QrMediaSlot.LOGO]?.isActive == true) {
+                    Toast.makeText(activity, "Wait for animated media update to finish before saving.", Toast.LENGTH_SHORT).show()
+                } else {
+                    vm.saveVideo()
+                }
+            },
+            onSaveAnimatedSvg = {
+                if (mediaJobs[QrMediaSlot.SOURCE]?.isActive == true || mediaJobs[QrMediaSlot.LOGO]?.isActive == true) {
+                    Toast.makeText(activity, "Wait for animated media update to finish before saving.", Toast.LENGTH_SHORT).show()
+                } else {
+                    vm.saveAnimatedSvg()
+                }
+            },
             onShare = { vm.share() },
         )
 

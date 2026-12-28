@@ -197,6 +197,22 @@ class DocumentScannerController(
             uiState = uiState.copy(isDeepUnblurRunning = running)
         }
     }
+    // Detached staged edits (S06): live ScannedPage only updates after render succeeds.
+    private val pendingCandidates = mutableMapOf<String, ScannedPage>()
+    private val pendingEditTokens = mutableMapOf<String, Long>()
+    private var nextEditToken = 0L
+
+    private fun detachedCandidate(page: ScannedPage, mutate: ScannedPage.() -> Unit): ScannedPage {
+        val base = pendingCandidates[page.id] ?: page
+        val copy = base.copy(
+            corners = base.corners?.map { Point(it.x, it.y) },
+            originalBitmapCache = page.originalBitmapCache?.takeUnless { it.isRecycled },
+            processedBitmapCache = null,
+            thumbnailBitmapCache = null,
+        )
+        copy.mutate()
+        return copy
+    }
 
     // FairScan optical measures & camera intrinsics
     private var cameraIntrinsics: CameraIntrinsics? = null
@@ -264,12 +280,18 @@ class DocumentScannerController(
                 }
             },
             onRotate = {
-                session.rotatePage(session.activePageIndex, 90, activity)
-                renderCurrentPage()
+                val page = session.currentPage ?: return@DocumentScannerCallbacks
+                val candidate = detachedCandidate(page) {
+                    rotationDegrees = (rotationDegrees + 90) % 360
+                }
+                renderPage(page, candidate = candidate)
             },
             onRotateLeft = {
-                session.rotatePage(session.activePageIndex, -90, activity)
-                renderCurrentPage()
+                val page = session.currentPage ?: return@DocumentScannerCallbacks
+                val candidate = detachedCandidate(page) {
+                    rotationDegrees = ((rotationDegrees - 90) % 360 + 360) % 360
+                }
+                renderPage(page, candidate = candidate)
             },
             onOpenCropEditor = { requestCrop(::showCropEditorDialog) },
             onResetCrop = ::resetCropOnCurrentPage,
@@ -293,55 +315,64 @@ class DocumentScannerController(
             onSelectFilter = { opt -> applyFilterToCurrentPage(opt.documentMode, opt.preset) },
             onCommitAdjustments = { exp, con, sat, warmth, sharpen, denoise ->
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
-                page.exposureStops = exp.toDouble()
-                page.contrast = con.toDouble()
-                page.saturation = sat.toDouble()
-                page.warmth = warmth.toDouble()
-                page.adjustSharpen = sharpen.toDouble()
-                page.adjustDenoise = denoise.toDouble()
-                renderCurrentPage()
+                val candidate = detachedCandidate(page) {
+                    exposureStops = exp.toDouble()
+                    contrast = con.toDouble()
+                    saturation = sat.toDouble()
+                    this.warmth = warmth.toDouble()
+                    adjustSharpen = sharpen.toDouble()
+                    adjustDenoise = denoise.toDouble()
+                }
+                renderPage(page, candidate = candidate)
             },
             onWatermarkTextChange = { text ->
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
                 uiState = uiState.copy(watermarkText = text)
-                page.stageWatermarkText(text)?.let { revision ->
-                    renderPage(page, textRevision = revision)
-                }
+                val base = pendingCandidates[page.id] ?: page
+                if (base.watermarkText == text) return@DocumentScannerCallbacks
+                val candidate = detachedCandidate(page) { watermarkText = text }
+                renderPage(page, candidate = candidate, debounceMs = 300L)
             },
             onCommitWatermark = { text, pos, size, opacityPct ->
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
-                page.watermarkText = text.trim()
-                page.watermarkPosition = pos.id
-                page.watermarkSize = size.toInt()
-                page.watermarkOpacity = opacityPct / 100f
+                val trimmed = text.trim()
+                val candidate = detachedCandidate(page) {
+                    watermarkText = trimmed
+                    watermarkPosition = pos.id
+                    watermarkSize = size.toInt()
+                    watermarkOpacity = opacityPct / 100f
+                }
                 uiState = uiState.copy(
-                    watermarkText = page.watermarkText,
+                    watermarkText = trimmed,
                     watermarkPosition = pos,
                     watermarkSize = size,
                     watermarkOpacity = opacityPct,
                 )
-                renderCurrentPage()
+                renderPage(page, candidate = candidate)
             },
             onResetAdjustments = {
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
-                page.mode = DocumentScanner.DocumentMode.ENHANCED
-                page.filterPreset = "None"
-                page.exposureStops = 0.0
-                page.contrast = 1.0
-                page.saturation = 1.0
-                page.warmth = 0.0
-                page.adjustSharpen = 0.0
-                page.adjustDenoise = 0.0
-                page.deepUnblurApplied = false
-                page.watermarkText = ""
-                page.watermarkPosition = "bottom-right"
-                page.watermarkSize = 28
-                page.watermarkOpacity = 0.6f
-                updateUi()
-                renderCurrentPage {
-                    Toast.makeText(activity, "Adjustments reset", Toast.LENGTH_SHORT).show()
+                val candidate = detachedCandidate(page) {
+                    mode = DocumentScanner.DocumentMode.ENHANCED
+                    filterPreset = "None"
+                    exposureStops = 0.0
+                    contrast = 1.0
+                    saturation = 1.0
+                    warmth = 0.0
+                    adjustSharpen = 0.0
+                    adjustDenoise = 0.0
+                    generalUnblurApplied = false
+                    deepUnblurApplied = false
+                    watermarkText = ""
+                    watermarkPosition = "bottom-right"
+                    watermarkSize = 28
+                    watermarkOpacity = 0.6f
                 }
+                renderPage(page, candidate = candidate, onComplete = {
+                    Toast.makeText(activity, "Adjustments reset", Toast.LENGTH_SHORT).show()
+                })
             },
+            onToggleGeneralUnblur = ::toggleGeneralUnblurOnCurrentPage,
             onToggleDeepUnblur = ::toggleDeepUnblurOnCurrentPage,
             onPreviewImageReady = { imageView ->
                 previewLoader = ScannerPagePreviewLoader(scope, imageView)
@@ -1203,6 +1234,8 @@ class DocumentScannerController(
         val generation = ++sessionGeneration
         cropLoader.cancel()
         pageJobs.cancelAll()
+        pendingCandidates.clear()
+        pendingEditTokens.clear()
         exportJob?.cancel()
         attemptedRecoveryRenders.clear()
         restoringSessionId = sessionId
@@ -1247,14 +1280,24 @@ class DocumentScannerController(
         renderPage(page, onComplete)
     }
 
+    private fun toggleGeneralUnblurOnCurrentPage() {
+        val page = session.currentPage ?: return
+        val base = pendingCandidates[page.id] ?: page
+        val enable = !base.generalUnblurApplied
+        val candidate = detachedCandidate(page) {
+            generalUnblurApplied = enable
+        }
+        renderPage(page, candidate = candidate)
+    }
+
     private fun toggleDeepUnblurOnCurrentPage() {
         val page = session.currentPage ?: return
         if (pageJobs.isUnblurring(page.id)) return
-        val enable = !page.deepUnblurApplied
+        val base = pendingCandidates[page.id] ?: page
+        val enable = !base.deepUnblurApplied
         if (!enable) {
-            page.deepUnblurApplied = false
-            uiState = uiState.copy(deepUnblurApplied = false, isDeepUnblurRunning = false)
-            renderCurrentPage()
+            val candidate = detachedCandidate(page) { deepUnblurApplied = false }
+            renderPage(page, candidate = candidate)
             return
         }
         if (!com.veilframe.app.cv.document.DocumentDeepDeblurEngine.isModelAvailable(activity)) {
@@ -1265,9 +1308,9 @@ class DocumentScannerController(
             ).show()
             return
         }
-        // Keep the opt-in provisional. Switching pages must not save an untested
-        // flag or leave a failed model enabled for future exports.
-        renderPage(page, tryUnblur = true)
+        // Keep the opt-in provisional on a detached candidate. Only a successful render commits.
+        val candidate = detachedCandidate(page) { deepUnblurApplied = true }
+        renderPage(page, candidate = candidate, tryUnblur = true)
     }
 
     private fun renderPage(
@@ -1276,23 +1319,44 @@ class DocumentScannerController(
         textRevision: Long? = null,
         tryUnblur: Boolean = false,
         cropOriginal: Bitmap? = null,
+        candidate: ScannedPage? = null,
+        debounceMs: Long = 0L,
     ) {
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
-        val targetVersion = textRevision ?: if (tryUnblur) page.editVersion else ++page.editVersion
         val generation = sessionGeneration
         val pageId = page.id
+        val token = ++nextEditToken
+        pendingEditTokens[pageId] = token
+        val hasCandidate = candidate != null
+        val targetVersion = textRevision ?: page.editVersion
+        val sourcePage = candidate ?: page
+        if (candidate != null) {
+            pendingCandidates[pageId] = candidate.copy(
+                corners = candidate.corners?.map { Point(it.x, it.y) },
+                originalBitmapCache = null,
+                processedBitmapCache = null,
+                thumbnailBitmapCache = null,
+            )
+        } else {
+            pendingCandidates.remove(pageId)
+        }
         val borrowed = (cropOriginal ?: page.originalBitmapCache)?.takeUnless { it.isRecycled }
-        val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) },
-            deepUnblurApplied = tryUnblur || page.deepUnblurApplied,
-            originalBitmapCache = borrowed, processedBitmapCache = null, thumbnailBitmapCache = null)
-        if (textRevision == null && !tryUnblur) persistSession()
+        val renderSnapshot = sourcePage.copy(
+            corners = sourcePage.corners?.map { Point(it.x, it.y) },
+            deepUnblurApplied = tryUnblur || sourcePage.deepUnblurApplied,
+            originalBitmapCache = borrowed,
+            processedBitmapCache = null,
+            thumbnailBitmapCache = null,
+        )
         if (session.currentPage === page) updateSelectedPreview()
         pageJobs.replace(page.id, unblur = tryUnblur) {
-            if (textRevision != null) {
+            if (debounceMs > 0L) {
+                kotlinx.coroutines.delay(debounceMs)
+                if (generation != sessionGeneration || pendingEditTokens[pageId] != token) return@replace
+            } else if (textRevision != null) {
                 kotlinx.coroutines.delay(300)
                 if (generation != sessionGeneration || page.editVersion != targetVersion) return@replace
-                persistSession()
             }
             val dimensions = withContext(Dispatchers.IO) {
                 if (borrowed != null) borrowed.width to borrowed.height else {
@@ -1301,9 +1365,14 @@ class DocumentScannerController(
                     opts.outWidth to opts.outHeight
                 }
             }
-            if (generation != sessionGeneration || session.pages.none { it === page } || page.editVersion != targetVersion) return@replace
+            if (generation != sessionGeneration || session.pages.none { it === page } || pendingEditTokens[pageId] != token) return@replace
             if (dimensions.first <= 0 || dimensions.second <= 0) {
+                if (pendingEditTokens[pageId] == token) {
+                    pendingCandidates.remove(pageId)
+                    pendingEditTokens.remove(pageId)
+                }
                 Toast.makeText(activity, "Original image unavailable; edits not rendered", Toast.LENGTH_LONG).show()
+                if (session.currentPage === page) updateUi()
                 return@replace
             }
             val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(dimensions.first, dimensions.second, 3)
@@ -1330,8 +1399,13 @@ class DocumentScannerController(
 
             job.awaitScannerResult(produced).fold(
                 onOk = { renderedBmp ->
-                    if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion) {
-                        if (tryUnblur) {
+                    if (generation == sessionGeneration && session.pages.any { it === page } &&
+                        pendingEditTokens[pageId] == token && (hasCandidate || page.editVersion == targetVersion)) {
+                        pendingCandidates.remove(pageId)
+                        pendingEditTokens.remove(pageId)
+                        if (hasCandidate && candidate != null) {
+                            page.applyCommittedEditsFrom(candidate)
+                        } else if (tryUnblur) {
                             page.deepUnblurApplied = true
                             ++page.editVersion
                         }
@@ -1345,13 +1419,16 @@ class DocumentScannerController(
                 },
                 onErr = { err ->
                     android.util.Log.w("VeilFrame.DocScanner", "Render failed for page $pageId: ${err.message}")
-                    if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion) {
+                    if (generation == sessionGeneration && session.pages.any { it === page } &&
+                        pendingEditTokens[pageId] == token) {
+                        pendingCandidates.remove(pageId)
+                        pendingEditTokens.remove(pageId)
                         if (tryUnblur) {
                             Toast.makeText(activity, activity.getString(R.string.vf_ds_deep_unblur_failed, err.message), Toast.LENGTH_LONG).show()
                         } else if (session.currentPage === page) {
                             Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
-                            updateUi()
                         }
+                        updateUi()
                     }
                 }
             )
@@ -1487,10 +1564,10 @@ class DocumentScannerController(
 
     private fun resetCropOnCurrentPage() {
         val page = session.currentPage ?: return
-        page.corners = null
-        renderCurrentPage {
+        val candidate = detachedCandidate(page) { corners = null }
+        renderPage(page, candidate = candidate, onComplete = {
             Toast.makeText(activity, "Reset to full photo", Toast.LENGTH_SHORT).show()
-        }
+        })
     }
 
     /**
@@ -1540,13 +1617,13 @@ class DocumentScannerController(
                         Toast.makeText(activity, "Crop corners must form a non-crossing document boundary", Toast.LENGTH_LONG).show()
                         return@showDocumentCropEditorComposeDialog false
                     }
-                    page.corners = cvCorners
-                    page.rotationDegrees = ((rotationDegrees % 360) + 360) % 360
-                    renderPage(page, cropOriginal = origBmp, onComplete = {
+                    val candidate = detachedCandidate(page) {
+                        corners = cvCorners
+                        this.rotationDegrees = ((rotationDegrees % 360) + 360) % 360
+                    }
+                    renderPage(page, candidate = candidate, cropOriginal = origBmp, onComplete = {
                         Toast.makeText(activity, "Crop adjusted", Toast.LENGTH_SHORT).show()
                     })
-                    persistSession()
-                    updateUi()
                 }
                 true
             },
@@ -1565,10 +1642,13 @@ class DocumentScannerController(
 
     private fun applyFilterToCurrentPage(mode: DocumentScanner.DocumentMode, preset: String = "None") {
         val page = session.currentPage ?: return
-        if (page.mode == mode && page.filterPreset == preset) return
-        page.mode = mode
-        page.filterPreset = preset
-        renderCurrentPage()
+        val base = pendingCandidates[page.id] ?: page
+        if (base.mode == mode && base.filterPreset == preset) return
+        val candidate = detachedCandidate(page) {
+            this.mode = mode
+            this.filterPreset = preset
+        }
+        renderPage(page, candidate = candidate)
     }
 
 
@@ -1745,6 +1825,7 @@ class DocumentScannerController(
             warmth = currentPage?.warmth?.toFloat()?.coerceIn(-1f, 1f) ?: 0f,
             sharpen = currentPage?.adjustSharpen?.toFloat()?.coerceIn(0f, 2f) ?: 0f,
             denoise = currentPage?.adjustDenoise?.toFloat()?.coerceIn(0f, 10f) ?: 0f,
+            generalUnblurApplied = currentPage?.generalUnblurApplied == true,
             deepUnblurApplied = currentPage?.deepUnblurApplied == true,
             isDeepUnblurRunning = currentPage != null && pageJobs.isUnblurring(currentPage.id),
             watermarkText = currentPage?.watermarkText.orEmpty(),

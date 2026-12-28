@@ -54,15 +54,31 @@ class PdfExtractPagesController(
     private val totalPages get() = pageBoxes.size
     private var isExtracting: Boolean = false
     private var isSaved: Boolean = false
+    private var editRevision: Long = 0L
+    private var savedRevision: Long = -1L
+    private var pendingSaveRevision: Long? = null
+    private var pendingDocumentUri: Uri? = null
+    private var orderedPageSequence: List<Int> = emptyList()
     private var activeJob: Job? = null
 
     override fun hasPickedMedia(): Boolean = activePdfUri != null
-    override fun hasUnsavedWork(): Boolean = activePdfUri != null && !isSaved
+    override fun hasUnsavedWork(): Boolean = activePdfUri != null && (!isSaved || savedRevision != editRevision)
     override val isProcessing: Boolean get() = isExtracting
 
+    private fun markDirty() {
+        editRevision++
+        isSaved = false
+    }
+
     fun onSaveResult(success: Boolean) {
-        if (success) {
+        val rev = pendingSaveRevision
+        val doc = pendingDocumentUri
+        pendingSaveRevision = null
+        pendingDocumentUri = null
+        // S05: An earlier save must only mark saved if document and edit revision still match.
+        if (success && rev != null && rev == editRevision && doc != null && doc == activePdfUri) {
             isSaved = true
+            savedRevision = rev
         }
     }
 
@@ -76,6 +92,11 @@ class PdfExtractPagesController(
         pagePreviews.invalidate()
         isExtracting = false
         isSaved = false
+        editRevision = 0L
+        savedRevision = -1L
+        pendingSaveRevision = null
+        pendingDocumentUri = null
+        orderedPageSequence = emptyList()
         thumbnailLoader.clearCache()
         uiState = PdfExtractPagesUiState()
     }
@@ -93,13 +114,18 @@ class PdfExtractPagesController(
                         activePdfUri?.let { uri -> pagePreviews.showDialog(uri, index) }
                     },
                     onRangeTextChange = { text ->
-                        val pages = PdfPageSequenceParser.parse(text, totalPages).toSet()
-                        uiState = uiState.copy(rangeText = text, selectedPages = pages)
+                        // H07: Preserve explicit user sequence (e.g. "3-1" or "reverse").
+                        val parsed = PdfPageSequenceParser.parse(text, totalPages)
+                        orderedPageSequence = parsed
+                        markDirty()
+                        uiState = uiState.copy(rangeText = text, selectedPages = parsed.toSet())
                     },
                     onTogglePage = { page ->
                         val next = uiState.selectedPages.toMutableSet().apply {
                             if (!add(page)) remove(page)
                         }
+                        orderedPageSequence = next.sorted()
+                        markDirty()
                         uiState = uiState.copy(
                             selectedPages = next,
                             rangeText = formatPagesToRangeString(next),
@@ -107,21 +133,36 @@ class PdfExtractPagesController(
                     },
                     onSelectAll = {
                         val all = (1..totalPages).toSet()
+                        orderedPageSequence = (1..totalPages).toList()
+                        markDirty()
                         uiState = uiState.copy(selectedPages = all, rangeText = formatPagesToRangeString(all))
                     },
                     onDeselectAll = {
+                        orderedPageSequence = emptyList()
+                        markDirty()
                         uiState = uiState.copy(selectedPages = emptySet(), rangeText = "")
                     },
                     onSelectPreset = { pages ->
                         val filtered = pages.filter { it in 1..totalPages }.toSet()
+                        orderedPageSequence = filtered.sorted()
+                        markDirty()
                         uiState = uiState.copy(
                             selectedPages = filtered,
                             rangeText = formatPagesToRangeString(filtered),
                         )
                     },
-                    onImageModeChange = { uiState = uiState.copy(isImageMode = it) },
-                    onImageFormatChange = { uiState = uiState.copy(imageFormat = it) },
-                    onDpiChange = { uiState = uiState.copy(dpi = it) },
+                    onImageModeChange = {
+                        if (uiState.isImageMode != it) markDirty()
+                        uiState = uiState.copy(isImageMode = it)
+                    },
+                    onImageFormatChange = {
+                        if (uiState.imageFormat != it) markDirty()
+                        uiState = uiState.copy(imageFormat = it)
+                    },
+                    onDpiChange = {
+                        if (uiState.dpi != it) markDirty()
+                        uiState = uiState.copy(dpi = it)
+                    },
                     onExecute = ::executeExtraction,
                 )
             }
@@ -137,6 +178,11 @@ class PdfExtractPagesController(
         pagePreviews.invalidate()
         activePdfUri = uri
         isSaved = false
+        editRevision++
+        savedRevision = -1L
+        pendingSaveRevision = null
+        pendingDocumentUri = null
+        orderedPageSequence = emptyList()
         uiState = PdfExtractPagesUiState(
             hasDocument = true,
             pdfUri = uri,
@@ -156,6 +202,7 @@ class PdfExtractPagesController(
                     activePdfName = docName
                     inspectedHash = hash
                     val initial = (1..minOf(3, count)).toSet()
+                    orderedPageSequence = initial.sorted()
                     uiState = uiState.copy(
                         fileName = docName,
                         meta = "$count pages total",
@@ -180,12 +227,15 @@ class PdfExtractPagesController(
         val uri = activePdfUri ?: return
         val expectedHash = inspectedHash ?: return
         val boxes = pageBoxes
-        val selectedPages = uiState.selectedPages.sorted()
+        // H07: Honor the exact parsed sequence order (e.g. descending "3-1" or "reverse").
+        val selectedPages = orderedPageSequence.ifEmpty { uiState.selectedPages.sorted() }
         if (selectedPages.isEmpty()) {
             Toast.makeText(activity, "Please select at least one page to extract", Toast.LENGTH_SHORT).show()
             return
         }
         if (isExtracting) return
+        val captureRevision = editRevision
+        val captureDocUri = uri
         isExtracting = true
         val isImageMode = uiState.isImageMode
         val format = uiState.imageFormat
@@ -229,6 +279,8 @@ class PdfExtractPagesController(
                 withContext(Dispatchers.Main) {
                     isExtracting = false
                     uiState = uiState.copy(isExtracting = false)
+                    pendingSaveRevision = captureRevision
+                    pendingDocumentUri = captureDocUri
                     val diskSave = onSaveFileFromDiskRequest
                     if (diskSave != null) {
                         diskSave(generated, exportName)

@@ -1148,10 +1148,14 @@ object AnimatedQrGenerator {
                 }
                 sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", frameDurations.size - 1)).append("'\n")
                 concatFile.writeText(sb.toString())
-                "-y -f concat -safe 0 -i \"${concatFile.absolutePath}\" -vsync vfr -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
+                // Q03: Use millisecond MP4 timescale so variable delays are preserved without 25fps quantization.
+                "-y -f concat -safe 0 -i \"${concatFile.absolutePath}\" -vsync vfr -video_track_timescale 1000 -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
             } else {
-                val frameDurMs = frameDurations.firstOrNull() ?: 66
-                val effectiveFps = if (fps > 0) fps else kotlin.math.round(1000.0 / frameDurMs).toInt().coerceIn(1, 120)
+                val frameDurMs = frameDurations.firstOrNull() ?: (1000 / fps.coerceAtLeast(1))
+                // Q03: Preserve source frame duration for CFR sequences instead of overriding with arbitrary fps.
+                val effectiveFps = if (frameDurMs > 0) {
+                    kotlin.math.round(1000.0 / frameDurMs).toInt().coerceIn(1, 120)
+                } else fps.coerceIn(1, 120)
                 val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
                 "-y -framerate $effectiveFps -i \"$inputPattern\" -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
             }

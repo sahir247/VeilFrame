@@ -61,7 +61,7 @@ object QrExporter {
     /** Strict verification is a publication precondition, not merely a preview warning. */
     internal fun isVerified(report: ScanabilityReport, content: String): Boolean =
         !report.validationSkipped && report.isStrictlyCompliant && report.isScanReady &&
-            report.decodeResult.success && report.decodeResult.text == content
+                report.decodeResult.success && report.decodeResult.text == content
 
     internal suspend fun encodeVerifiedRaster(
         bitmap: Bitmap,
@@ -96,7 +96,10 @@ object QrExporter {
                 currentCoroutineContext().ensureActive()
                 if (!isVerified(report, content)) {
                     return@withContext QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed("Encoded raster failed strict verification", report.warnings)
+                        QrError.Validation.ScanabilityFailed(
+                            "Encoded raster failed strict verification",
+                            report.warnings
+                        )
                     )
                 }
                 QrOutputResult.Success(bytes)
@@ -128,8 +131,10 @@ object QrExporter {
         }
     }
 
-    private suspend fun validateEncodedAnimation(context: Context, file: File, matrix: QrMatrix,
-                                                   design: QrDesign, content: String): QrError? {
+    private suspend fun validateEncodedAnimation(
+        context: Context, file: File, matrix: QrMatrix,
+        design: QrDesign, content: String
+    ): QrError? {
         val report = AnimatedArtifactVerifier.verify(context, file, matrix, design, content)
         if (report.isAllFramesScanReady) return null
         val reason = report.failureReasons.firstOrNull() ?: "Encoded animation failed strict verification"
@@ -206,7 +211,10 @@ object QrExporter {
             QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
             if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
@@ -246,7 +254,12 @@ object QrExporter {
     ): Pair<Uri?, com.veilframe.app.qr.validation.ScanabilityReport> {
         val mode = QrGenerator.defaultModeFor(design)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
-        val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(bitmap, effectiveDesign, matrix, content)
+        val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(
+            bitmap,
+            effectiveDesign,
+            matrix,
+            content
+        )
         if (!report.isScanReady) {
             return Pair(null, report)
         }
@@ -299,7 +312,10 @@ object QrExporter {
             QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
             if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
@@ -342,7 +358,8 @@ object QrExporter {
                     if (!hitText.isNullOrBlank()) {
                         decodedText = hitText
                     }
-                } catch (_: Throwable) {}
+                } catch (_: Throwable) {
+                }
             }
             if (decodedText.isEmpty()) {
                 val mlPass = try {
@@ -357,7 +374,8 @@ object QrExporter {
                         val intArray = IntArray(rasterBmp.width * rasterBmp.height)
                         rasterBmp.getPixels(intArray, 0, rasterBmp.width, 0, 0, rasterBmp.width, rasterBmp.height)
                         val source = com.google.zxing.RGBLuminanceSource(rasterBmp.width, rasterBmp.height, intArray)
-                        val binaryBitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+                        val binaryBitmap =
+                            com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
                         com.google.zxing.MultiFormatReader().decode(binaryBitmap)?.text ?: ""
                     } catch (_: Throwable) {
                         ""
@@ -398,8 +416,8 @@ object QrExporter {
         design: QrDesign,
         expectedContent: String?
     ): QrError? {
-        val sourceFrames = AnimatedQrGenerator.extractSourceFrames(design)
-        if (sourceFrames.isEmpty()) {
+        val reconciledFrames = AnimatedQrGenerator.extractReconciledFrames(design)
+        if (reconciledFrames.isEmpty()) {
             val staticSvg = try {
                 SvgExporter.generateSvg(matrix, design)
             } catch (t: Throwable) {
@@ -408,14 +426,28 @@ object QrExporter {
             return validateSvgScanability(staticSvg, design, matrix, expectedContent)
         }
 
-        // Validate every frame in the animation sequence to ensure no frame degrades scanability
-        for ((idx, frame) in sourceFrames.withIndex()) {
+        // Q04: Validate every composed (image + logo) state across the reconciled timeline.
+        for ((idx, rf) in reconciledFrames.withIndex()) {
             currentCoroutineContext().ensureActive()
-            val frameDesign = design.copy(
-                imageSource = design.imageSource.copy(
-                    source = ImageSource.Memory(frame.bitmap),
+            val imgSource = if (rf.imageBitmap != null) {
+                design.imageSource.copy(
+                    source = ImageSource.Memory(rf.imageBitmap),
                     overrideAnimatedFrames = null,
                 )
+            } else {
+                design.imageSource
+            }
+            val logoSource = if (rf.logoBitmap != null) {
+                design.logo?.copy(
+                    bitmap = rf.logoBitmap,
+                    source = ImageSource.Memory(rf.logoBitmap),
+                )
+            } else {
+                design.logo
+            }
+            val frameDesign = design.copy(
+                imageSource = imgSource,
+                logo = logoSource,
             )
             val frameSvg = try {
                 SvgExporter.generateSvg(matrix, frameDesign)
@@ -469,7 +501,10 @@ object QrExporter {
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
         val mode = QrGenerator.defaultModeFor(design)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
-        if (effectiveDesign.resampleStyle.asciiProtection != null && AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
+        if (effectiveDesign.resampleStyle.asciiProtection != null && AnimatedQrGenerator.isDesignAnimated(
+                effectiveDesign
+            )
+        ) {
             return@withContext saveAnimatedSvgTyped(context, matrix, effectiveDesign, content)
         }
         effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
@@ -554,7 +589,10 @@ object QrExporter {
             QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
             if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
@@ -748,7 +786,10 @@ object QrExporter {
             QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
             if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
@@ -800,7 +841,8 @@ object QrExporter {
             rasterBmp = createBitmap(renderSize, renderSize, Bitmap.Config.ARGB_8888)
             Canvas(rasterBmp).drawColor(Color.WHITE)
             page.render(rasterBmp, null, transform, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(rasterBmp, design, matrix, content)
+            val report =
+                com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(rasterBmp, design, matrix, content)
             if (!isVerified(report, content)) {
                 QrError.Validation.ScanabilityFailed(
                     "Post-export PDF artifact verification failed: rendered page degraded scanability",
@@ -813,10 +855,22 @@ object QrExporter {
             if (t is CancellationException) throw t
             QrError.Validation.ScanabilityFailed("PDF artifact verification unavailable: ${t.message ?: t.javaClass.simpleName}")
         } finally {
-            try { rasterBmp?.recycle() } catch (_: Throwable) {}
-            try { page?.close() } catch (_: Throwable) {}
-            try { renderer?.close() } catch (_: Throwable) {}
-            try { pfd?.close() } catch (_: Throwable) {}
+            try {
+                rasterBmp?.recycle()
+            } catch (_: Throwable) {
+            }
+            try {
+                page?.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                renderer?.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                pfd?.close()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -845,10 +899,12 @@ object QrExporter {
         val name = timestampName("pdf")
         val document = android.graphics.pdf.PdfDocument()
         try {
-            val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(pageWidthPoints, pageHeightPoints, 1).create()
+            val pageInfo =
+                android.graphics.pdf.PdfDocument.PageInfo.Builder(pageWidthPoints, pageHeightPoints, 1).create()
             val page = document.startPage(pageInfo)
             val canvas = page.canvas
-            val scale = minOf(pageWidthPoints.toFloat() / bitmap.width, pageHeightPoints.toFloat() / bitmap.height) * 0.8f
+            val scale =
+                minOf(pageWidthPoints.toFloat() / bitmap.width, pageHeightPoints.toFloat() / bitmap.height) * 0.8f
             val targetW = bitmap.width * scale
             val targetH = bitmap.height * scale
             val left = (pageWidthPoints - targetW) / 2f
@@ -906,7 +962,8 @@ object QrExporter {
                     createdUri?.let { uri ->
                         try {
                             context.contentResolver.delete(uri, null, null)
-                        } catch (_: Throwable) {}
+                        } catch (_: Throwable) {
+                        }
                     }
                     throw t
                 }
@@ -979,7 +1036,10 @@ object QrExporter {
             QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
             if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
@@ -1022,10 +1082,12 @@ object QrExporter {
                         if (isVerified(result.report, content)) {
                             finish(bitmap, result)
                         } else {
-                            QrOutputResult.Failure(QrError.Validation.ScanabilityFailed(
-                                result.report.warnings.firstOrNull() ?: "Strict verification failed",
-                                result.report.warnings,
-                            ))
+                            QrOutputResult.Failure(
+                                QrError.Validation.ScanabilityFailed(
+                                    result.report.warnings.firstOrNull() ?: "Strict verification failed",
+                                    result.report.warnings,
+                                )
+                            )
                         }
                     } finally {
                         release(bitmap)
@@ -1050,12 +1112,15 @@ object QrExporter {
             is QrOutputFormat.Png -> saveVerifiedRaster(
                 context, bitmap, content, result.design, result.matrix, Bitmap.CompressFormat.PNG, 100
             )
+
             is QrOutputFormat.Jpeg -> saveVerifiedRaster(
                 context, bitmap, content, result.design, result.matrix, Bitmap.CompressFormat.JPEG, format.quality
             )
+
             is QrOutputFormat.Pdf -> savePdfTyped(
                 context, bitmap, format.pageWidthPoints, format.pageHeightPoints, content, result.design, result.matrix
             )
+
             else -> error("Expected a PNG, JPEG or printable PDF")
         }
     }
@@ -1114,13 +1179,38 @@ object QrExporter {
         effectiveDesign: QrDesign,
         format: QrOutputFormat,
     ): QrOutputResult<Uri> {
+        // Q02: Refuse jobs that exceed full-verification frame limit or available space BEFORE encoding.
+        val plannedCount = AnimatedQrGenerator.extractSourceFrames(effectiveDesign).size
+        val verifyLimit = AnimatedArtifactVerifier.frameLimit(effectiveDesign.outputSize)
+        if (plannedCount > verifyLimit || verifyLimit <= 0) {
+            return QrOutputResult.Failure(
+                QrError.Animation.InvalidTimeline(
+                    "Animation has $plannedCount frame(s), exceeding verification limit ($verifyLimit) at ${effectiveDesign.outputSize}px. Reduce frames or resolution."
+                )
+            )
+        }
+        val estimatedBytes =
+            (plannedCount + 1L) * (effectiveDesign.outputSize.toLong() * effectiveDesign.outputSize * 5L + 65_536L)
+        if (context.cacheDir.usableSpace < estimatedBytes) {
+            return QrOutputResult.Failure(
+                QrError.Animation.InvalidTimeline(
+                    "Insufficient temporary storage for full verification (~${estimatedBytes / (1024L * 1024L)} MiB required)."
+                )
+            )
+        }
         return when (format) {
             is QrOutputFormat.Gif -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
                     return QrOutputResult.Failure(QrError.Animation.EmptyFrames)
                 }
-                val gifResult = AnimatedQrGenerator.encodeToGifStreaming(matrix, effectiveDesign, frames, effectiveDesign.outputSize, format.loopCount)
+                val gifResult = AnimatedQrGenerator.encodeToGifStreaming(
+                    matrix,
+                    effectiveDesign,
+                    frames,
+                    effectiveDesign.outputSize,
+                    format.loopCount
+                )
                 if (gifResult is QrOutputResult.Failure) {
                     return QrOutputResult.Failure(gifResult.error)
                 }
@@ -1130,8 +1220,11 @@ object QrExporter {
                     artifact.writeBytes(gifBytes)
                     val error = validateEncodedAnimation(context, artifact, matrix, effectiveDesign, content)
                     if (error != null) QrOutputResult.Failure(error) else saveGifTyped(context, gifBytes)
-                } finally { artifact.delete() }
+                } finally {
+                    artifact.delete()
+                }
             }
+
             is QrOutputFormat.Apng -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
@@ -1157,6 +1250,7 @@ object QrExporter {
                     tempFile.delete()
                 }
             }
+
             is QrOutputFormat.Video -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
@@ -1182,6 +1276,7 @@ object QrExporter {
                     tempFile.delete()
                 }
             }
+
             else -> error("Expected GIF, APNG or video")
         }
     }

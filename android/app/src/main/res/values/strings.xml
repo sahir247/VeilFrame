@@ -1086,12 +1086,19 @@
     <string name="vf_ds_watermark">Watermark &amp; stamp</string>
     <string name="vf_ds_watermark_sum">Optional overlay text</string>
     <string name="vf_ds_reset_adj">Reset adjustments</string>
+    <string name="vf_ds_unblur">Unblur</string>
+    <string name="vf_ds_unblur_active">Unblur on</string>
+    <string name="vf_ds_unblur_hint">Fast general-purpose blur-adaptive sharpening for everyday scans</string>
+    <string name="vf_ds_advanced_deblur_title">Advanced neural deblur</string>
     <string name="vf_ds_deep_unblur">Deep Unblur</string>
     <string name="vf_ds_deep_unblur_active">Deep Unblur on</string>
     <string name="vf_ds_deep_unblur_running">Running Deep Unblur…</string>
     <string name="vf_ds_wait_for_unblur">Wait for Deep Unblur to finish before exporting these pages.</string>
-    <string name="vf_ds_deep_unblur_hint">Opt-in single-page neural deblur for severely blurred captures</string>
+    <string name="vf_ds_deep_unblur_hint">Optional neural pass for severely blurred single pages</string>
     <string name="vf_ds_deep_unblur_failed">Deep Unblur failed: %1$s</string>
+    <string name="vf_ocr_models_title">Document Intelligence Models</string>
+    <string name="vf_ocr_models_close">Close</string>
+    <string name="vf_ocr_models_verifying">Verifying SHA-256…</string>
     <string name="vf_ds_before">Before</string>
     <string name="vf_ds_add">Add</string>
     <string name="vf_ds_page_cd" tools:ignore="PluralsCandidate">Page %1$d</string>

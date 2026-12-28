@@ -22,6 +22,7 @@ internal class ScannerPageJobs(
 
     private val jobs = mutableMapOf<String, Job>()
     val hasPending: Boolean get() = jobs.isNotEmpty()
+    fun isPending(page: String): Boolean = page in jobs
 
     fun replace(page: String, unblur: Boolean = false, block: suspend CoroutineScope.() -> Unit) {
         val previous = jobs.remove(page)

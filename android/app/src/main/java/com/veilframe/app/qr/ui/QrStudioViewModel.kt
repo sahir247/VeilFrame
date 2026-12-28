@@ -492,7 +492,14 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun updateMaxAnimationFrames(maxFrames: Int) {
         val clamped = maxFrames.coerceIn(12, 360)
         if (_state.value.maxAnimationFrames == clamped) return
-        editDraft { it.copy(maxAnimationFrames = clamped) }
+        // Q01: Immediately cap in-memory animated lists so a slow/failed reimport cannot export stale frames.
+        editDraft { current ->
+            current.copy(
+                maxAnimationFrames = clamped,
+                animatedFrames = current.animatedFrames.take(clamped),
+                logoAnimatedFrames = current.logoAnimatedFrames.take(clamped),
+            )
+        }
         if (isStyleAnimationActive(_state.value)) {
             regenerate(debounceMs = 0)
         }
@@ -1278,9 +1285,10 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             randomRectColor = s.randomRectColor ?: (if (s.style == QrStyle.RANDOM_RECTANGLE && s.foreground == Color.BLACK) 0xFF14AA3C.toInt() else s.foreground),
             imageSource = ImageSourceStyle(
                 source = if (s.isAsciiSymbols || !def.supportsSourceImage) null else if (s.animatedFrames.size > 1) {
+                    val capped = s.animatedFrames.take(s.maxAnimationFrames)
                     ImageSource.Animated(
-                        frames = s.animatedFrames.map { it.bitmap },
-                        delaysMs = s.animatedFrames.map { it.durationMs }
+                        frames = capped.map { it.bitmap },
+                        delaysMs = capped.map { it.durationMs }
                     )
                 } else if (s.sourceImage != null) {
                     ImageSource.Memory(s.sourceImage)
@@ -2170,10 +2178,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
 
-            val designWithFrames = if (exportDesign.imageSource.source !is ImageSource.Animated && hasSourceAnim) {
+            // Q01: Always apply the immutable capped frame plan even if design already carries an Animated source.
+            val designWithFrames = if (hasSourceAnim) {
                 exportDesign.copy(
                     imageSource = exportDesign.imageSource.copy(
-                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs })
+                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs }),
+                        overrideAnimatedFrames = null,
                     )
                 )
             } else exportDesign
@@ -2222,10 +2232,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
 
-            val designWithFrames = if (exportDesign.imageSource.source !is ImageSource.Animated && hasSourceAnim) {
+            // Q01: Always apply the immutable capped frame plan even if design already carries an Animated source.
+            val designWithFrames = if (hasSourceAnim) {
                 exportDesign.copy(
                     imageSource = exportDesign.imageSource.copy(
-                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs })
+                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs }),
+                        overrideAnimatedFrames = null,
                     )
                 )
             } else exportDesign

@@ -66,7 +66,9 @@ object PiiRedactionDialog {
         availableStyles: List<PiiRedactionStyle>,
         initialStyle: PiiRedactionStyle,
         hasActiveRedactions: Boolean,
+        existingRedactionCount: Int = 0,
         onApply: (Set<String>, PiiRedactionStyle) -> Unit,
+        onApplyWithReplace: ((Set<String>, PiiRedactionStyle, Boolean) -> Unit)? = null,
         onClear: (() -> Unit)? = null,
     ) {
         val activity = context.findVfActivity() ?: return
@@ -81,12 +83,18 @@ object PiiRedactionDialog {
                 availableStyles = availableStyles,
                 initialStyle = initialStyle,
                 hasActiveRedactions = hasActiveRedactions && onClear != null,
-                onApply = { selectedIds, chosenStyle ->
+                existingRedactionCount = existingRedactionCount,
+                supportsMergeChoice = onApplyWithReplace != null && existingRedactionCount > 0,
+                onApply = { selectedIds, chosenStyle, replaceExisting ->
                     if (selectedIds.isEmpty()) {
                         Toast.makeText(activity, "Select at least one PII target to redact", Toast.LENGTH_SHORT).show()
                     } else {
                         dialog.dismiss()
-                        onApply(selectedIds, chosenStyle)
+                        if (onApplyWithReplace != null) {
+                            onApplyWithReplace(selectedIds, chosenStyle, replaceExisting)
+                        } else {
+                            onApply(selectedIds, chosenStyle)
+                        }
                     }
                 },
                 onClear = {
@@ -148,7 +156,9 @@ private fun PiiRedactionDialogContent(
     availableStyles: List<PiiRedactionStyle>,
     initialStyle: PiiRedactionStyle,
     hasActiveRedactions: Boolean,
-    onApply: (Set<String>, PiiRedactionStyle) -> Unit,
+    existingRedactionCount: Int,
+    supportsMergeChoice: Boolean,
+    onApply: (Set<String>, PiiRedactionStyle, Boolean) -> Unit,
     onClear: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -161,6 +171,8 @@ private fun PiiRedactionDialogContent(
     var chosenStyle by remember(availableStyles, initialStyle) {
         mutableStateOf(availableStyles.firstOrNull { it == initialStyle } ?: availableStyles.first())
     }
+    // S07: Preserve prior redactions by default; replace requires explicit opt-in.
+    var replaceExisting by remember(existingRedactionCount) { mutableStateOf(false) }
     val grouped = remember(items) {
         items.groupBy { it.piiClass }.entries.sortedBy { it.key.ordinal }
     }
@@ -305,6 +317,33 @@ private fun PiiRedactionDialogContent(
                 }
             }
         }
+        if (supportsMergeChoice) {
+            Surface(
+                color = if (replaceExisting) colors.errorContainer else colors.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { replaceExisting = !replaceExisting },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Checkbox(checked = replaceExisting, onCheckedChange = null)
+                    Text(
+                        text = if (replaceExisting) {
+                            "Replace existing masks (removes $existingRedactionCount prior mask(s))"
+                        } else {
+                            "Keep $existingRedactionCount existing mask(s) and merge new selections (default)"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (replaceExisting) colors.onErrorContainer else colors.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
@@ -327,7 +366,7 @@ private fun PiiRedactionDialogContent(
                 Text("Cancel")
             }
             Button(
-                onClick = { onApply(checkedMap.filterValues { it }.keys.toSet(), chosenStyle) },
+                onClick = { onApply(checkedMap.filterValues { it }.keys.toSet(), chosenStyle, replaceExisting) },
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {

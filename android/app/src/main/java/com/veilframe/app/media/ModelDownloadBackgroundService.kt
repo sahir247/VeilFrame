@@ -225,6 +225,12 @@ class ModelDownloadBackgroundService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.w(TAG, "Model download foreground service timeout reached (startId=$startId, type=$fgsType); cancelling")
+        handleCancellation(null)
+        stopSelfSafely(removeNotification = true)
+    }
+
     override fun onDestroy() {
         downloadJobs.cancelAll()
         activeDownloads.clear()

@@ -204,6 +204,7 @@ object ImagePiiRegionScanner {
         }
 
         val found = mutableListOf<PiiDetection>()
+        var droppedDetections = 0
         val successCounts = mutableMapOf<String, Int>()
         val firstFailureReason = mutableMapOf<String, String>()
         val missingPacks = LinkedHashSet<com.veilframe.app.ocr.packs.OcrPackId>()
@@ -243,8 +244,8 @@ object ImagePiiRegionScanner {
             )
             recordSummary(stage1Summary, countTransientErrors = false)
             for (det in stage1Summary.detections) {
-                if (det.score >= confThreshold && found.size < MAX_DETECTIONS) {
-                    found += det
+                if (det.score >= confThreshold) {
+                    if (found.size < MAX_DETECTIONS) found += det else droppedDetections++
                 }
             }
             stage1Summary.detections
@@ -255,7 +256,8 @@ object ImagePiiRegionScanner {
         // Small/HD images fit completely in Stage 1 without loss of detail.
         if (probe.displayWidth <= TILE_EDGE && probe.displayHeight <= TILE_EDGE) {
             val (successful, fatalFailures) = aggregateEngineHealth(successCounts, firstFailureReason)
-            val isPartial = anySummaryPartial || missingPacks.isNotEmpty() || fatalFailures.isNotEmpty()
+            val isTruncated = droppedDetections > 0
+            val isPartial = anySummaryPartial || missingPacks.isNotEmpty() || fatalFailures.isNotEmpty() || isTruncated
             return PiiScanSummary(
                 detections = mergeRegionDetections(found),
                 successfulEngines = successful,
@@ -264,12 +266,20 @@ object ImagePiiRegionScanner {
                 scannedRegions = 1,
                 totalRegions = 1,
                 coverageNote = if (isPartial) {
-                    "Scan incomplete (missing packs=${missingPacks.joinToString(",") { it.id }}, failed=${fatalFailures.keys.joinToString(",")}); manual review required."
+                    buildString {
+                        append("Scan incomplete")
+                        if (isTruncated) append(" (truncated: $droppedDetections candidate(s) dropped at cap $MAX_DETECTIONS)")
+                        if (missingPacks.isNotEmpty()) append(" (missing packs=${missingPacks.joinToString(",") { it.id }})")
+                        if (fatalFailures.isNotEmpty()) append(" (failed=${fatalFailures.keys.joinToString(",")})")
+                        append("; manual review required.")
+                    }
                 } else {
                     "Automated scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII."
                 },
                 residualPiiGuaranteedAbsent = false,
                 missingOcrPacks = missingPacks,
+                truncated = isTruncated,
+                droppedDetectionCount = droppedDetections,
             )
         }
 
@@ -346,6 +356,8 @@ object ImagePiiRegionScanner {
                     for (det in mapped) {
                         if (found.size < MAX_DETECTIONS) {
                             found += det
+                        } else {
+                            droppedDetections++
                         }
                     }
                     scannedTiles++
@@ -359,10 +371,14 @@ object ImagePiiRegionScanner {
         }
 
         val (successful, fatalFailures) = aggregateEngineHealth(successCounts, firstFailureReason)
-        val isPartial = scannedTiles < allGridTiles.size || skippedTilePasses > 0 || anySummaryPartial || missingPacks.isNotEmpty() || fatalFailures.isNotEmpty()
+        val isTruncated = droppedDetections > 0
+        val isPartial = scannedTiles < allGridTiles.size || skippedTilePasses > 0 || anySummaryPartial || missingPacks.isNotEmpty() || fatalFailures.isNotEmpty() || isTruncated
         val note = if (isPartial) {
             buildString {
                 append("Full preview + $scannedTiles of ${allGridTiles.size} native-resolution tiles scanned")
+                if (isTruncated) {
+                    append(" • truncated: $droppedDetections candidate(s) dropped at cap $MAX_DETECTIONS")
+                }
                 if (skippedTilePasses > 0) {
                     append(" ($skippedTilePasses localized pass error(s) bypassed because engines succeeded elsewhere)")
                 }
@@ -384,6 +400,8 @@ object ImagePiiRegionScanner {
             totalRegions = allGridTiles.size,
             coverageNote = note,
             missingOcrPacks = missingPacks,
+            truncated = isTruncated,
+            droppedDetectionCount = droppedDetections,
         )
     }
 }

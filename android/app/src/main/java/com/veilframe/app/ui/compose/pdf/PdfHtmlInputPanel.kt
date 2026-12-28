@@ -51,6 +51,7 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
                     initialAllowScripts = state.htmlAllowScripts,
                     initialNetworkDecided = state.htmlNetworkDecided,
                     onNetworkDecision = cb.onHtmlNetworkChange,
+                    onScriptsDecision = cb.onHtmlScriptsChange,
                 )
             }
         }

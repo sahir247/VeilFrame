@@ -117,6 +117,7 @@ data class ScannedPage(
     var saturation: Double = 1.0,
     var adjustSharpen: Double = 0.0,
     var adjustDenoise: Double = 0.0,
+    var generalUnblurApplied: Boolean = false,
     var deepUnblurApplied: Boolean = false,
     var warmth: Double = 0.0,
     var filterPreset: String = "None",
@@ -136,6 +137,29 @@ data class ScannedPage(
     @Transient var processedBitmapCache: Bitmap? = null,
     @Transient var thumbnailBitmapCache: Bitmap? = null
 ) {
+    /** Atomically commit edit settings from a successfully rendered detached candidate (S06). */
+    internal fun applyCommittedEditsFrom(candidate: ScannedPage) {
+        rotationDegrees = candidate.rotationDegrees
+        mode = candidate.mode
+        corners = candidate.corners?.map { org.opencv.core.Point(it.x, it.y) }
+        exposureStops = candidate.exposureStops
+        contrast = candidate.contrast
+        saturation = candidate.saturation
+        adjustSharpen = candidate.adjustSharpen
+        adjustDenoise = candidate.adjustDenoise
+        generalUnblurApplied = candidate.generalUnblurApplied
+        deepUnblurApplied = candidate.deepUnblurApplied
+        warmth = candidate.warmth
+        filterPreset = candidate.filterPreset
+        watermarkText = candidate.watermarkText
+        watermarkPosition = candidate.watermarkPosition
+        watermarkSize = candidate.watermarkSize
+        watermarkColor = candidate.watermarkColor
+        watermarkOpacity = candidate.watermarkOpacity
+        watermarkFont = candidate.watermarkFont
+        editVersion++
+    }
+
     /** Mark old preview and persisted pixels stale before a debounced render can begin. */
     internal fun stageWatermarkText(text: String): Long? {
         if (watermarkText == text) return null
@@ -289,7 +313,7 @@ data class ScannedPage(
             }
             cvContext?.ensureActive()
 
-            // 2b. Optional explicit single-page neural Deep Unblur (before enhancement/sharpen).
+            // 2b. Optional single-page neural Deep Unblur (before general unblur & enhancement).
             if (deepUnblurApplied) {
                 val preBmp = com.veilframe.app.cv.core.BitmapBridge.toBitmap(currentMat)
                 val deblurredBmp = try {
@@ -308,6 +332,20 @@ data class ScannedPage(
                 }
                 currentMat.release()
                 currentMat = deblurredMat
+            }
+            cvContext?.ensureActive()
+
+            // 2c. Primary general-purpose blur-adaptive unblur (fast OpenCV path, works on any filter).
+            if (generalUnblurApplied && mode != DocumentScanner.DocumentMode.SHARP_TEXT) {
+                val unblurred = com.veilframe.app.cv.document.DocumentPostProcessor.applyAdaptiveUnblur(
+                    src = currentMat,
+                    preserveInkColor = mode != DocumentScanner.DocumentMode.GRAYSCALE &&
+                        mode != DocumentScanner.DocumentMode.BLACK_AND_WHITE,
+                )
+                if (unblurred !== currentMat) {
+                    currentMat.release()
+                    currentMat = unblurred
+                }
             }
             cvContext?.ensureActive()
 
@@ -860,6 +898,7 @@ class DocumentSession(
                         put("saturation", page.saturation)
                         put("adjustSharpen", page.adjustSharpen)
                         put("adjustDenoise", page.adjustDenoise)
+                        put("generalUnblurApplied", page.generalUnblurApplied)
                         put("deepUnblurApplied", page.deepUnblurApplied)
                         put("warmth", page.warmth)
                         put("filterPreset", page.filterPreset)
@@ -1025,6 +1064,7 @@ class DocumentSession(
                         saturation = p.optDouble("saturation", 1.0),
                         adjustSharpen = p.optDouble("adjustSharpen", 0.0),
                         adjustDenoise = p.optDouble("adjustDenoise", 0.0),
+                        generalUnblurApplied = p.optBoolean("generalUnblurApplied", false),
                         deepUnblurApplied = p.optBoolean("deepUnblurApplied", false),
                         warmth = p.optDouble("warmth", 0.0),
                         filterPreset = p.optString("filterPreset", "None"),

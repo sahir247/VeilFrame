@@ -40,7 +40,8 @@ internal object AnimatedArtifactVerifier {
     }
 
     suspend fun verify(context: Context, artifact: File, matrix: QrMatrix,
-                       design: QrDesign, expectedContent: String): AnimatedScanabilityReport =
+                       design: QrDesign, expectedContent: String,
+                       expectedFrameCount: Int? = null): AnimatedScanabilityReport =
         withContext(Dispatchers.IO) {
             val reports = mutableListOf<ScanabilityReport>()
             val errors = mutableListOf<String>()
@@ -68,6 +69,11 @@ internal object AnimatedArtifactVerifier {
                     ?: throw IOException("Cannot read decoded animation")
                 totalFrames = frames.size
                 requireCompleteFrameCount(totalFrames, limit)
+                if (expectedFrameCount != null) {
+                    require(totalFrames == expectedFrameCount) {
+                        "Decoded animation frame count ($totalFrames) did not match planned count ($expectedFrameCount)"
+                    }
+                }
                 for ((index, file) in frames.withIndex()) {
                     currentCoroutineContext().ensureActive()
                     require(file.name == String.format(java.util.Locale.US, "frame_%06d.png", index + 1)) {

@@ -197,7 +197,7 @@ private fun OcrModelManagerContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Document Intelligence Models",
+                        text = androidx.compose.ui.res.stringResource(R.string.vf_ocr_models_title),
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -210,7 +210,7 @@ private fun OcrModelManagerContent(
                 IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
-                        contentDescription = "Close",
+                        contentDescription = androidx.compose.ui.res.stringResource(R.string.vf_ocr_models_close),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -279,7 +279,7 @@ private fun OcrModelManagerContent(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         LoadingIndicator(modifier = Modifier.size(20.dp))
-                                        Text("Verifying SHA-256…", style = MaterialTheme.typography.labelSmall)
+                                        Text(androidx.compose.ui.res.stringResource(R.string.vf_ocr_models_verifying), style = MaterialTheme.typography.labelSmall)
                                     }
                                 } else if (state == OcrPackState.DOWNLOADING) {
                                     LinearWavyProgressIndicator(

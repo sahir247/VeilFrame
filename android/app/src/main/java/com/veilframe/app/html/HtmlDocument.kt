@@ -24,19 +24,30 @@ class HtmlDocument(
     val resources: Map<String, Resource> = emptyMap(),
     internal val sourceUri: Uri? = null,
     internal val omittedFiles: Set<String> = emptySet(),
+    internal val skipAllMissing: Boolean = false,
 ) {
     class Resource(val mime: String, val bytes: ByteArray, internal val flat: Boolean = true)
 
     internal fun withResources(files: Map<String, Resource>) =
         HtmlDocument(markup, name, files, sourceUri).also { it.ensureNetworkInfo() }
-    // Only an explicit Skip may exempt a known missing path. Never exempt a damaged attachment.
+    // Only an explicit Skip may exempt missing paths. Never exempt a damaged attachment.
     internal fun withoutMissingFiles(): HtmlDocument {
         val info = requireNotNull(cachedNetworkInfo)
-        if (info.missingFiles.isEmpty()) return this
-        return HtmlDocument(markup, name, resources, sourceUri, info.missingFiles.toSet()).also {
+        if (info.missingFiles.isEmpty() && !info.missingFilesOverflow) return this
+        return HtmlDocument(
+            markup = markup,
+            name = name,
+            resources = resources,
+            sourceUri = sourceUri,
+            omittedFiles = info.missingFiles.toSet(),
+            skipAllMissing = true,
+        ).also {
             it.cachedNetworkInfo = info
         }
     }
+
+    internal val ambiguousBasenames: Set<String>
+        get() = cachedNetworkInfo?.ambiguousBasenames ?: emptySet()
 
     val stem: String get() = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} _.-]"), "_")
         .trim(' ', '.').take(100).ifBlank { "document" }

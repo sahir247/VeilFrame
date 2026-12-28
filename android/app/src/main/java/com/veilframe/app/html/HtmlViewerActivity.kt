@@ -33,14 +33,20 @@ internal class HtmlViewerSession : ViewModel() {
     var selection by mutableStateOf<Uri?>(null)
     var document by mutableStateOf<HtmlDocument?>(null)
     var internet by mutableStateOf<Boolean?>(null)
+    var scripts by mutableStateOf(true)
     var setup by mutableStateOf(false)
     var manageFiles by mutableStateOf(false)
+    var setupProvisionalDoc by mutableStateOf<HtmlDocument?>(null)
+    var setupStep by mutableStateOf<HtmlSetupStep?>(null)
 
     fun select(uri: Uri) {
         document = null
         setup = false
         manageFiles = false
         internet = null
+        scripts = true
+        setupProvisionalDoc = null
+        setupStep = null
         selection = uri
     }
 }
@@ -96,9 +102,23 @@ class HtmlViewerActivity : ComponentActivity() {
                         val page = document
                         if (page != null && (setup || manageFiles)) {
                             // Keep the WebView out of composition until both decisions are complete.
-                            HtmlFileSetup(page, forceFiles = manageFiles, onCancel = {
-                                if (manageFiles) manageFiles = false else finish()
-                            }) { resolved, allowed ->
+                            HtmlFileSetup(
+                                original = page,
+                                forceFiles = manageFiles,
+                                retainedDocument = session.setupProvisionalDoc,
+                                retainedStep = session.setupStep,
+                                onRetainState = { d, s ->
+                                    session.setupProvisionalDoc = d
+                                    session.setupStep = s
+                                },
+                                onCancel = {
+                                    session.setupProvisionalDoc = null
+                                    session.setupStep = null
+                                    if (manageFiles) manageFiles = false else finish()
+                                },
+                            ) { resolved, allowed ->
+                                session.setupProvisionalDoc = null
+                                session.setupStep = null
                                 document = resolved
                                 internet = allowed
                                 setup = false
@@ -108,8 +128,10 @@ class HtmlViewerActivity : ComponentActivity() {
                             HtmlViewerPane(page, onClose = ::finish, onOpen = open,
                                 onAssets = { manageFiles = true },
                                 initialAllowNetwork = internet == true,
+                                initialAllowScripts = session.scripts,
                                 initialNetworkDecided = internet != null,
-                                onNetworkDecision = { internet = it })
+                                onNetworkDecision = { internet = it },
+                                onScriptsDecision = { session.scripts = it })
                         } else {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,

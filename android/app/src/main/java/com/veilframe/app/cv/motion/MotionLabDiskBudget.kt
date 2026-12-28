@@ -57,8 +57,8 @@ object MotionLabDiskBudget {
         } else {
             0L
         }
-        // Remux path writes both encoded_video.mp4 and staged final .mp4 before cleanup.
-        val coexistenceMultiplier = if (hasAudio) 2.0 else 1.15
+        // M02: Non-direct hardware path can hold raw AVC + premux MP4 + staged final MP4 together (~3x peak).
+        val coexistenceMultiplier = 3.0
         val inputStageBytes = if (includesInputStage) sourceFileBytes.coerceAtLeast(0L) else 0L
         val total = inputStageBytes.toDouble() + (estimatedVideoBytes + estimatedAudioBytes) * coexistenceMultiplier
         return if (total >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else ceil(total).toLong()

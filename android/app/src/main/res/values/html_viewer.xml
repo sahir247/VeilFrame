@@ -39,6 +39,8 @@
     <string name="vf_html_net_title">Allow internet access?</string>
     <string name="vf_html_net_message">This page wants to connect to the internet. If you allow it, the page can send information from the files you linked. Only allow this for a page you trust. Your choice applies to this page only.</string>
     <string name="vf_html_net_dynamic">Scripts may contact other websites</string>
+    <string name="vf_html_net_detected_scope">Detected destinations listed below are informational; allowing internet applies to this page as a whole.</string>
+    <string name="vf_html_net_more_hosts">+%1$d additional detected destination(s)</string>
     <string name="vf_html_net_allow">Allow internet</string>
     <string name="vf_html_net_keep_offline">Keep offline</string>
     <string name="vf_html_missing">Some linked files were not found.</string>

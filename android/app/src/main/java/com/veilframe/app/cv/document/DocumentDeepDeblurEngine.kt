@@ -24,8 +24,7 @@ import androidx.core.graphics.createBitmap
  * Explicit opt-in single-page neural document deblurring backed by the bundled
  * `assets/models/deblur/Deblurring_0209_BCHW.tflite` LiteRT model (1,902,704 bytes).
  *
- * Model contract verified directly against the TFLite FlatBuffer and ColorOS `libscan_engine_decode.so`
- * (`SRModel::SRModel` / `SRModel::forward`):
+ * Model contract verified directly against the TFLite FlatBuffer:
  * - Input tensor `[0]`: `serving_default_input.1:0`, `FLOAT32 [1, 1, 127, 127]` (single-channel luma)
  * - Output tensor `[2]`: `PartitionedCall:0` (`114`), `FLOAT32 [1, 1, 127, 127]`
  *   (indices `0` and `1` are auxiliary `31x31` and `63x63` heads)
