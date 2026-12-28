@@ -1,11 +1,25 @@
 # VeilFrame Full-Scale Runtime, UI/UX, and Improvement-Scope Audit (2026-12-28)
 
 Scope: `android/app/src/main/java/com/veilframe/app/` and `android/app/src/main/cpp/` (including `html/`, `qr/`, `pdf/`, `cv/`, `media/`, `markdown/`, `upscale/`, `ui/`).
-Base commit audited: `5fbad8f5` (branch `fix/workspace-integrity-audit-2026-11`) plus the uncommitted fixes described in Section 1.
+The original pass examined `5fbad8f5` and the working changes described in section 1. Those changes were subsequently committed.
 
-Evidence levels follow `AGENTS.md`: `SOURCE VERIFIED`, `CODE VERIFIED`, `UNIT TEST VERIFIED`, `RASTER VERIFIED`, `DECODE VERIFIED`, `NOT VERIFIED`. No emojis.
+The original pass used these evidence levels — `SOURCE VERIFIED`, `CODE VERIFIED`, `UNIT TEST VERIFIED`, `RASTER VERIFIED`, `DECODE VERIFIED`, `NOT VERIFIED`. No emojis.
 
 ---
+
+## Follow-up status
+
+The item numbers below refer to the original findings in sections 2 and 3. The descriptions preserve the state observed at the time. These later changes were identified in source. Device timing, memory, accessibility and final CI results must be checked separately.
+
+| Revision | Changes since the original pass |
+| --- | --- |
+| [6106d84](https://github.com/sahir247/VeilFrame/commit/6106d84c020375177c7f7de8f9ac9a12e41ce013) | QR repair and undo, generation mode, gradient reset, event handling, static and animated image state, scanner and raster bounds. Includes regression tests for leaving ASCII Image. |
+| [7f09cc7](https://github.com/sahir247/VeilFrame/commit/7f09cc76201cdcf37c4e6d397fba82be0b5d34d0) | Runtime items 1, 3, 5, 6, 10–14, 20–22 and 28 received changes in PRNU, Office, media, native detection and thumbnail paths. Validate peak memory and timing on representative devices. |
+| [f551ae9](https://github.com/sahir247/VeilFrame/commit/f551ae9167d99c5364b4d9f58e0ca7114dfa4763) | HTML file scanning, buffer reuse, host caching, pagination, teardown and Markdown sanitization. Recheck responsiveness during long pasted edits and multi-page rendering. |
+| [431d6a3](https://github.com/sahir247/VeilFrame/commit/431d6a36e0d39642dd322902551793c60b4e161c) and [ccca7a5](https://github.com/sahir247/VeilFrame/commit/ccca7a5c5a6dc251e58771254172fc7e90954cb9) | Scanner Back, accessibility and touch targets, PDF/loading layouts, rotate left/right and hold-to-compare. |
+| [cbb7c1a](https://github.com/sahir247/VeilFrame/commit/cbb7c1a2c73da38b7a1f563d3d47c1e051e9dae2) and [7ebfc87](https://github.com/sahir247/VeilFrame/commit/7ebfc874b771797b65ef26bf22a0df6f3a3b18ee) | HTML-only single selection, separate linked assets, rejection of unrelated provider results and explicit PNG saving. |
+
+Remaining review and verification steps are listed in [the PR overview](PR47_DESCRIPTION.md). No result here upgrades a whole row of the remediation matrix.
 
 ## 1. Fixed in This Branch (HTML Viewer, VeilNet, QR WebP & Image Scoping)
 
@@ -25,7 +39,7 @@ Evidence levels follow `AGENTS.md`: `SOURCE VERIFIED`, `CODE VERIFIED`, `UNIT TE
 
 ---
 
-## 2. Runtime Performance & Memory Findings (Open, `SOURCE VERIFIED`)
+## 2. Runtime Performance & Memory Findings (original observations)
 
 ### P1 — High Impact (OOM, ANR, Leaks, Cold-Start Blocking)
 1. **Unbounded full-res decode & 9 concurrent full-image buffers in PRNU sanitizer** — `cv/prnu/PrnuSanitizerEngine.kt:222,240-242,270-272,280-292,319,346-351,380,427-434`. Peak ~31 B/px (~372 MB at 12 MP; ~1.49 GB at 48 MP) because intermediates stay alive until `finally`. Fix: enforce admission cap and release `origRgba`, `srcBmp`, `purifiedBmp`, `rgbaMat`, `intermediateMat`, `remappedMat`, and `encodedBuf` immediately after their last use.
@@ -63,7 +77,7 @@ Evidence levels follow `AGENTS.md`: `SOURCE VERIFIED`, `CODE VERIFIED`, `UNIT TE
 
 ---
 
-## 3. UI, UX, Accessibility & QR Functional Findings (Open, `SOURCE VERIFIED`)
+## 3. UI, UX, Accessibility & QR Functional Findings (original observations)
 
 ### P1 — Functional / Parity / Navigation Bugs
 1. **`autoRepair()` drops 5 of 7 repairs from `UiState` (and `undoAutoRepair()` is incomplete)** — `qr/ui/QrStudioViewModel.kt:823-866`, `qr/validation/AutoRepairEngine.kt:34-135`. Quiet zone, eye style, module scale, logo scale, gradients, data colors, `allowTransparent`, `imageDataScale`, and module shape are not mapped back into `UiState`, so the next edit silently reverts them. Also re-encodes with `design.recommendedGenerationMode` instead of caller's selected `GenerationMode`.
@@ -98,5 +112,5 @@ Evidence levels follow `AGENTS.md`: `SOURCE VERIFIED`, `CODE VERIFIED`, `UNIT TE
 
 ## 5. Verification Status & Limitations
 
-- Findings in Sections 2–4 are `SOURCE VERIFIED` (read-only audit; not modified or benchmarked in this pass).
+- Sections 2–4 describe the original source review. See the follow-up table for subsequent implementation work.
 - Physical device verification, TalkBack testing, and remote GitHub Actions CI are `NOT VERIFIED` here (`gh` is not installed on `PATH`).

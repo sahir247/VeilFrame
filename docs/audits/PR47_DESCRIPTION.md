@@ -1,15 +1,22 @@
-# PR #47: VeilFrame v2.3.2 — Workspace Integrity, Streaming Motion Lab, Opaque Edge-Reveal Navigation, PDF/Office & Security Hardening
+# PR 47 · VeilFrame 2.3.2 for Android
 
-> **Suggested PR Title:** `feat(android): harden workspace integrity, predictive back edge-reveal, streaming Motion Lab, security & v2.3.2 (minSdk 33)`
+[Changes and checks](https://github.com/sahir247/VeilFrame/pull/47) · [Release notes](../../RELEASE_NOTES.md) · [Audit ledger](WORKSPACE_INTEGRITY_AUDIT_2026_11.md) · [Remediation matrix](PR47_REMEDIATION_MATRIX.md)
 
-## ⚠️ Breaking Change: Minimum Android Version Raised to API 33 (Android 13+)
+**Android 13 (API 33) is the new minimum.** The source moves from 2.3.1 (231) to 2.3.2 (232), targets API 36 and compiles against API 37. Production APKs target ARM64. Android 8 through 12L cannot install this upgrade.
 
-- **`minSdk` raised from `26` (Android 8.0) to `33` (Android 13)** (`targetSdk = 36`).
-- **App version bumped:** `versionCode` `231 -> 232`, `versionName` `"2.3.1" -> "2.3.2"` (`android/app/build.gradle.kts`, `README.md`, `RELEASE_NOTES.md`).
-- Devices on Android 8–12 (API 26–32) can no longer install upgrades from v2.3.2 onward.
-- Ed25519 manifest verification now uses the platform `java.security` `Ed25519` provider natively available on API 33+, removing legacy `< 33` compatibility shims.
+## Final review areas
 
----
+| Area | Current behaviour | Regression check |
+| --- | --- | --- |
+| HTML selection | **Open HTML** selects one HTML, HTM or XHTML file. **Choose linked files** is independent. | Try both file-manager and PDF Studio entry points. Cancel a replacement. Try an image, a renamed text file and a provider returning the wrong MIME type. Confirm only web documents can become the main input. |
+| HTML rendering | Viewer and PDF Studio share the imported document. Files start offline. JavaScript and HTTPS have independent controls. | Test embedded and selected images, an offline script, a blocked request, the PNG confirmation and a missing stylesheet. Switch files after granting HTTPS. Check it starts off again. |
+| PDF output | Direct preview and export share A4 or US Letter settings. The limit is 50 pages. PNG and JPEG page files use 8 MiB strips with limits of 72 MP and 10,240 px per edge. WebP uses a whole bitmap capped at 40 MP and 8192 px. | Check different content on consecutive pages, explicit breaks, a 51-page rejection, rotated pages with fractional dimensions, mixed sizes, failed writes and cancellation. Verify that clearing Rotate disables export. |
+| QR Studio | Swipe between tabs. ASCII offers Letter and Plain `##`. ASCII Image has Auto and locked manual protection. Default ASCII size is 2048 px. | Drag a slider without changing tabs. Switch from ASCII Image to Letter. Try static WebP and animated files separately. Decode the exported PNG and each animation frame against the original content. |
+| Document Scanner | Stable readings submit immediately. Otherwise the decision window is 250 ms. Explicit poor focus or exposure prompts a retry. Capture and processing take additional time. | Check fine print, torch changes, zoom, double taps and Back. Rotate in both directions, hold to compare and switch pages during optional Deep Unblur. A failed edit must leave the last successful render intact. |
+| Video and Motion Lab | Trim pauses the workspace player even during buffering. Dismissing the tool leaves playback paused. Motion Lab offers source and result playback. | Listen for overlapping audio. Seek to the beginning, background and resume, cancel a slow import, then double-tap Save. Verify source replacement and audio timing. |
+| Sensor-noise processing | VeilNet uses a 1024 px Vulkan core and 32 px halo. A GPU failure can retry on CPU with a core of at most 480 px. A native CPU fallback should run once. | Check initialization failure, a software Vulkan adapter, cancellation and low memory. A skipped neural pass must be reported. Attribution can still succeed. |
+
+See the [runtime and preview audit](PR47_DEEP_AUDIT_2026_12_28.md) and [later runtime and UI findings](FULL_SCALE_RUNTIME_UI_UX_AUDIT_2026_12_28.md). Application code for the final HTML changes is recorded in [cbb7c1a](https://github.com/sahir247/VeilFrame/commit/cbb7c1a2c73da38b7a1f563d3d47c1e051e9dae2) and [7ebfc87](https://github.com/sahir247/VeilFrame/commit/7ebfc874b771797b65ef26bf22a0df6f3a3b18ee).
 
 ## Summary of Changes Since `main` (`1645a94`)
 
@@ -20,7 +27,7 @@
 - Added `PredictiveBackDeviceTest` hardware `PixelCopy` instrumentation verification covering both standard animation scale (`1.0`) and CI reduced-motion (`disable-animations: true`).
 
 ### 2. Motion Lab Streaming Timing, Unbypassable Disk Budget & Dynamic UI
-- **Streaming Timing Plan (`MotionLabTimingContract`):** Replaced eager multi-million-element `ArrayList<List<Double>>` and boxed `Long` allocations inside `plan()` with `AbstractList`-backed `VfrStreamingFractionMatrix`, `CfrStreamingFractionMatrix`, and `LazyVfrPresentationList` views plus `forEachPairFraction` / `requiresArbitraryTimestep()`, supporting uncapped duration up to `MAX_DURATION_S = 21_600` (6h) / `MAX_FRAMES = 500_000` without OOM.
+- **Streaming Timing Plan (`MotionLabTimingContract`):** Replaced eager multi-million-element `ArrayList<List<Double>>` and boxed `Long` allocations inside `plan()` with `AbstractList`-backed `VfrStreamingFractionMatrix`, `CfrStreamingFractionMatrix`, and `LazyVfrPresentationList` views plus `forEachPairFraction` / `requiresArbitraryTimestep()`, supporting plans up to `MAX_DURATION_S = 21_600` (6h) / `MAX_FRAMES = 500_000` without allocating an entry per output frame.
 - **Unbypassable Upfront Storage Gate (`MotionLabDiskBudget`, `MotionLabController`, `VeilFrameProcessingService`):** Estimates target bitrate, encoded track size, audio mux coexistence, and optional input cache staging (`estimateJobWorkspaceBytes`), enforcing `requireUpfrontJobFit` (`free >= estimated + 256 MiB`) before launching or executing jobs—even when the user checks "Do not show again" on the `> 30s` duration warning (`WARN_DURATION_S = 30`).
 - **Native Zero-Copy Pipe & Hardware Encode:** Direct `ByteBuffer` JNI transport (`MotionLabRawFramePipe`), proportional `1920px` long-edge cap for both RIFE and Optical Flow, VFR-preserving muxing (`MotionLabVfrMux`), and `MediaCodec` AVC hardware encoding (`MotionLabHardwareEncoder`) with software fallback.
 - **UI & Cadence Decoupling:** Target rate selection (`MotionLabCadencePlanner`: dynamic CFR target / 2x / 4x capped at 120 fps, VFR aware) stays independent of method switches; progress UI sits above the run/cancel button with cancellation confirmation and single Result card.
@@ -39,14 +46,9 @@
 - **PDF & Office Rendering:** Mixed Base14 / contextual embedded font shaping, overlapping CMYK transparency groups, complex widget appearances (`PdfWidgetAppearance`), bundled SIL/Apache metric-compatible fonts (`Carlito`, `Caladea`, `Liberation Sans`), inherited PowerPoint styles (`PptxInheritedStyle`), SmartArt adaptive rule solver, uncached XLSX formula tolerance, and `JPEGFactory` PPTX PDF export.
   - *Honest parity note:* PowerPoint rendering remains a bounded subset; earlier phase-23/27 captures against Microsoft PowerPoint 16.0 showed remaining pixel deltas (e.g., ~4.30% and ~6.82% on the reference deck).
 
-### 5. Architecture Modularization & Lint Hygiene
-- Refactored monolithic UI/domain files behind their facades:
-  - `MainActivity.kt`: `543` lines (previously `2,014`)
-  - `MainNavigationController.kt`: `949` lines (previously `1,343`)
-  - `OfficeConverter.kt`: `227` lines (previously `3,319`)
-  - `QrStudioController.kt`: `589` lines (previously `3,104`; dead `QrStudioFragment` removed)
-  - `VideoStudioController.kt`: `883` lines (previously `3,086`)
-- Extracted hardcoded XML strings, resolved structural/KTX/resource lint issues, reducing `:app:lintDebug` to **0 errors / 1,162 warnings** (down from ~3,799).
+### 5. UI and runtime
+
+The Compose screens share responsive controls. Scanner Back handling, touch targets, semantic labels and narrow layouts received follow-up fixes. Runtime updates bound document image decoding, reduce repeated photo and video allocations, defer Office font loading, and cache HTML network inspection. The active Android dependencies are listed in the [build matrix](../guides/runtime-optimization-and-dependency-matrix.md).
 
 ### 6. CI Workflow Updates (`.github/workflows/build-opencv-sdk.yml`)
 - Updated `reactivecircus/android-emulator-runner@v2` from `api-level: 30` to `api-level: 33` to match `minSdk = 33`.
@@ -54,7 +56,15 @@
 
 ---
 
-## Verification Evidence
+## Focused checks on 28 December 2026
+
+- A local Kotlin harness compiled the HTML viewer and PDF input panel using Android APIs and stand-ins for surrounding app UI. Nineteen HTML, network policy, PDF and input-state checks passed with the original 4,854,193-byte QR gallery present. Ten release-asset contract tests and the CV governance script passed separately.
+- Chromium exercised the original gallery offline and printed three A4 pages. The follow-up gallery exposed seven 2048 px PNGs. ZXing and WeChat returned the project URL from all seven at full resolution. At 128 px, the ⅓ image sample failed in ZXing. The Kotlin image helper recovered all seven PNG files byte-for-byte.
+- The [Android HTML rendering tests](../../android/app/src/androidTest/java/com/veilframe/app/pdf/operations/HtmlRenderingDeviceTest.kt) check distinct page content, disabled scripts, blocked requests and excessive page counts. Desktop Chromium and local Kotlin checks do not establish Android WebView or physical-camera behaviour.
+
+## Earlier build and hardware evidence
+
+The figures below were recorded before the later QR, viewer, runtime and scanner commits. Keep them as historical evidence. Use the checks and device results for the revision being reviewed to decide readiness.
 
 ### Clean Local Build, Lint, Governance & JVM Suite
 - **`.\gradlew.bat clean :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon`:**
@@ -74,6 +84,9 @@
 
 ---
 
-## Pre-Merge & Release Checklist
-- **Remote CI:** Remote GitHub Actions workflows (`ci.yml`, `build-opencv-sdk.yml`) must pass on the pushed final commit SHA before merging PR #47 (`NOT VERIFIED` locally until pushed and observed).
-- **Release Signing (`android/update.json`):** `android/update.json` remains cryptographically signed for `2.3.1` (`231`); do not hand-edit without `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` (re-signed automatically when releasing `v2.3.2`). Note model downloads (`RifeModelRegistry`, `RembgModel`) remain intentionally pinned to `@v2.3.1` artifacts.
+## Pre-merge and release checklist
+
+- [ ] Review [checks for the current PR revision](https://github.com/sahir247/VeilFrame/pull/47/checks). Check the Android ARM64 job, custom OpenCV SDK build and connected tests, dependency compatibility, the release pipeline and aggregate CodeQL separately. Skipped or superseded work supplies no passing result.
+- [ ] Exercise the hardware checks above and record the build revision, device, API and test results. The emulator cannot establish physical focus, Vulkan throughput or thermal behaviour.
+- [ ] Verify provenance and distribution terms for `Deblurring_0209_BCHW.tflite` before publishing. The [asset commit](https://github.com/sahir247/VeilFrame/commit/c9118af8c749423258e12b6d6a96c44702fd6557) records inclusion. The checked-in notices do not identify its source or terms.
+- [ ] Verify the signed ARM64 package, optional downloads, upgrade from the last release, signed manifest and checksums. The checked-in [update manifest](../../android/update.json) remains on signed 2.3.1 until release automation publishes the successor.

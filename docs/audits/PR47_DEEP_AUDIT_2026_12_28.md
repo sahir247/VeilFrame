@@ -4,6 +4,10 @@
 
 The review compared the branch against `1645a942` on main and traced selected high-impact paths through UI callbacks, native work, cancellation, storage, and result handoff. Of 1,275 paths in that diff, 1,072 were under Android. This is a targeted audit. The [ledger](WORKSPACE_INTEGRITY_AUDIT_2026_11.md) and [matrix](PR47_REMEDIATION_MATRIX.md) retain their existing findings and acceptance criteria. Each row below describes a separate trigger found in this pass. The code is patched. Device acceptance remains open.
 
+## Subsequent changes
+
+This report records the earlier review. The [follow-up audit](FULL_SCALE_RUNTIME_UI_UX_AUDIT_2026_12_28.md) tracks later fixes. The [PR overview](PR47_DESCRIPTION.md) covers the current HTML picker, viewer, PNG download prompt, QR styles, video playback and scanner controls. Earlier counts and device observations apply to their own revisions.
+
 ## Backend findings
 
 | Impact | How to trigger it on the reviewed revision | Change and regression check |

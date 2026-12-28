@@ -2887,3 +2887,9 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 [Reproduction steps, source paths and test scope](PR47_DEEP_AUDIT_2026_12_28.md) cover the Extract Pages parser and source identity, empty rotation, scanner render completion and per-page Deep Unblur, Motion Lab source inspection and gallery writes, and VeilNet initialization fallback. File-backed PNG/JPEG export now uses bounded strips. Added preview coverage across PDF tools and Motion Lab. Status is PATCHED. No existing finding is promoted. Android hardware acceptance and checks on the new commit remain separate.
 
 - **VeilNet device test correction, 2026-12-28.** The 517 × 503 seam fixture now actually splits into tiles. The test rejects failed inference and checks neural execution directly. Benchmarks report the configured backend after retry. All 12 MP workloads remain. [Host checks and pending device validation](PR47_DEEP_AUDIT_2026_12_28.md#native-test-coverage) are recorded separately.
+
+### 2026-12-28 — Final Android document and media review
+
+The [updated matrix](PR47_REMEDIATION_MATRIX.md#2026-12-28--html-intake-export-and-interaction-follow-up) and [PR overview](PR47_DESCRIPTION.md) record the HTML-only picker, separate assets, viewer, PNG prompt, PDF pagination, QR output, playback ownership and scanner review. The [runtime follow-up](FULL_SCALE_RUNTIME_UI_UX_AUDIT_2026_12_28.md) maps subsequent changes to the original source findings. The [documentation index](../README.md) maps the frozen calibration references without rewriting their recorded hashes.
+
+The local HTML harness and release contract tests cover selected paths. CI results apply to their tested commits. Hardware verification, signed release evidence and the remaining partial findings stay separate.

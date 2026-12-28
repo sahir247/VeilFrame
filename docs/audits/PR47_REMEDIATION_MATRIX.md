@@ -782,3 +782,14 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ## 2026-12-28 — Follow-up on Android exports and previews
 
 The [targeted audit](PR47_DEEP_AUDIT_2026_12_28.md) records new triggers, patched paths, host evidence and outstanding device tests. Existing matrix classifications stay unchanged. Recheck clipped rendering with `PdfPageRasterDeviceTest`, scanner edit failure after page switches, Motion Lab playback and gallery writes, and the native CPU fallback on the updated APK.
+
+## 2026-12-28 — HTML intake, export and interaction follow-up
+
+| Flow | Change | Verification boundary |
+| --- | --- | --- |
+| Open HTML | Both entry points request one HTML or XHTML document. Linked assets have their own selection. Provider names and types are checked before reading the main file. | The focused suite includes ignored filters, misleading extensions, uppercase HTM, extensionless HTML, invalid bytes and partial selection state. Run file-manager selection and cancellation on Android. |
+| HTML viewer and PDF | Script and HTTPS controls, paginated output and embedded PNG confirmation | Host checks cover local decoding and page coverage. Android WebView and save-picker behaviour require connected coverage. |
+| QR and video | ASCII images replace TXT output. Image selection and playback ownership are separate from the main previews. | Check camera readability, downloads, seeking, backgrounding and audio on hardware. |
+| Scanner | Rotate and compare, per-page rendering, capture feedback and Back handling | Check physical autofocus, dim-light retries and page switching during processing. |
+
+The [PR overview](PR47_DESCRIPTION.md) separates current checks from historical device evidence. The [documentation index](../README.md) resolves archived calibration references. Existing partial findings retain their status.
