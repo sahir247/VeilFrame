@@ -39,6 +39,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -465,6 +467,7 @@ private fun ImageStudioBatchStrip(
                     modifier = Modifier
                         .size(52.dp)
                         .clip(RoundedCornerShape(12.dp))
+                        .semantics { this.selected = selected }
                         .clickable(enabled = !state.isProcessing) { callbacks.onSelectIndex(thumb.index) },
                 ) {
                     if (safeThumb != null) {
@@ -693,12 +696,12 @@ private fun ImageStudioOutputSection(
             modifier = Modifier.animateContentSize(modeMotion.defaultSpatialSpec()),
         ) { isTarget ->
             if (!isTarget) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(state.qualityLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        Text(state.qualityReadout, style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                    }
-                    if (!state.format.equals("PNG", ignoreCase = true)) {
+                if (!state.format.equals("PNG", ignoreCase = true)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(state.qualityLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                            Text(state.qualityReadout, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        }
                         Slider(
                             state = qualityState,
                             onValueChange = {

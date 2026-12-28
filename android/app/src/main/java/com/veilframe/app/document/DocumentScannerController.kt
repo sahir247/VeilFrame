@@ -469,6 +469,14 @@ class DocumentScannerController(
         }, ContextCompat.getMainExecutor(activity))
     }
 
+    val isCameraOpen: Boolean get() = uiState.isCameraOpen
+
+    fun handleBackPressed(): Boolean {
+        if (!uiState.isCameraOpen) return false
+        closeCameraViewfinder()
+        return true
+    }
+
     fun closeCameraViewfinder() = closeCameraViewfinder(refreshUi = true)
 
     private fun closeCameraViewfinder(refreshUi: Boolean) {

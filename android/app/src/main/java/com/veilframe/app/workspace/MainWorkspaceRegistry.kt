@@ -588,6 +588,11 @@ class MainWorkspaceRegistry(
     fun handleToolBackPressed(screen: ScreenState? = currentScreenOrNull()): Boolean {
         return when (screen) {
             ScreenState.BACKGROUND_REMOVER -> isBackgroundRemoverControllerInitialized && backgroundRemoverController.handleBackPressed()
+            ScreenState.DOCUMENT_SCANNER_ENTRY,
+            ScreenState.DOCUMENT_SCANNER_CAMERA,
+            ScreenState.DOCUMENT_SCANNER_PAGES,
+            ScreenState.DOCUMENT_SCANNER_EDITOR,
+            ScreenState.DOCUMENT_SCANNER_EXPORT -> isDocScannerControllerInitialized && docScannerController.handleBackPressed()
             ScreenState.PDF_QUICK_TOOL -> (getActiveToolWorkContract(screen) as? PdfQuickToolController)
                 ?.handlePlacementBack() == true
             ScreenState.QR_STUDIO -> isQrStudioControllerInitialized && qrStudioController.handleBackPressed()
@@ -598,6 +603,15 @@ class MainWorkspaceRegistry(
     fun canHandleInnerToolBack(): Boolean {
         val current = currentScreenOrNull() ?: return false
         if (current == ScreenState.BACKGROUND_REMOVER && isBackgroundRemoverControllerInitialized && backgroundRemoverController.isRefineMode) {
+            return true
+        }
+        if ((current == ScreenState.DOCUMENT_SCANNER_ENTRY ||
+                current == ScreenState.DOCUMENT_SCANNER_CAMERA ||
+                current == ScreenState.DOCUMENT_SCANNER_PAGES ||
+                current == ScreenState.DOCUMENT_SCANNER_EDITOR ||
+                current == ScreenState.DOCUMENT_SCANNER_EXPORT) &&
+            isDocScannerControllerInitialized && docScannerController.isCameraOpen
+        ) {
             return true
         }
         if (current == ScreenState.PDF_QUICK_TOOL) {

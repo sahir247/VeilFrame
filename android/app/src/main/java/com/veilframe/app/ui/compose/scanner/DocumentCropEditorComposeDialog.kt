@@ -254,7 +254,7 @@ private fun DocumentCropEditorScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 6.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(androidx.compose.ui.graphics.Color(0xFF121212)),
+                    .background(MaterialTheme.colorScheme.scrim),
             ) {
                 AndroidView(
                     factory = { ctx ->

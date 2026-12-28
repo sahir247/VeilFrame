@@ -32,7 +32,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -559,6 +561,7 @@ private fun ExportInspectionPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -709,5 +712,6 @@ private fun exportIconFor(item: LibraryExportRow): Int = when {
 private fun formatShortDate(millis: Long): String {
     if (millis <= 0L) return stringResource(R.string.vf_lib_unknown_date)
     val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
-    return SimpleDateFormat("d MMM · HH:mm", locale).format(Date(millis))
+    val formatter = remember(locale) { SimpleDateFormat("d MMM · HH:mm", locale) }
+    return formatter.format(Date(millis))
 }

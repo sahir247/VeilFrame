@@ -423,34 +423,39 @@ private fun QualityMetricsSection(state: ImageQualityUiState) {
             )
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 state.metrics.forEachIndexed { idx, metric ->
-                    SegmentedListItem(
-                        onClick = {},
-                        enabled = false,
-                        shapes = ListItemDefaults.segmentedShapes(index = idx, count = state.metrics.size),
-                        colors = ListItemDefaults.colors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            disabledContentColor = MaterialTheme.colorScheme.onSurface,
-                            disabledLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            disabledSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            disabledTrailingContentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        trailingContent = {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = ListItemDefaults.segmentedShapes(index = idx, count = state.metrics.size).shape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = metric.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = metric.summary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Text(
                                 text = metric.scoreText,
                                 style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
-                        },
-                        supportingContent = {
-                            Text(
-                                text = metric.summary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                    ) {
-                        Text(metric.title, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
                 }
             }

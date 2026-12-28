@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -62,6 +63,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -358,7 +360,7 @@ fun MediaCleanerScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp),
+                                .heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_folder_pick),
@@ -380,7 +382,7 @@ fun MediaCleanerScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 40.dp),
+                                .heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_file_pick),
@@ -481,7 +483,7 @@ fun MediaCleanerScreen(
                                 checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 48.dp)
                                 .semantics { role = Role.RadioButton },
                         ) {
                             Text(
@@ -586,6 +588,8 @@ fun MediaCleanerScreen(
                             )
                         }
                         VfExpressiveReveal(visible = !state.bundleFullDepth) {
+                            val decreaseDepthDesc = stringResource(R.string.vf_cl_decrease_depth_cd)
+                            val increaseDepthDesc = stringResource(R.string.vf_cl_increase_depth_cd)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
@@ -596,7 +600,10 @@ fun MediaCleanerScreen(
                                     enabled = !isBusy && state.bundleCustomDepth > 1,
                                     shapes = ButtonDefaults.shapes(),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                                    modifier = Modifier.heightIn(min = 36.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .widthIn(min = 48.dp)
+                                        .semantics { contentDescription = decreaseDepthDesc },
                                 ) { Text("−") }
                                 Text(
                                     text = "${state.bundleCustomDepth}",
@@ -608,7 +615,10 @@ fun MediaCleanerScreen(
                                     enabled = !isBusy && state.bundleCustomDepth < 100,
                                     shapes = ButtonDefaults.shapes(),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                                    modifier = Modifier.heightIn(min = 36.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .widthIn(min = 48.dp)
+                                        .semantics { contentDescription = increaseDepthDesc },
                                 ) { Text("+") }
                             }
                         }

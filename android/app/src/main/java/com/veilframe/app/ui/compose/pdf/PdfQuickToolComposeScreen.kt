@@ -27,6 +27,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -36,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.veilframe.app.pdf.PdfPageSequenceParser
 import com.veilframe.app.pdf.PdfPagePreset
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -167,10 +169,26 @@ fun PdfQuickToolComposeScreen(
                         )
                     }
 
-                    // No placeholder pages or previous document controls during inspection.
+                    // Show explicit inspection progress instead of leaving a blank pane.
                     if (!state.isSourceReady && state.primaryPdfUri != null &&
                         state.mode != QuickMode.DOC_TO_PDF
-                    ) return@Column
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            LoadingIndicator(modifier = Modifier.size(40.dp))
+                            Text(
+                                text = stringResource(R.string.vf_pdf_inspecting_source),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        return@Column
+                    }
 
                     val previewSource = when (state.mode) {
                         QuickMode.COMPRESS, QuickMode.LOCK, QuickMode.METADATA -> true

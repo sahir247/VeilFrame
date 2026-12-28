@@ -507,7 +507,9 @@ fun SettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = if (onTapUpdateStatus != null) {
-                                            Modifier.clickable { onTapUpdateStatus() }
+                                            Modifier
+                                                .heightIn(min = 48.dp)
+                                                .clickable(role = Role.Button) { onTapUpdateStatus() }
                                         } else {
                                             Modifier
                                         },
@@ -529,7 +531,7 @@ fun SettingsScreen(
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 38.dp),
+                                            .heightIn(min = 48.dp),
                                     ) {
                                         Text(stringResource(R.string.vf_settings_repair), style = MaterialTheme.typography.labelLarge)
                                     }
@@ -539,7 +541,7 @@ fun SettingsScreen(
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 38.dp),
+                                            .heightIn(min = 48.dp),
                                     ) {
                                         Text(stringResource(R.string.vf_settings_update), style = MaterialTheme.typography.labelLarge)
                                     }

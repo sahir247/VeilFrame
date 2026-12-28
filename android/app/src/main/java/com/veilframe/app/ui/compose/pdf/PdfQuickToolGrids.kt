@@ -388,6 +388,25 @@ internal fun PdfPageSelectionGrid(
                     } else {
                         Icon(painterResource(R.drawable.ic_pdf_file), null, Modifier.size(22.dp))
                     }
+                    if (marked) {
+                        Surface(
+                            color = if (isDeleteMode) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                            contentColor = if (isDeleteMode) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .size(24.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(if (isDeleteMode) R.drawable.ic_delete else R.drawable.ic_check_circle),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
                     Surface(
                         color = when {
                             marked && isDeleteMode -> MaterialTheme.colorScheme.error

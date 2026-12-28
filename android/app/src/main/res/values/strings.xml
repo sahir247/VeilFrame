@@ -1431,4 +1431,10 @@
     <string name="vf_pdf_to_img_est_size">Largest selected page output: %1$d × %2$d px (%3$.1f MP)</string>
     <string name="vf_pdf_to_img_annot_note">Uses Android’s PDF renderer to preserve vector clipping. Comments, highlights, and filled form appearances may not appear in exported images.</string>
     <string name="vf_pdf_to_img_saved_toast">Saved %1$d of %2$d images to %3$s</string>
+    <string name="vf_cl_decrease_depth_cd">Decrease folder depth</string>
+    <string name="vf_cl_increase_depth_cd">Increase folder depth</string>
+    <string name="vf_ds_compare_before">Show before</string>
+    <string name="vf_ds_compare_after">Show after</string>
+    <string name="vf_pdf_inspecting_source">Inspecting document…</string>
+    <string name="vf_md_toc_empty">No headings found in this document.</string>
 </resources>

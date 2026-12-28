@@ -215,7 +215,7 @@ internal fun BackgroundRemoverComposeScreen(
                     }
                 } else {
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                        val controlsMaxHeight = maxOf(260.dp, maxHeight * 0.44f)
+                        val controlsMaxHeight = if (maxHeight < 520.dp) maxHeight * 0.48f else maxOf(260.dp, maxHeight * 0.44f)
                         Column(
                             modifier = Modifier.fillMaxSize(),
                         ) {

@@ -602,6 +602,24 @@ private fun ScannerPreviewCard(
             modifier = Modifier.fillMaxSize(),
         )
 
+        // Accessible click-toggle alternative to hold-to-compare for TalkBack and switch access
+        FilledTonalButton(
+            onClick = { cb.onPreviewCompare(!state.showingBefore) },
+            shapes = ButtonDefaults.shapes(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp)
+                .heightIn(min = 48.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    if (state.showingBefore) R.string.vf_ds_compare_after else R.string.vf_ds_compare_before,
+                ),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+
         // Hold-to-compare "Before" pill badge
         AnimatedVisibility(
             visible = state.showingBefore,
