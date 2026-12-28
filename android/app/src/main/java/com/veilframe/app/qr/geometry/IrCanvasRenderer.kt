@@ -180,6 +180,7 @@ object IrCanvasRenderer {
                     }
                 }
             }
+            is AsciiGridNode -> node.withImage { renderNode(it, canvas, paint, frameIndex, masks) }
             is ImageNode -> {
                 val bmp = node.bitmap
                 if (bmp != null && !bmp.isRecycled) {

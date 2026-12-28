@@ -28,6 +28,31 @@ object ResampleGeometryBuilder {
 
         val defs = mutableListOf<String>()
         val masks = mutableMapOf<String, QrMaskDefinition>()
+        val ascii = design.resampleStyle.asciiProtection
+        if (ascii != null) {
+            val frames = design.imageSource.animatedFrames
+            val source = pixelSource ?: design.imageSource.bitmap?.let(::BitmapPixelSource)
+            if (!frames.isNullOrEmpty() || source != null) {
+                fun grid(pixels: PixelSource) = AsciiGridNode(
+                    matrix, pixels, design.imageSource, ascii, geometry, design.outputSize,
+                )
+                nodes.add(RectNode(0f, 0f, width, height, fill = Color.WHITE))
+                if (!frames.isNullOrEmpty()) {
+                    nodes.add(AnimatedGroupNode(
+                        frameNodes = frames.map { listOf(grid(BitmapPixelSource(it))) },
+                        frameDelaysMs = design.imageSource.frameDelaysMs ?: List(frames.size) { 100 },
+                    ))
+                } else {
+                    nodes.add(grid(checkNotNull(source)))
+                }
+                VeilIconPipeline.appendIconNodes(
+                    nodes = nodes, defs = defs, design = design, ox = ox, oy = oy,
+                    qrPixelSize = n * mSize, masks = masks,
+                )
+                return QrGeometryIr(width, height, defs = defs, masks = masks, rootNodes = nodes)
+            }
+        }
+
         val cornerRadius = design.resampleStyle.backdropCornerRadius
         val backdropPath = if (cornerRadius > 0f) {
             android.graphics.Path().apply {

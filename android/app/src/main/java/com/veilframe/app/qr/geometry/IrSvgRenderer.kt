@@ -157,6 +157,7 @@ object IrSvgRenderer {
                 if (node.transform != null) sb.append(" transform=\"").append(node.transform).append("\"")
                 sb.append(" />\n")
             }
+            is AsciiGridNode -> node.withImage { renderNode(it, sb, indent) }
             is ImageNode -> {
                 val base64 = node.base64Data ?: node.bitmap?.let { bitmapToBase64(it) } ?: ""
                 val href = if (base64.startsWith("#")) base64 else "data:image/png;base64,$base64"

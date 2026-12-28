@@ -13,6 +13,7 @@ import com.veilframe.app.qr.QrGenerator
 import com.veilframe.app.qr.QrRenderResult
 import com.veilframe.app.qr.error.QrError
 import androidx.annotation.VisibleForTesting
+import com.veilframe.app.qr.model.firstReadableAscii
 import com.veilframe.app.qr.model.ImageSource
 import com.veilframe.app.qr.model.QrDesign
 import com.veilframe.app.qr.model.QrFrame
@@ -373,7 +374,7 @@ object QrExporter {
         )
         rasterBmp.recycle()
 
-        return if (!report.isScanReady && !report.validationSkipped) {
+        return if (!isVerified(report, targetContent)) {
             QrError.Validation.ScanabilityFailed(
                 report.warnings.firstOrNull() ?: "Strict scanability validation failed",
                 report.warnings
@@ -461,18 +462,23 @@ object QrExporter {
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
         val mode = QrGenerator.defaultModeFor(design)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
-        val svgData = try {
-            SvgExporter.generateSvg(matrix, effectiveDesign)
-        } catch (t: Throwable) {
-            return@withContext QrOutputResult.Failure(
-                QrError.Rendering.SvgRenderFailed(t.message ?: "SVG generation failed", t)
-            )
-        }
-        val validationErr = validateSvgScanability(svgData, effectiveDesign, matrix, content)
-        if (validationErr != null) {
-            return@withContext QrOutputResult.Failure(validationErr)
-        }
-        saveSvgStringTyped(context, svgData)
+        effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
+            attempt = { candidate ->
+                currentCoroutineContext().ensureActive()
+                val svgData = try {
+                    SvgExporter.generateSvg(matrix, candidate)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    return@withContext QrOutputResult.Failure(
+                        QrError.Rendering.SvgRenderFailed(t.message ?: "SVG generation failed", t)
+                    )
+                }
+                val validationErr = validateSvgScanability(svgData, candidate, matrix, content)
+                if (validationErr != null) QrOutputResult.Failure(validationErr)
+                else saveSvgStringTyped(context, svgData)
+            },
+            retry = { it is QrOutputResult.Failure && it.error is QrError.Validation.ScanabilityFailed },
+        )
     }
 
     /**
