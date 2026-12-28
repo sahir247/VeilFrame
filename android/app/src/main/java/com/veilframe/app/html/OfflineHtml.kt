@@ -245,7 +245,7 @@ internal class OfflineHtml(
             }
             val base = lastSegment?.takeIf { it.isNotEmpty() && '/' !in it && '\\' !in it && it != "." && it != ".." }
                 ?: return null
-            return resources[base]
+            return resources[base]?.takeIf { it.flat }
         }
     }
 }

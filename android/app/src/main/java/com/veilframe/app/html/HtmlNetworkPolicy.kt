@@ -6,6 +6,7 @@ internal data class ExternalNetworkInfo(
     val hosts: List<String> = emptyList(),
     val hasDynamicRequests: Boolean = false,
     val hasInsecureHttp: Boolean = false,
+    val missingFiles: List<String> = emptyList(),
 ) {
     val needed: Boolean get() = hosts.isNotEmpty() || hasDynamicRequests
 
@@ -43,17 +44,56 @@ internal object HtmlNetworkPolicy {
         """\b(?:fetch\s*\(|new\s+XMLHttpRequest\b|XMLHttpRequest\s*\(|new\s+WebSocket\b|new\s+EventSource\b|sendBeacon\s*\()"""
     )
     private val JS_URL_LITERAL_REGEX = Regex("""["'`]((?:https?:)?//[a-zA-Z0-9.-]+(?::\d+)?(?:/[^"'`\s]*)?)["'`]""")
-    private val JS_REMOTE_IMPORT_REGEX = Regex("""\bimport\s*\(\s*["'`]((?:https?:)?//[^"'`\s]+)["'`]""")
+    private val JS_IMPORT = Regex("""\b(?:import\s*(?:\(\s*)?|from\s*)["'`]([^"'`\r\n]+)["'`]""")
+    private val JS_FETCH_LITERAL = Regex("""fetch\s*\(\s*["']([^"']+)["']\s*[,)]""")
+
+    private fun scanCss(css: String, record: (String) -> Unit) {
+        fun scan(part: String) {
+            for (m in CSS_IMPORT_REGEX.findAll(part)) record(m.groupValues[1])
+            for (m in CSS_URL_REGEX.findAll(part)) record(m.groupValues[1])
+        }
+        var start = 0
+        while (true) {
+            val comment = css.indexOf("/*", start)
+            if (comment < 0) break
+            scan(css.substring(start, comment))
+            val end = css.indexOf("*/", comment + 2)
+            if (end < 0) return
+            start = end + 2
+        }
+        scan(css.substring(start))
+    }
+
+    private fun scanJs(js: String, record: (String) -> Unit): Boolean {
+        var dynamic = false
+        for (call in JS_DYNAMIC_REGEX.findAll(js)) {
+            val literal = JS_FETCH_LITERAL.matchAt(js, call.range.first)?.groupValues?.get(1)
+            if (literal == null) dynamic = true else record(literal)
+        }
+        if (dynamic) for (m in JS_URL_LITERAL_REGEX.findAll(js)) record(m.groupValues[1])
+        for (m in JS_IMPORT.findAll(js)) record(m.groupValues[1])
+        return dynamic
+    }
+
+    internal fun scanLinked(resource: HtmlDocument.Resource, record: (String) -> Unit): Boolean {
+        when (resource.mime) {
+            "text/css" -> scanCss(resource.bytes.toString(Charsets.UTF_8), record)
+            "text/javascript" -> return scanJs(resource.bytes.toString(Charsets.UTF_8), record)
+        }
+        return false
+    }
 
     fun detect(document: HtmlDocument): ExternalNetworkInfo {
         val hosts = linkedSetOf<String>()
         var dynamic = false
         var insecureHttp = false
 
-        fun recordUrl(raw: String) {
+        val missing = linkedSetOf<String>()
+        fun record(raw: String, owner: String) {
             val trimmed = raw.trim()
             if (trimmed.isEmpty() || trimmed.startsWith("#")) return
-            val lower = trimmed.lowercase()
+            // Avoid copying large embedded data URLs just to inspect their scheme.
+            val lower = trimmed.take(12).lowercase()
             if (lower.startsWith("data:") || lower.startsWith("blob:") ||
                 lower.startsWith("about:") || lower.startsWith("javascript:") ||
                 lower.startsWith("mailto:") || lower.startsWith("tel:") ||
@@ -66,32 +106,32 @@ internal object HtmlNetworkPolicy {
                     trimmed
                 }
                 lower.startsWith("//") && trimmed.length > 2 && trimmed[2] != '/' -> "https:$trimmed"
-                else -> return
+                else -> {
+                    if (missing.size <= HtmlLinkedFiles.MAX_FILES) {
+                        val path = HtmlLinkedFiles.path(trimmed, owner) ?: return
+                        if (path !in document.resources &&
+                            document.resources[path.substringAfterLast('/')]?.flat != true) missing.add(path)
+                    }
+                    return
+                }
             }
             val host = extractHost(normalized) ?: return
             if (host.endsWith(".invalid")) return
             if (hosts.size < MAX_HOSTS) hosts.add(host)
         }
 
+        fun recordUrl(raw: String) = record(raw, "")
         fun recordSrcset(raw: String) {
-            raw.split(',').forEach { candidate ->
-                val url = candidate.trim().substringBefore(' ').substringBefore('\t')
-                if (url.isNotEmpty()) recordUrl(url)
+            // A data URI can itself contain commas. Treat the URL as a non-space token.
+            var i = 0
+            while (i < raw.length) {
+                if (raw[i].isWhitespace() || raw[i] == ',') { i++; continue }
+                val start = i
+                while (i < raw.length && !raw[i].isWhitespace()) i++
+                val token = raw.substring(start, i)
+                recordUrl(token.trimEnd(','))
+                if (!token.endsWith(',')) while (i < raw.length && raw[i] != ',') i++
             }
-        }
-
-        fun scanCss(css: String) {
-            for (m in CSS_IMPORT_REGEX.findAll(css)) recordUrl(m.groupValues[1])
-            for (m in CSS_URL_REGEX.findAll(css)) recordUrl(m.groupValues[1])
-        }
-
-        fun scanJs(js: String) {
-            val hitDynamic = JS_DYNAMIC_REGEX.containsMatchIn(js)
-            if (hitDynamic) {
-                dynamic = true
-                for (m in JS_URL_LITERAL_REGEX.findAll(js)) recordUrl(m.groupValues[1])
-            }
-            for (m in JS_REMOTE_IMPORT_REGEX.findAll(js)) recordUrl(m.groupValues[1])
         }
 
         val html = document.markup
@@ -126,7 +166,7 @@ internal object HtmlNetworkPolicy {
                 if (!header.trimEnd().endsWith("/")) {
                     val close = html.indexOf("</script", i, ignoreCase = true)
                     val bodyEnd = if (close < 0) len else close
-                    if (!hasSrc) scanJs(html.substring(i, bodyEnd))
+                    if (!hasSrc && scanJs(html.substring(i, bodyEnd), ::recordUrl)) dynamic = true
                     i = if (close < 0) len else {
                         val closeGt = html.indexOf('>', close)
                         if (closeGt < 0) len else closeGt + 1
@@ -139,7 +179,7 @@ internal object HtmlNetworkPolicy {
                 if (!header.trimEnd().endsWith("/")) {
                     val close = html.indexOf("</style", i, ignoreCase = true)
                     val bodyEnd = if (close < 0) len else close
-                    scanCss(html.substring(i, bodyEnd))
+                    scanCss(html.substring(i, bodyEnd), ::recordUrl)
                     i = if (close < 0) len else {
                         val closeGt = html.indexOf('>', close)
                         if (closeGt < 0) len else closeGt + 1
@@ -153,7 +193,7 @@ internal object HtmlNetworkPolicy {
             val mayHaveStyle = rawAttrs.contains("style", ignoreCase = true)
             if (tagName !in URL_BEARING_TAGS && !mayHaveStyle) continue
             val attrs = parseAttrs(rawAttrs)
-            attrs["style"]?.let(::scanCss)
+            attrs["style"]?.let { scanCss(it, ::recordUrl) }
             when (tagName) {
                 "a", "area" -> Unit
                 "link" -> {
@@ -189,17 +229,15 @@ internal object HtmlNetworkPolicy {
             }
         }
 
-        for (resource in document.resources.values) {
-            when (resource.mime) {
-                "text/css" -> scanCss(resource.bytes.toString(Charsets.UTF_8))
-                "text/javascript" -> scanJs(resource.bytes.toString(Charsets.UTF_8))
-            }
+        for ((owner, resource) in document.resources) {
+            if (scanLinked(resource) { record(it, owner) }) dynamic = true
         }
 
         return ExternalNetworkInfo(
             hosts = hosts.toList(),
             hasDynamicRequests = dynamic,
             hasInsecureHttp = insecureHttp,
+            missingFiles = missing.toList(),
         )
     }
 

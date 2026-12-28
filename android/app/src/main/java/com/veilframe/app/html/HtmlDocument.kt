@@ -22,8 +22,12 @@ class HtmlDocument(
     val markup: String,
     val name: String = "document.html",
     val resources: Map<String, Resource> = emptyMap(),
+    internal val sourceUri: Uri? = null,
 ) {
-    class Resource(val mime: String, val bytes: ByteArray)
+    class Resource(val mime: String, val bytes: ByteArray, internal val flat: Boolean = true)
+
+    internal fun withResources(files: Map<String, Resource>) =
+        HtmlDocument(markup, name, files, sourceUri).also { it.ensureNetworkInfo() }
     val stem: String get() = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} _.-]"), "_")
         .trim(' ', '.').take(100).ifBlank { "document" }
     internal val markupBytes: ByteArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -40,7 +44,6 @@ class HtmlDocument(
 
     companion object {
         const val MAX_DOCUMENT = 24 * 1024 * 1024
-        private const val MAX_TOTAL = 40 * 1024 * 1024
         private val extensions = setOf("html", "htm", "xhtml")
         private val types = mapOf(
             "css" to "text/css", "js" to "text/javascript", "mjs" to "text/javascript",
@@ -49,6 +52,7 @@ class HtmlDocument(
             "woff" to "font/woff", "woff2" to "font/woff2", "ttf" to "font/ttf", "otf" to "font/otf",
             "json" to "application/json",
         )
+        internal fun assetMime(name: String): String? = types[name.substringAfterLast('.', "").lowercase()]
         val pickerTypes get() = arrayOf("text/html", "application/xhtml+xml")
         internal val assetTypes get() = (types.values + "application/javascript").distinct().toTypedArray()
 
@@ -67,7 +71,7 @@ class HtmlDocument(
         }
 
         internal suspend fun attachAssets(context: Context, page: HtmlDocument, uris: List<Uri>): HtmlDocument {
-            require(uris.size in 1..64) { "Choose up to 64 linked files." }
+            require(uris.size in 1..HtmlLinkedFiles.MAX_FILES) { "Choose up to 64 linked files." }
             return load(context, uris, page)
         }
 
@@ -101,13 +105,21 @@ class HtmlDocument(
                     }
                     Triple(uri, resolvedName, declaredSize)
                 }
-                val resources = mutableMapOf<String, Resource>()
-                var remaining = MAX_TOTAL - (page?.markupBytes?.size ?: 0)
+                val resources = page?.resources.orEmpty().toMutableMap()
+                val selected = mutableSetOf<String>()
+                var remaining = HtmlLinkedFiles.MAX_BYTES - (page?.markupBytes?.size ?: 0) -
+                    resources.values.sumOf { it.bytes.size }
                 var text = page?.markup.orEmpty()
                 for ((uri, name, declaredSize) in entries) {
                     ensureActive()
                     val isPage = page == null
-                    val limit = minOf(remaining, if (isPage) MAX_DOCUMENT else 12 * 1024 * 1024)
+                    if (!isPage) {
+                        require(selected.add(name) && '/' !in name && '\\' !in name) { "Duplicate or invalid file name." }
+                        remaining += resources.remove(name)?.bytes?.size ?: 0
+                        require(resources.size < HtmlLinkedFiles.MAX_FILES) { "Choose up to 64 linked files." }
+                    }
+                    val limit = minOf(remaining, if (isPage) MAX_DOCUMENT else HtmlLinkedFiles.MAX_FILE_BYTES)
+                    require(limit > 0) { "The page and its linked files exceed 40 MB." }
                     val hint = declaredSize.takeIf { it in 1L..limit.toLong() }?.toInt() ?: 0
                     val bytes = resolver.openInputStream(uri)?.use { readBounded(it, limit, hint) }
                         ?: throw IOException("Could not open $name")
@@ -116,11 +128,10 @@ class HtmlDocument(
                         text = decode(bytes)
                     } else {
                         val mime = requireNotNull(types[name.substringAfterLast('.').lowercase()]) { "Unsupported asset: $name" }
-                        require(name !in resources && '/' !in name && '\\' !in name) { "Duplicate or invalid asset name: $name" }
                         resources[name] = Resource(mime, bytes)
                     }
                 }
-                HtmlDocument(text, page?.name ?: entries.single().second, resources).also {
+                HtmlDocument(text, page?.name ?: entries.single().second, resources, if (page == null) uris.single() else page.sourceUri).also {
                     withContext(Dispatchers.Default) { it.ensureNetworkInfo() }
                 }
             }
