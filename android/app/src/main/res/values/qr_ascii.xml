@@ -1,0 +1,13 @@
+<resources>
+    <string name="vf_qr_ascii_style">ASCII</string>
+    <string name="vf_qr_ascii_auto">Auto</string>
+    <string name="vf_qr_ascii_protection">Solid center width and blend</string>
+    <string name="vf_qr_ascii_source">Choose a source image to turn it into character art. Auto starts at ⅓ to keep the most detail.</string>
+    <string name="vf_qr_ascii_manual">Locked for preview and export. Smaller centers reveal more artwork. Higher percentages blend characters toward the QR color.</string>
+    <string name="vf_qr_ascii_auto_hint">Auto starts at ⅓ and adds protection only when the code fails verification.</string>
+    <string name="vf_qr_ascii_trying">Checking the most detailed version first…</string>
+    <string name="vf_qr_ascii_level">Auto chose %1$s for this preview. The final size is checked again on export.</string>
+    <string name="vf_qr_ascii_failed">No level verified. Try a larger size, a different source or a smaller logo.</string>
+    <string name="vf_qr_ascii_palette">ASCII uses black and white. Adjust contrast and exposure in Style.</string>
+    <string name="vf_qr_ascii_shapes">ASCII keeps the position and timing patterns square. Change the solid center in Style.</string>
+</resources>

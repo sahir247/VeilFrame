@@ -164,6 +164,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val resampleDitherMode: ResampleDitherMode = ResampleDitherMode.FLOYD_STEINBERG,
         val resampleMinVersion: Int = 6,
         val resampleColoredDither: Boolean = false,
+        val asciiEnabled: Boolean = false,
+        val asciiProtection: AsciiProtection = AsciiProtection.AUTO,
         val backdropColor: Int? = null,
         val backdropCornerRadius: Float = 0.0f,
         val backdropImage: Bitmap? = null,
@@ -200,6 +202,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val isScanDetailsExpanded: Boolean = false,
         val isLowLight: Boolean = false
     ) {
+        val isAscii: Boolean get() = style == QrStyle.IMAGE_RESAMPLE && asciiEnabled
         val isLoading: Boolean get() = isRenderingPreview || isExporting
 
         fun hasUnsavedDraft(hasMedia: Boolean): Boolean {
@@ -375,6 +378,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun resolveEffectiveQuietZone(): Int {
         val s = _state.value
         if (s.quietZoneChoice != null) return s.quietZoneChoice
+        if (s.isAscii) return 4
         return when (s.generationMode) {
             GenerationMode.PARITY_EF -> 1
             GenerationMode.SAFE -> 4
@@ -404,7 +408,13 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         regenerate(debounceMs = 0)
     }
 
-    fun updateStyle(style: QrStyle) {
+    fun updateAsciiProtection(level: AsciiProtection) {
+        if (_state.value.asciiProtection == level) return
+        editDraft { it.copy(asciiProtection = level, repairNotice = null) }
+        regenerate()
+    }
+
+    fun updateStyle(style: QrStyle, ascii: Boolean = false) {
         val nextDef = com.veilframe.app.qr.registry.QrStyleRegistry.get(style)
         val cur = _state.value
         val updatedState = when (style) {
@@ -435,7 +445,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 repairNotice = null
             )
         }
-        editDraft { updatedState }
+        editDraft { updatedState.copy(asciiEnabled = ascii && style == QrStyle.IMAGE_RESAMPLE) }
         regenerate(debounceMs = 0)
     }
 
@@ -921,7 +931,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                                 )
                             )
                         } else {
-                            design
+                            renderResult.design
                         }
                         val previewOutSize = if (latestState.maxAnimationFrames > 150) {
                             minOf(design.outputSize, 256)
@@ -1228,7 +1238,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 rngMode = s.resampleRngMode,
                 ditherMode = s.resampleDitherMode,
                 minVersion = s.resampleMinVersion,
-                coloredDither = s.resampleColoredDither
+                asciiProtection = s.asciiProtection.takeIf { s.isAscii },
+                coloredDither = !s.isAscii && s.resampleColoredDither
             ),
             backdropStyle = BackdropStyle(
                 color = s.backdropColor,

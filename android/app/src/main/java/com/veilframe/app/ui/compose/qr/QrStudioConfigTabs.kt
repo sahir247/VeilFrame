@@ -88,26 +88,30 @@ internal fun QrColorsMediaTab(
     val showMediaRow = styleDef.supportsSourceImage || styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        QrSectionHeader(stringResource(R.string.vf_qr_palette))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (showForegroundSwatch) {
+        if (state.isAscii) {
+            Text(stringResource(R.string.vf_qr_ascii_palette), style = MaterialTheme.typography.bodySmall)
+        } else {
+            QrSectionHeader(stringResource(R.string.vf_qr_palette))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (showForegroundSwatch) {
+                    QrColorSwatchTile(
+                        label = stringResource(R.string.vf_qr_foreground),
+                        colorInt = state.foreground,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            actions.onPickColor(state.foreground, state.background, true) { vm.updateForeground(it) }
+                        },
+                    )
+                }
                 QrColorSwatchTile(
-                    label = stringResource(R.string.vf_qr_foreground),
-                    colorInt = state.foreground,
+                    label = stringResource(R.string.vf_qr_background),
+                    colorInt = state.background,
                     modifier = Modifier.weight(1f),
                     onClick = {
-                        actions.onPickColor(state.foreground, state.background, true) { vm.updateForeground(it) }
+                        actions.onPickColor(state.background, state.foreground, false) { vm.updateBackground(it) }
                     },
                 )
             }
-            QrColorSwatchTile(
-                label = stringResource(R.string.vf_qr_background),
-                colorInt = state.background,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    actions.onPickColor(state.background, state.foreground, false) { vm.updateBackground(it) }
-                },
-            )
         }
         if (state.style == QrStyle.IMAGE || state.style == QrStyle.IMAGE_FILL) {
             Text(
@@ -419,7 +423,9 @@ internal fun QrGeometryTab(
             }
         }
 
-        if (showShapesCard) {
+        if (state.isAscii) {
+            Text(stringResource(R.string.vf_qr_ascii_shapes), style = MaterialTheme.typography.bodySmall)
+        } else if (showShapesCard) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(20.dp),

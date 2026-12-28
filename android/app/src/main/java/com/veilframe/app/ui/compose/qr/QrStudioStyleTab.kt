@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.qr.GenerationMode
 import com.veilframe.app.qr.QrStyle
+import com.veilframe.app.qr.model.AsciiProtection
 import com.veilframe.app.qr.model.ErrorCorrectionChoice
 import com.veilframe.app.qr.model.FinderStyle
 import com.veilframe.app.qr.model.FunctionType
@@ -92,11 +93,12 @@ internal fun QrStyleTab(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            STYLE_ITEMS.forEach { (style, label) ->
-                val selected = state.style == style
+            @Composable
+            fun styleChoice(style: QrStyle, label: String, ascii: Boolean = false) {
+                val selected = state.style == style && ascii == state.isAscii
                 ToggleButton(
                     checked = selected,
-                    onCheckedChange = { if (it) vm.updateStyle(style) },
+                    onCheckedChange = { if (it) vm.updateStyle(style, ascii) },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     colors = ToggleButtonDefaults.colors(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -109,6 +111,12 @@ internal fun QrStyleTab(
                         .semantics { role = Role.RadioButton },
                 ) {
                     Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+            }
+            STYLE_ITEMS.forEach { (style, label) ->
+                styleChoice(style, label)
+                if (style == QrStyle.IMAGE_RESAMPLE) {
+                    styleChoice(style, stringResource(R.string.vf_qr_ascii_style), ascii = true)
                 }
             }
         }
@@ -340,104 +348,109 @@ internal fun QrStyleTab(
                                 onPick = actions.onPickSource,
                                 onRemove = actions.onRemoveSource,
                             )
+                            if (state.isAscii) {
+                                QrAsciiControls(state, hasSourceMedia, vm::updateAsciiProtection)
+                            }
                             VfExpressiveReveal(visible = hasSourceMedia) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     QrSourceImageAdjustments(state, vm)
                                 }
                             }
-                            QrOptionToggleRow(
-                                title = stringResource(R.string.vf_qr_use_source_backdrop),
-                                checked = state.resampleUseSourceAsBackdrop,
-                                onCheckedChange = { vm.updateResampleUseSourceAsBackdrop(it) },
-                            )
-                            QrMediaTile(
-                                label = stringResource(R.string.vf_qr_lbl_custom_backdrop),
-                                bitmap = state.resampleBackdropImage,
-                                onPick = actions.onPickResampleBackdrop,
-                                onRemove = actions.onRemoveResampleBackdrop,
-                            )
-                            VfExpressiveReveal(visible = hasResampleBackdrop) {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    QrConnectedToggleRow(
-                                        options = SCALE_MODES.map { it.first },
-                                        selected = state.resampleBackdropScaleMode,
-                                        labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
-                                        onSelect = { vm.updateResampleBackdropScaleMode(it) },
-                                    )
-                                    QrLabeledSlider(
-                                        label = stringResource(R.string.vf_qr_lbl_backdrop_opacity),
-                                        valueText = "${(state.resampleBackdropOpacity * 100).toInt()}%",
-                                        value = state.resampleBackdropOpacity * 100f,
-                                        valueRange = 0f..100f,
-                                        sliderKey = "res_bd_op",
-                                        onValueChange = { vm.updateResampleBackdropOpacity(it / 100f) },
-                                    )
-                                    QrLabeledSlider(
-                                        label = stringResource(R.string.vf_qr_lbl_backdrop_radius),
-                                        valueText = "${state.resampleBackdropCornerRadius.toInt()}dp",
-                                        value = state.resampleBackdropCornerRadius.coerceIn(0f, 64f),
-                                        valueRange = 0f..64f,
-                                        sliderKey = "res_bd_rad",
-                                        onValueChange = { vm.updateResampleBackdropRadius(it) },
-                                    )
+                            if (!state.isAscii) {
+                                QrOptionToggleRow(
+                                    title = stringResource(R.string.vf_qr_use_source_backdrop),
+                                    checked = state.resampleUseSourceAsBackdrop,
+                                    onCheckedChange = { vm.updateResampleUseSourceAsBackdrop(it) },
+                                )
+                                QrMediaTile(
+                                    label = stringResource(R.string.vf_qr_lbl_custom_backdrop),
+                                    bitmap = state.resampleBackdropImage,
+                                    onPick = actions.onPickResampleBackdrop,
+                                    onRemove = actions.onRemoveResampleBackdrop,
+                                )
+                                VfExpressiveReveal(visible = hasResampleBackdrop) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        QrConnectedToggleRow(
+                                            options = SCALE_MODES.map { it.first },
+                                            selected = state.resampleBackdropScaleMode,
+                                            labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
+                                            onSelect = { vm.updateResampleBackdropScaleMode(it) },
+                                        )
+                                        QrLabeledSlider(
+                                            label = stringResource(R.string.vf_qr_lbl_backdrop_opacity),
+                                            valueText = "${(state.resampleBackdropOpacity * 100).toInt()}%",
+                                            value = state.resampleBackdropOpacity * 100f,
+                                            valueRange = 0f..100f,
+                                            sliderKey = "res_bd_op",
+                                            onValueChange = { vm.updateResampleBackdropOpacity(it / 100f) },
+                                        )
+                                        QrLabeledSlider(
+                                            label = stringResource(R.string.vf_qr_lbl_backdrop_radius),
+                                            valueText = "${state.resampleBackdropCornerRadius.toInt()}dp",
+                                            value = state.resampleBackdropCornerRadius.coerceIn(0f, 64f),
+                                            valueRange = 0f..64f,
+                                            sliderKey = "res_bd_rad",
+                                            onValueChange = { vm.updateResampleBackdropRadius(it) },
+                                        )
+                                    }
                                 }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (!(state.resampleColoredDither && hasSourceMedia)) {
-                                    QrColorSwatchTile(
-                                        label = stringResource(R.string.vf_qr_lbl_data_color),
-                                        colorInt = state.resampleDataColor ?: state.foreground,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            actions.onPickColor(state.resampleDataColor ?: state.foreground, state.background, true) {
-                                                vm.updateResampleDataColor(it)
-                                            }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (!(state.resampleColoredDither && hasSourceMedia)) {
+                                        QrColorSwatchTile(
+                                            label = stringResource(R.string.vf_qr_lbl_data_color),
+                                            colorInt = state.resampleDataColor ?: state.foreground,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                actions.onPickColor(state.resampleDataColor ?: state.foreground, state.background, true) {
+                                                    vm.updateResampleDataColor(it)
+                                                }
+                                            },
+                                            onClear = if (state.resampleDataColor != null) { { vm.updateResampleDataColor(null) } } else null,
+                                        )
+                                    }
+                                    if (hasResampleBackdrop) {
+                                        QrColorSwatchTile(
+                                            label = stringResource(R.string.vf_qr_lbl_backdrop_tint),
+                                            colorInt = state.resampleBackdropTint ?: AndroidColor.WHITE,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                actions.onPickColor(state.resampleBackdropTint ?: AndroidColor.WHITE, state.foreground, false) {
+                                                    vm.updateResampleBackdropTint(it)
+                                                }
+                                            },
+                                            onClear = if (state.resampleBackdropTint != null) { { vm.updateResampleBackdropTint(null) } } else null,
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    QrOptionToggleRow(
+                                        title = stringResource(R.string.vf_qr_colored_dither_title),
+                                        subtitle = stringResource(R.string.vf_qr_colored_dither_sub),
+                                        checked = state.resampleColoredDither,
+                                        index = 0,
+                                        count = 3,
+                                        onCheckedChange = { vm.updateResampleColoredDither(it) },
+                                    )
+                                    QrOptionToggleRow(
+                                        title = stringResource(R.string.vf_qr_floyd_title),
+                                        subtitle = stringResource(R.string.vf_qr_floyd_sub),
+                                        checked = state.resampleDitherMode == ResampleDitherMode.FLOYD_STEINBERG,
+                                        index = 1,
+                                        count = 3,
+                                        onCheckedChange = {
+                                            vm.updateResampleDitherMode(if (it) ResampleDitherMode.FLOYD_STEINBERG else ResampleDitherMode.STOCHASTIC_EF)
                                         },
-                                        onClear = if (state.resampleDataColor != null) { { vm.updateResampleDataColor(null) } } else null,
                                     )
-                                }
-                                if (hasResampleBackdrop) {
-                                    QrColorSwatchTile(
-                                        label = stringResource(R.string.vf_qr_lbl_backdrop_tint),
-                                        colorInt = state.resampleBackdropTint ?: AndroidColor.WHITE,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            actions.onPickColor(state.resampleBackdropTint ?: AndroidColor.WHITE, state.foreground, false) {
-                                                vm.updateResampleBackdropTint(it)
-                                            }
+                                    QrOptionToggleRow(
+                                        title = stringResource(R.string.vf_qr_deterministic_rng),
+                                        checked = state.resampleRngMode == RngMode.DETERMINISTIC,
+                                        index = 2,
+                                        count = 3,
+                                        onCheckedChange = {
+                                            vm.updateResampleRngMode(if (it) RngMode.DETERMINISTIC else RngMode.SYSTEM_UNSEEDED)
                                         },
-                                        onClear = if (state.resampleBackdropTint != null) { { vm.updateResampleBackdropTint(null) } } else null,
                                     )
                                 }
-                            }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                QrOptionToggleRow(
-                                    title = stringResource(R.string.vf_qr_colored_dither_title),
-                                    subtitle = stringResource(R.string.vf_qr_colored_dither_sub),
-                                    checked = state.resampleColoredDither,
-                                    index = 0,
-                                    count = 3,
-                                    onCheckedChange = { vm.updateResampleColoredDither(it) },
-                                )
-                                QrOptionToggleRow(
-                                    title = stringResource(R.string.vf_qr_floyd_title),
-                                    subtitle = stringResource(R.string.vf_qr_floyd_sub),
-                                    checked = state.resampleDitherMode == ResampleDitherMode.FLOYD_STEINBERG,
-                                    index = 1,
-                                    count = 3,
-                                    onCheckedChange = {
-                                        vm.updateResampleDitherMode(if (it) ResampleDitherMode.FLOYD_STEINBERG else ResampleDitherMode.STOCHASTIC_EF)
-                                    },
-                                )
-                                QrOptionToggleRow(
-                                    title = stringResource(R.string.vf_qr_deterministic_rng),
-                                    checked = state.resampleRngMode == RngMode.DETERMINISTIC,
-                                    index = 2,
-                                    count = 3,
-                                    onCheckedChange = {
-                                        vm.updateResampleRngMode(if (it) RngMode.DETERMINISTIC else RngMode.SYSTEM_UNSEEDED)
-                                    },
-                                )
                             }
                             val mods = state.resampleMinVersion * 4 + 17
                             QrLabeledSlider(
@@ -449,12 +462,14 @@ internal fun QrStyleTab(
                                 sliderKey = "res_min_ver",
                                 onValueChange = { vm.updateResampleMinVersion(it.toInt()) },
                             )
-                            FilledTonalButton(
-                                onClick = { vm.randomizeResampleSeed() },
-                                shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                            ) {
-                                Text(stringResource(R.string.vf_qr_randomize_seed))
+                            if (!state.isAscii) {
+                                FilledTonalButton(
+                                    onClick = { vm.randomizeResampleSeed() },
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                ) {
+                                    Text(stringResource(R.string.vf_qr_randomize_seed))
+                                }
                             }
                         }
 
@@ -649,3 +664,40 @@ private fun QrSourceImageAdjustments(
     QrLabeledSlider(stringResource(R.string.vf_ds_exposure), "${(state.sourceImageExposure * 100).toInt()}%", (state.sourceImageExposure * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_ex", onValueChange = { vm.updateSourceImageExposure(it / 100f) })
 }
 
+
+@Composable
+private fun QrAsciiControls(
+    state: QrStudioViewModel.UiState,
+    hasSource: Boolean,
+    select: (AsciiProtection) -> Unit,
+) {
+    val auto = stringResource(R.string.vf_qr_ascii_auto)
+    val label: (AsciiProtection) -> String = {
+        when (it) {
+            AsciiProtection.AUTO -> auto
+            AsciiProtection.THIRD -> "⅓"
+            AsciiProtection.HALF -> "½"
+            AsciiProtection.HALF_TINT -> "½ + 25%"
+            AsciiProtection.TWO_THIRDS -> "⅔"
+            AsciiProtection.TWO_THIRDS_TINT -> "⅔ + 40%"
+        }
+    }
+    QrSectionHeader(stringResource(R.string.vf_qr_ascii_protection))
+    for (options in AsciiProtection.entries.chunked(3)) {
+        QrConnectedToggleRow(options, state.asciiProtection, label, select)
+    }
+    val report = state.scanabilityReport
+    val selected = state.design?.resampleStyle?.asciiProtection
+    val automatic = state.asciiProtection == AsciiProtection.AUTO
+    val advice = when {
+        !hasSource -> stringResource(R.string.vf_qr_ascii_source)
+        !automatic -> stringResource(R.string.vf_qr_ascii_manual)
+        state.content.isBlank() -> stringResource(R.string.vf_qr_ascii_auto_hint)
+        state.errorMessage != null -> state.errorMessage.orEmpty()
+        report == null || selected == null -> stringResource(R.string.vf_qr_ascii_trying)
+        report.isScanReady && !report.validationSkipped && report.decodeResult.text == state.content ->
+            stringResource(R.string.vf_qr_ascii_level, label(selected))
+        else -> stringResource(R.string.vf_qr_ascii_failed)
+    }
+    Text(advice, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
