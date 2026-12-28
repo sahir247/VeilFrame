@@ -4,7 +4,8 @@ package com.veilframe.app.ui.compose.qr
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Velocity
@@ -43,7 +46,24 @@ internal enum class QrStudioTab(@StringRes val labelRes: Int) {
 // on the Main pass. Claim only leftover horizontal drags, leaving taps and
 // vertical scrolling alone even when the control is disabled or at its limit.
 internal fun Modifier.keepQrHorizontalDrag(): Modifier = pointerInput(Unit) {
-    detectHorizontalDragGestures { change, _ -> change.consume() }
+    // A cancellable drag detector stops observing once the slider consumes slop.
+    // Keep observing through UP so the pager cannot pick up a later unconsumed MOVE.
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var horizontal = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            if (!horizontal) {
+                val finger = event.changes.firstOrNull { it.id == down.id } ?: break
+                val delta = finger.position - down.position
+                if (abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) > abs(delta.x)) break
+                horizontal = abs(delta.x) > viewConfiguration.touchSlop
+            }
+            if (horizontal) {
+                event.changes.forEach { if (it.pressed && it.position != it.previousPosition) it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+    }
 }
 
 // A scrolling chip strip or text field can also hand off unused distance or
