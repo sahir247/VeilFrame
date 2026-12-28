@@ -1,6 +1,8 @@
 package com.veilframe.app.html
 
 import android.annotation.SuppressLint
+import android.os.Handler
+import android.os.Looper
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -8,20 +10,34 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.veilframe.app.pdf.operations.HtmlToPdfConverter
 import java.io.ByteArrayInputStream
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A fresh origin for each document. No file or content URLs, network, app bridge or persisted storage. */
+/**
+ * A fresh origin for each document. No file or content URLs, app bridge or persisted storage.
+ * External HTTPS subresources remain blocked unless the user explicitly enables network access.
+ */
 internal class OfflineHtml(
     private val document: HtmlDocument,
     private val onLoaded: () -> Unit,
     private val onFailure: (String) -> Unit,
+    private val allowNetwork: Boolean = false,
+    private val blockPageScriptsViaCsp: Boolean = false,
+    private val onMissingAsset: () -> Unit = {},
+    private val onNetworkBlocked: (String) -> Unit = {},
 ) : WebViewClient() {
     private val host = "vf-${UUID.randomUUID()}.invalid"
     private val url = "https://$host/index.html"
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val missing = AtomicBoolean(false)
+    private val blockedHostsSet = Collections.synchronizedSet(linkedSetOf<String>())
+    private val blockedInsecure = AtomicBoolean(false)
     val missingAssets: Boolean get() = missing.get()
+    val blockedHosts: List<String> get() = synchronized(blockedHostsSet) { blockedHostsSet.toList() }
+    val blockedNetwork: Boolean get() = synchronized(blockedHostsSet) { blockedHostsSet.isNotEmpty() } || blockedInsecure.get()
     var gone = false
         private set
     private var failed = false
@@ -31,7 +47,7 @@ internal class OfflineHtml(
         view.settings.apply {
             allowFileAccess = false
             allowContentAccess = false
-            blockNetworkLoads = true
+            blockNetworkLoads = !allowNetwork
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             javaScriptCanOpenWindowsAutomatically = false
             domStorageEnabled = false
@@ -56,26 +72,68 @@ internal class OfflineHtml(
         return !request.isForMainFrame || request.url.toString().substringBefore('#') != url
     }
 
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val uri = request.url
         if (uri.scheme == "https" && uri.host == host && uri.port == -1 && request.method == "GET") {
             if (request.isForMainFrame && uri.path == "/index.html") {
                 return response("text/html", document.markup.toByteArray(Charsets.UTF_8))
             }
             if (!request.isForMainFrame) {
-                val name = uri.lastPathSegment
-                val asset = document.resources[name]
+                val asset = resolveAsset(document.resources, uri.path, uri.lastPathSegment)
                 if (asset != null) return response(asset.mime, asset.bytes)
-                if (name != "favicon.ico") missing.set(true)
+                if (uri.lastPathSegment != "favicon.ico") {
+                    if (missing.compareAndSet(false, true)) {
+                        mainHandler.post { onMissingAsset() }
+                    }
+                }
             }
+            return blockedResponse("Offline")
         }
-        return WebResourceResponse("text/plain", "UTF-8", 403, "Offline", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+        val scheme = uri.scheme?.lowercase()
+        val reqHost = uri.host?.trimEnd('.')?.lowercase().orEmpty()
+        if (!request.isForMainFrame && (scheme == "https" || scheme == "http") && reqHost.isNotEmpty() && reqHost != host) {
+            if (allowNetwork && scheme == "https") {
+                // Validate host/IP on WebView's IO thread to keep loopback/private addresses blocked.
+                val targetAuthority = uri.encodedAuthority
+                val isPublic = !targetAuthority.isNullOrEmpty() &&
+                    runCatching { HtmlToPdfConverter.validatePublicWebUrl("https://$targetAuthority/") }.isSuccess
+                if (isPublic) return null
+                return blockedResponse("Blocked")
+            }
+            recordBlockedExternal(uri)
+        }
+        return blockedResponse("Offline")
+    }
+
+    private fun blockedResponse(reason: String) =
+        WebResourceResponse("text/plain", "UTF-8", 403, reason, emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    private fun recordBlockedExternal(uri: android.net.Uri) {
+        val scheme = uri.scheme?.lowercase()
+        val reqHost = uri.host?.trimEnd('.')?.lowercase().orEmpty()
+        if ((scheme != "https" && scheme != "http") || reqHost.isEmpty() || reqHost == host) return
+        if (!allowNetwork) {
+            val newlyAdded = blockedHostsSet.add(reqHost)
+            if (scheme == "http") blockedInsecure.set(true)
+            if (newlyAdded) mainHandler.post { onNetworkBlocked(reqHost) }
+        } else if (scheme == "http") {
+            blockedInsecure.set(true)
+            mainHandler.post { onNetworkBlocked(reqHost) }
+        }
+    }
+
+    private fun contentPolicy(): String = when {
+        allowNetwork && blockPageScriptsViaCsp -> CONTENT_POLICY_ONLINE_NO_SCRIPTS
+        allowNetwork -> CONTENT_POLICY_ONLINE
+        blockPageScriptsViaCsp -> CONTENT_POLICY_NO_SCRIPTS
+        else -> CONTENT_POLICY
     }
 
     private fun response(mime: String, bytes: ByteArray) = WebResourceResponse(
         mime, if (mime.startsWith("text/")) "UTF-8" else null,
         200, "OK", mapOf(
-            "Content-Security-Policy" to CONTENT_POLICY,
+            "Content-Security-Policy" to contentPolicy(),
             "X-Content-Type-Options" to "nosniff",
             "Referrer-Policy" to "no-referrer",
             "Cache-Control" to "no-store",
@@ -90,6 +148,10 @@ internal class OfflineHtml(
         if (request.isForMainFrame) {
             failed = true
             onFailure(error.description.toString())
+        } else {
+            // Chromium enforces blockNetworkLoads=true before shouldInterceptRequest,
+            // so record blocked external subresources here too.
+            recordBlockedExternal(request.url)
         }
     }
 
@@ -105,5 +167,43 @@ internal class OfflineHtml(
             "object-src 'none'; worker-src 'none'; script-src 'self' 'unsafe-inline' blob: data:; " +
             "style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; " +
             "connect-src 'self' data: blob:; media-src 'self' data: blob:"
+
+        const val CONTENT_POLICY_NO_SCRIPTS = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; " +
+            "object-src 'none'; worker-src 'none'; script-src 'none'; " +
+            "style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; " +
+            "connect-src 'self' data: blob:; media-src 'self' data: blob:"
+
+        const val CONTENT_POLICY_ONLINE = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-src https:; " +
+            "object-src 'none'; worker-src 'none'; script-src 'self' 'unsafe-inline' blob: data: https:; " +
+            "style-src 'self' 'unsafe-inline' data: https:; img-src 'self' data: blob: https:; " +
+            "font-src 'self' data: https:; connect-src 'self' data: blob: https: wss:; " +
+            "media-src 'self' data: blob: https:"
+
+        const val CONTENT_POLICY_ONLINE_NO_SCRIPTS = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-src https:; " +
+            "object-src 'none'; worker-src 'none'; script-src 'none'; " +
+            "style-src 'self' 'unsafe-inline' data: https:; img-src 'self' data: blob: https:; " +
+            "font-src 'self' data: https:; connect-src 'self' data: blob: https: wss:; " +
+            "media-src 'self' data: blob: https:"
+
+        /**
+         * Prefer exact relative-path lookup when resource keys preserve directories.
+         * Fall back to a flat basename entry only for SAF-picked files that have no directory info,
+         * never cross-matching a nested key from a different directory.
+         */
+        internal fun resolveAsset(
+            resources: Map<String, HtmlDocument.Resource>,
+            path: String?,
+            lastSegment: String?,
+        ): HtmlDocument.Resource? {
+            val normalized = path?.trimStart('/')?.takeIf { it.isNotEmpty() && !it.contains('\\') }
+            if (normalized != null) {
+                val segments = normalized.split('/')
+                if (segments.any { it.isEmpty() || it == "." || it == ".." }) return null
+                resources[normalized]?.let { return it }
+            }
+            val base = lastSegment?.takeIf { it.isNotEmpty() && '/' !in it && '\\' !in it && it != "." && it != ".." }
+                ?: return null
+            return resources[base]
+        }
     }
 }

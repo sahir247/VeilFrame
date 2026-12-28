@@ -13,7 +13,9 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
+import java.nio.charset.IllegalCharsetNameException
 import java.nio.charset.StandardCharsets
+import java.nio.charset.UnsupportedCharsetException
 
 /** Immutable snapshot shared by the live viewer, the PDF preview and the saved PDF. */
 class HtmlDocument(
@@ -97,8 +99,12 @@ class HtmlDocument(
                 else -> declaration.find(head)?.groupValues?.get(1)?.let { label ->
                     when (label.lowercase()) {
                         "iso-8859-1", "ascii", "us-ascii" -> Charset.forName("windows-1252")
-                        "utf-16", "utf-16le", "utf-16be" -> Charsets.UTF_8
-                        else -> Charset.forName(label)
+                        // Per HTML5 encoding sniffing: a UTF-16 meta declaration read from ASCII bytes
+                        // without any BOM or NUL byte indicates the document was saved as UTF-8.
+                        "utf-16", "utf-16le", "utf-16be" -> {
+                            if ('\u0000' !in head) Charsets.UTF_8 else resolveCharset(label)
+                        }
+                        else -> resolveCharset(label)
                     }
                 }
             }
@@ -110,6 +116,14 @@ class HtmlDocument(
             }.removePrefix("\uFEFF")
             require(text.isNotBlank() && '\u0000' !in text && !text.startsWith("%PDF-")) { "Select a non-empty HTML document." }
             return text
+        }
+
+        private fun resolveCharset(label: String): Charset = try {
+            Charset.forName(label)
+        } catch (e: IllegalCharsetNameException) {
+            throw IllegalArgumentException("Unsupported character encoding: $label", e)
+        } catch (e: UnsupportedCharsetException) {
+            throw IllegalArgumentException("Unsupported character encoding: $label", e)
         }
     }
 }

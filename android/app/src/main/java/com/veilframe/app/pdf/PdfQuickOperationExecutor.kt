@@ -43,7 +43,13 @@ internal sealed interface QuickPdfRequest {
     data class SignCanvas(val uri: Uri, val items: List<SignatureItemPlacement>) : QuickPdfRequest
     data class SignRelative(val uri: Uri, val bitmap: Bitmap, val pages: List<Int>,
         val x: Float, val y: Float, val scale: Float) : QuickPdfRequest
-    data class Html(val document: HtmlDocument, val width: Int, val height: Int) : QuickPdfRequest
+    data class Html(
+        val document: HtmlDocument,
+        val width: Int,
+        val height: Int,
+        val scripts: Boolean = true,
+        val allowNetwork: Boolean = false,
+    ) : QuickPdfRequest
     data class Office(val uri: Uri, val name: String, val identity: OfficeSourceSnapshot.Identity,
         val savedPrint: Boolean) : QuickPdfRequest
     data class PdfImages(
@@ -270,7 +276,15 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 check(result.success) { result.errorMessage ?: "Signature export failed" }
             }
             is QuickPdfRequest.Html -> pdf("${request.document.stem}.pdf") {
-                HtmlPdfRenderer.convert(context, request.document, it, request.width, request.height) {}.getOrThrow()
+                HtmlPdfRenderer.convert(
+                    context = context,
+                    document = request.document,
+                    output = it,
+                    width = request.width,
+                    height = request.height,
+                    scripts = request.scripts,
+                    allowNetwork = request.allowNetwork,
+                ) {}.getOrThrow()
             }
             is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,
                 request.identity,request.savedPrint,office) { file,handoff -> publish(true,file,"$base.pdf",handoff) }

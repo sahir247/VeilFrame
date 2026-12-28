@@ -23,10 +23,12 @@ class HtmlInputStateTest {
         assertEquals(pasted.htmlInput, selected.copy(htmlFile = null).currentHtml().markup)
     }
 
-    @Test fun paperAndOrientationApplyToTheSameDocument() {
+    @Test fun paperOrientationAndPrivacyDefaultsApplyCleanly() {
         assertEquals(595 to 842, state.htmlPageSizePt)
         assertEquals(842 to 595, state.copy(htmlLandscape = true).htmlPageSizePt)
         assertEquals(612 to 792, state.copy(htmlLetter = true).htmlPageSizePt)
         assertEquals(792 to 612, state.copy(htmlLetter = true, htmlLandscape = true).htmlPageSizePt)
+        assertTrue(state.htmlAllowScripts)
+        assertFalse(state.htmlAllowNetwork)
     }
 }

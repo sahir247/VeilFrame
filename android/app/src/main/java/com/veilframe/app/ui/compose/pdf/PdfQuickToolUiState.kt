@@ -109,6 +109,8 @@ data class PdfQuickToolUiState(
     val htmlLoading: Boolean = false,
     val htmlLetter: Boolean = false,
     val htmlLandscape: Boolean = false,
+    val htmlAllowScripts: Boolean = true,
+    val htmlAllowNetwork: Boolean = false,
     val officeSummary: String = "",
     val officePreviewText: String = "",
     val officePreviewBitmap: Bitmap? = null,
@@ -250,6 +252,8 @@ class PdfQuickToolCallbacks(
     val onPreviewHtml: () -> Unit,
     val onUseMarkup: () -> Unit,
     val onHtmlPaper: (letter: Boolean, landscape: Boolean) -> Unit,
+    val onHtmlScriptsChange: (Boolean) -> Unit = {},
+    val onHtmlNetworkChange: (Boolean) -> Unit = {},
 
     // Sign
     val onSignColorPreset: (Int) -> Unit,

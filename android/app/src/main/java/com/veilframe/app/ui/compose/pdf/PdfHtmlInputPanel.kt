@@ -11,6 +11,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.veilframe.app.R
 import com.veilframe.app.html.HtmlDocument
+import com.veilframe.app.html.HtmlNetworkPolicy
 import com.veilframe.app.html.HtmlViewerPane
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -19,13 +20,30 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
     val editable = !state.isExecuting && !state.htmlLoading
     val file = state.htmlFile
     var viewer by remember(file) { mutableStateOf<HtmlDocument?>(null) }
+    val networkInfo = remember(file, state.htmlInput) {
+        val doc = when {
+            file != null -> file
+            state.htmlInput.isNotBlank() -> HtmlDocument(state.htmlInput, "html_document.html")
+            else -> null
+        }
+        doc?.let(HtmlNetworkPolicy::detect)
+    }
     viewer?.let { document ->
         val close = { viewer = null }
         Dialog(
             onDismissRequest = close,
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
-            Surface(Modifier.fillMaxSize()) { HtmlViewerPane(document, onClose = close) }
+            Surface(Modifier.fillMaxSize()) {
+                HtmlViewerPane(
+                    document = document,
+                    onClose = close,
+                    letter = state.htmlLetter,
+                    landscape = state.htmlLandscape,
+                    initialAllowNetwork = state.htmlAllowNetwork,
+                    initialAllowScripts = state.htmlAllowScripts,
+                )
+            }
         }
     }
 
@@ -40,10 +58,16 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
     Text(stringResource(R.string.vf_html_pick_hint), style = MaterialTheme.typography.bodySmall)
     if (state.htmlLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     if (file != null) {
-        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
-            modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.vf_html_files, file.name, file.resources.size),
-                modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.titleSmall)
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                stringResource(R.string.vf_html_files, file.name, file.resources.size),
+                modifier = Modifier.padding(14.dp),
+                style = MaterialTheme.typography.titleSmall,
+            )
         }
     } else {
         OutlinedTextField(
@@ -61,17 +85,54 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
 
     Column {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!state.htmlLetter, { cb.onHtmlPaper(false, state.htmlLandscape) },
-                { Text(stringResource(R.string.vf_html_paper_a4)) }, enabled = editable)
-            FilterChip(state.htmlLetter, { cb.onHtmlPaper(true, state.htmlLandscape) },
-                { Text(stringResource(R.string.vf_html_paper_letter)) }, enabled = editable)
+            FilterChip(
+                !state.htmlLetter,
+                { cb.onHtmlPaper(false, state.htmlLandscape) },
+                { Text(stringResource(R.string.vf_html_paper_a4)) },
+                enabled = editable,
+            )
+            FilterChip(
+                state.htmlLetter,
+                { cb.onHtmlPaper(true, state.htmlLandscape) },
+                { Text(stringResource(R.string.vf_html_paper_letter)) },
+                enabled = editable,
+            )
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(!state.htmlLandscape, { cb.onHtmlPaper(state.htmlLetter, false) },
-                { Text(stringResource(R.string.vf_html_portrait)) }, enabled = editable)
-            FilterChip(state.htmlLandscape, { cb.onHtmlPaper(state.htmlLetter, true) },
-                { Text(stringResource(R.string.vf_html_landscape)) }, enabled = editable)
+            FilterChip(
+                !state.htmlLandscape,
+                { cb.onHtmlPaper(state.htmlLetter, false) },
+                { Text(stringResource(R.string.vf_html_portrait)) },
+                enabled = editable,
+            )
+            FilterChip(
+                state.htmlLandscape,
+                { cb.onHtmlPaper(state.htmlLetter, true) },
+                { Text(stringResource(R.string.vf_html_landscape)) },
+                enabled = editable,
+            )
         }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                state.htmlAllowScripts,
+                { cb.onHtmlScriptsChange(!state.htmlAllowScripts) },
+                { Text(stringResource(R.string.vf_html_scripts)) },
+                enabled = editable,
+            )
+            FilterChip(
+                state.htmlAllowNetwork,
+                { cb.onHtmlNetworkChange(!state.htmlAllowNetwork) },
+                { Text(stringResource(R.string.vf_html_internet)) },
+                enabled = editable,
+            )
+        }
+    }
+    if (networkInfo?.needed == true && !state.htmlAllowNetwork) {
+        Text(
+            stringResource(R.string.vf_html_net_blocked_banner),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         FilledTonalButton(onClick = { viewer = state.currentHtml() }, enabled = state.hasHtml && editable) {

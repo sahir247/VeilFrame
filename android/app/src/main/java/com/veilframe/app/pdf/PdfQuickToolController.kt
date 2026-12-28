@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.R
 import com.veilframe.app.html.HtmlDocument
+import com.veilframe.app.html.HtmlNetworkPolicy
 import com.veilframe.app.ui.compose.components.VfDialogOption
 import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
@@ -127,7 +128,7 @@ class PdfQuickToolController(
     private var attachedSignCanvas: PdfSignCanvasView? = null
 
     private val pdfSigner by lazy { PdfSigner(activity) }
-    private val quickExecutor by lazy { PdfQuickOperationExecutor(activity.applicationContext, pdfSigner) }
+    private val quickExecutor by lazy { PdfQuickOperationExecutor(activity, pdfSigner) }
     private val pdfFormFiller by lazy { PdfFormFiller() }
     private val formEditor = PdfAcroFormEditor(activity)
     private val metadataManager by lazy { PdfMetadataManager() }
@@ -416,11 +417,16 @@ class PdfQuickToolController(
             onMetaCreatorChange = { uiState = uiState.copy(metaCreator = it) },
             onMetaProducerChange = { uiState = uiState.copy(metaProducer = it) },
             onStripAllMetadata = ::stripAllMetadata,
-            onHtmlInputChange = { uiState = uiState.copy(htmlInput = it) },
+            onHtmlInputChange = {
+                if (it != uiState.htmlInput) {
+                    invalidateHtmlExport()
+                    uiState = uiState.copy(htmlInput = it, htmlAllowNetwork = false)
+                }
+            },
             onUseMarkup = {
                 if (!isExecuting && !uiState.htmlLoading) {
                     invalidateHtmlExport()
-                    uiState = uiState.copy(htmlFile = null)
+                    uiState = uiState.copy(htmlFile = null, htmlAllowNetwork = false)
                 }
             },
             onHtmlPaper = { letter, landscape ->
@@ -429,20 +435,34 @@ class PdfQuickToolController(
                     uiState = uiState.copy(htmlLetter = letter, htmlLandscape = landscape)
                 }
             },
+            onHtmlScriptsChange = { allow ->
+                if (!isExecuting && !uiState.htmlLoading && allow != uiState.htmlAllowScripts) {
+                    invalidateHtmlExport()
+                    uiState = uiState.copy(htmlAllowScripts = allow)
+                }
+            },
+            onHtmlNetworkChange = { allow ->
+                if (!isExecuting && !uiState.htmlLoading && allow != uiState.htmlAllowNetwork) {
+                    invalidateHtmlExport()
+                    uiState = uiState.copy(htmlAllowNetwork = allow)
+                }
+            },
             onPreviewHtml = {
                 if (activeMode == QuickMode.HTML_TO_PDF && !isExecuting && uiState.hasHtml) {
-                    val request = htmlRequest()
-                    pagePreviews.showGeneratedFirstPage {
-                        withContext(Dispatchers.IO) {
-                            var bitmap: Bitmap? = null
-                            // Use the export converter and render inside the staging callback.
-                            // No handoff is claimed, so the PDF is deleted even on cancellation.
-                            quickExecutor.execute(request, "preview") { complete, file, _, _ ->
-                                if (complete) bitmap = thumbnailLoader.loadPageThumbnail(
-                                    Uri.fromFile(file), 0, 1080, useCache = false,
-                                )
+                    withHtmlNetworkDecision(networkDecided = false) { allowNetwork ->
+                        val request = htmlRequest(allowNetwork)
+                        pagePreviews.showGeneratedFirstPage {
+                            withContext(Dispatchers.IO) {
+                                var bitmap: Bitmap? = null
+                                // Use the export converter and render inside the staging callback.
+                                // No handoff is claimed, so the PDF is deleted even on cancellation.
+                                quickExecutor.execute(request, "preview") { complete, file, _, _ ->
+                                    if (complete) bitmap = thumbnailLoader.loadPageThumbnail(
+                                        Uri.fromFile(file), 0, 1080, useCache = false,
+                                    )
+                                }
+                                bitmap
                             }
-                            bitmap
                         }
                     }
                 }
@@ -632,9 +652,48 @@ class PdfQuickToolController(
         }
     }
 
-    private fun htmlRequest(): QuickPdfRequest.Html {
+    private fun htmlRequest(allowNetwork: Boolean = uiState.htmlAllowNetwork): QuickPdfRequest.Html {
         val (width, height) = uiState.htmlPageSizePt
-        return QuickPdfRequest.Html(uiState.currentHtml(), width, height)
+        return QuickPdfRequest.Html(
+            document = uiState.currentHtml(),
+            width = width,
+            height = height,
+            scripts = uiState.htmlAllowScripts,
+            allowNetwork = allowNetwork,
+        )
+    }
+
+    private fun withHtmlNetworkDecision(networkDecided: Boolean, proceed: (allowNetwork: Boolean) -> Unit) {
+        if (networkDecided || uiState.htmlAllowNetwork || !uiState.hasHtml) {
+            proceed(uiState.htmlAllowNetwork)
+            return
+        }
+        val info = HtmlNetworkPolicy.detect(uiState.currentHtml())
+        if (!info.needed) {
+            proceed(false)
+            return
+        }
+        val generation = selectionGeneration
+        val docSnapshot = uiState.currentHtml()
+        showVfConfirmDialog(
+            activity = activity,
+            title = activity.getString(R.string.vf_html_net_title),
+            message = activity.getString(R.string.vf_html_net_message) + "\n\n" + info.summary(),
+            confirmLabel = activity.getString(R.string.vf_html_net_allow),
+            cancelLabel = activity.getString(R.string.vf_html_net_keep_offline),
+            onCancel = {
+                if (generation == selectionGeneration && activeMode == QuickMode.HTML_TO_PDF && uiState.hasHtml && uiState.currentHtml() === docSnapshot) {
+                    proceed(false)
+                }
+            },
+            onConfirm = {
+                if (generation == selectionGeneration && activeMode == QuickMode.HTML_TO_PDF && uiState.hasHtml && uiState.currentHtml() === docSnapshot) {
+                    invalidateHtmlExport()
+                    uiState = uiState.copy(htmlAllowNetwork = true)
+                    proceed(true)
+                }
+            },
+        )
     }
 
     private fun invalidateHtmlExport() {
@@ -659,7 +718,7 @@ class PdfQuickToolController(
                     if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
                     invalidateHtmlExport()
                     // Preserve pasted markup separately. Large file contents never enter a TextField or Bundle.
-                    uiState = uiState.copy(htmlLoading = false, htmlFile = document)
+                    uiState = uiState.copy(htmlLoading = false, htmlFile = document, htmlAllowNetwork = false)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1216,6 +1275,8 @@ class PdfQuickToolController(
         rasterConfirmed: Boolean = false,
         xlsxPrintLayout: Boolean? = null,
         previewCompression: Boolean = false,
+        htmlNetworkDecided: Boolean = false,
+        htmlAllowNetworkOverride: Boolean? = null,
     ) {
         if (previewCompression && activeMode != QuickMode.COMPRESS) return
         if (restoreReviewRequired || pendingRestoredDraft != null) {
@@ -1291,6 +1352,21 @@ class PdfQuickToolController(
                 },
             )
             return
+        }
+        if (activeMode == QuickMode.HTML_TO_PDF && !htmlNetworkDecided && !uiState.htmlAllowNetwork && uiState.hasHtml) {
+            val info = HtmlNetworkPolicy.detect(uiState.currentHtml())
+            if (info.needed) {
+                withHtmlNetworkDecision(networkDecided = false) { allow ->
+                    executeActiveOperation(
+                        rasterConfirmed = rasterConfirmed,
+                        xlsxPrintLayout = xlsxPrintLayout,
+                        previewCompression = previewCompression,
+                        htmlNetworkDecided = true,
+                        htmlAllowNetworkOverride = allow,
+                    )
+                }
+                return
+            }
         }
         if (activeMode == QuickMode.SIGN && attachedSignCanvas?.getAllPlacements().orEmpty().isEmpty() &&
             uiState.signPageTarget == SignPageTarget.CUSTOM && (uiState.signCustomPageText.toIntOrNull() ?: 0) !in 1..primaryDocPages
@@ -1417,7 +1493,7 @@ class PdfQuickToolController(
                         )
                     }
                 }
-                QuickMode.HTML_TO_PDF -> htmlRequest()
+                QuickMode.HTML_TO_PDF -> htmlRequest(htmlAllowNetworkOverride ?: uiState.htmlAllowNetwork)
                 QuickMode.DOC_TO_PDF -> QuickPdfRequest.Office(
                     selectedUris.first(),
                     primaryDocName,

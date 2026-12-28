@@ -337,7 +337,12 @@ class HtmlToPdfConverter {
             return Result.failure(IllegalArgumentException("Use embedded or selected local resources."))
         }
         return com.veilframe.app.html.HtmlPdfRenderer.convert(
-            context, com.veilframe.app.html.HtmlDocument(htmlContent), outputStream, pageWidth, pageHeight, onProgress,
+            context = context,
+            document = com.veilframe.app.html.HtmlDocument(htmlContent),
+            output = outputStream,
+            width = pageWidth,
+            height = pageHeight,
+            progress = onProgress,
         )
     }
 

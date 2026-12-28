@@ -13,10 +13,36 @@ import org.json.JSONArray
 import java.io.IOException
 import java.io.OutputStream
 import kotlin.coroutines.resume
-import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+internal class HtmlNetworkBlockedException(val hosts: List<String>) : IOException(
+    if (hosts.isEmpty()) {
+        "External internet resources were blocked. Enable internet access for this document and try again."
+    } else {
+        "External internet resources were blocked (${hosts.joinToString(", ")}). Enable internet access for this document and try again."
+    }
+)
 
 internal object HtmlPdfRenderer {
+    /** Cap offscreen software WebView backing allocation to ~64 MB ARGB (above A4/Letter at 4x density). */
+    internal const val MAX_VIEW_PIXELS = 16_000_000L
+
+    internal fun computeViewSizePx(innerW: Int, innerH: Int, density: Float): Pair<Int, Int> {
+        val clampedDensity = density.coerceIn(1f, 4f)
+        val rawW = (innerW * 4f / 3f * clampedDensity).toDouble()
+        val rawH = (innerH * 4f / 3f - 4.0) * clampedDensity.toDouble()
+        val rawPixels = rawW * rawH
+        val scale = if (rawPixels > MAX_VIEW_PIXELS.toDouble()) {
+            clampedDensity * sqrt(MAX_VIEW_PIXELS.toDouble() / rawPixels)
+        } else {
+            clampedDensity.toDouble()
+        }
+        val pxW = (innerW * 4.0 / 3.0 * scale).roundToInt().coerceAtLeast(1)
+        val pxH = ((innerH * 4.0 / 3.0 - 4.0) * scale).roundToInt().coerceAtLeast(1)
+        return pxW to pxH
+    }
+
     private suspend fun WebView.js(script: String): String = suspendCancellableCoroutine { cont ->
         evaluateJavascript(script) { result ->
             if (cont.isActive) cont.resume(result.orEmpty())
@@ -24,12 +50,45 @@ internal object HtmlPdfRenderer {
     }
 
     private fun WebView.sizeForPrint(width: Int, height: Int) {
-        measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+        measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+        )
         layout(0, 0, width, height)
     }
 
-    private suspend fun metrics(view: WebView, client: OfflineHtml): JSONArray {
+    private suspend fun awaitVisualCommit(view: WebView, client: OfflineHtml, requestId: Long) {
+        view.invalidate()
+        val armScript = "window.__vfFrameDone=false;" +
+            "requestAnimationFrame(()=>requestAnimationFrame(()=>{window.__vfFrameDone=true}));'ok'"
+        val armed = view.js(armScript).contains("ok")
+        if (armed) {
+            withTimeoutOrNull(600L) {
+                while (currentCoroutineContext().isActive) {
+                    check(!client.gone) { "HTML renderer stopped." }
+                    if (view.js("window.__vfFrameDone===true") == "true") return@withTimeoutOrNull
+                    delay(16)
+                }
+            }
+        }
+        // Best-effort compositor commit confirmation; detached software WebViews may omit the callback.
+        withTimeoutOrNull(300L) {
+            suspendCancellableCoroutine { cont ->
+                view.postVisualStateCallback(requestId, object : WebView.VisualStateCallback() {
+                    override fun onComplete(id: Long) {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                })
+            }
+        }
+    }
+
+    private suspend fun metrics(
+        view: WebView,
+        client: OfflineHtml,
+        document: HtmlDocument,
+        allowNetwork: Boolean,
+    ): JSONArray {
         var prior = ""
         var stable = 0
         repeat(48) {
@@ -41,6 +100,15 @@ internal object HtmlPdfRenderer {
                 stable = if (raw == prior && m.getInt(3) == 0) stable + 1 else 0
                 prior = raw
                 if (stable >= 3 && it >= 5 && m.getInt(0) > 0 && m.getInt(2) > 0) {
+                    if (!allowNetwork && client.blockedNetwork) {
+                        throw HtmlNetworkBlockedException(client.blockedHosts)
+                    }
+                    if (!allowNetwork && (m.getInt(4) > 0 || client.missingAssets)) {
+                        val detected = HtmlNetworkPolicy.detect(document)
+                        if (detected.needed) {
+                            throw HtmlNetworkBlockedException(detected.hosts)
+                        }
+                    }
                     check(m.getInt(4) == 0 && !client.missingAssets) {
                         "Some resources did not load. Select the HTML with its local assets or embed them and try again."
                     }
@@ -48,12 +116,21 @@ internal object HtmlPdfRenderer {
                 }
             }
         }
+        if (!allowNetwork && client.blockedNetwork) {
+            throw HtmlNetworkBlockedException(client.blockedHosts)
+        }
         throw IOException("The document is still changing. Open the viewer and print when it is ready.")
     }
 
     suspend fun convert(
-        context: Context, document: HtmlDocument, output: OutputStream, width: Int, height: Int,
-        progress: (Float) -> Unit,
+        context: Context,
+        document: HtmlDocument,
+        output: OutputStream,
+        width: Int,
+        height: Int,
+        scripts: Boolean = true,
+        allowNetwork: Boolean = false,
+        progress: (Float) -> Unit = {},
     ): Result<HtmlConversionResult> = withContext(Dispatchers.Main) {
         try {
             require(width in 144..2400 && height in 144..2400)
@@ -61,23 +138,28 @@ internal object HtmlPdfRenderer {
             val converted = withTimeoutOrNull(45_000L) {
                 val view = WebView(context)
                 val loaded = CompletableDeferred<Unit>()
-                val client = OfflineHtml(document, { loaded.complete(Unit) }, { loaded.completeExceptionally(IOException(it)) })
+                val client = OfflineHtml(
+                    document = document,
+                    onLoaded = { loaded.complete(Unit) },
+                    onFailure = { loaded.completeExceptionally(IOException(it)) },
+                    allowNetwork = allowNetwork,
+                    // Keep WebView evaluateJavascript available for pagination while CSP blocks all document scripts.
+                    blockPageScriptsViaCsp = !scripts,
+                )
                 try {
                     val margin = HtmlPagination.MARGIN
                     val innerW = width - margin * 2
                     val innerH = height - margin * 2
                     // A CSS inch is 96px, a PDF inch is 72pt. Scale to the current screen density
-                    // before loading so media queries and canvas charts see the final width.
-                    val density = view.resources.displayMetrics.density.coerceIn(1f, 4f)
-                    val pxWidth = (innerW * 4f / 3f * density).roundToInt()
-                    val pxHeight = ((innerH * 4f / 3f - 4) * density).roundToInt()
+                    // within MAX_VIEW_PIXELS before loading so media queries and canvas charts fit memory.
+                    val (pxWidth, pxHeight) = computeViewSizePx(innerW, innerH, view.resources.displayMetrics.density)
                     view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     view.sizeForPrint(pxWidth, pxHeight)
                     progress(.05f)
-                    client.load(view, forPdf = true)
+                    client.load(view, forPdf = true, scripts = true)
                     loaded.await()
                     check(view.js(HtmlPagination.PREPARE) == "true") { "HTML could not be laid out." }
-                    val m = metrics(view, client)
+                    val m = metrics(view, client, document, allowNetwork)
                     val cssWidth = m.getInt(0)
                     val fullWidth = m.getInt(1)
                     val cssHeight = m.getInt(2)
@@ -114,8 +196,8 @@ internal object HtmlPdfRenderer {
                                 })()
                             """.trimIndent()
                             check(view.js(script) == "true") { "The renderer stopped while drawing a page." }
-                            delay(50)
-                            check(!client.gone)
+                            awaitVisualCommit(view, client, index + 1L)
+                            check(!client.gone) { "HTML renderer stopped." }
                             val page = pdf.startPage(PdfDocument.PageInfo.Builder(width, height, index + 1).create())
                             try {
                                 val canvas = page.canvas
@@ -129,6 +211,9 @@ internal object HtmlPdfRenderer {
                                 pdf.finishPage(page)
                             }
                             progress(.30f + .60f * (index + 1) / pages)
+                        }
+                        if (!allowNetwork && client.blockedNetwork) {
+                            throw HtmlNetworkBlockedException(client.blockedHosts)
                         }
                         withContext(Dispatchers.IO) { pdf.writeTo(output) }
                     } finally {
