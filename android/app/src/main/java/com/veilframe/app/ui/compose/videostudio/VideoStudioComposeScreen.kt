@@ -622,13 +622,19 @@ private fun VideoStudioToolsSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.vf_vs_edit_tools), style = MaterialTheme.typography.titleSmallEmphasized)
+        val audioToolLabel = if (state.addedAudioTrackCount > 0) {
+            stringResource(R.string.vf_vs_tool_audio_count, state.addedAudioTrackCount)
+        } else {
+            stringResource(R.string.vf_vs_tool_audio)
+        }
         val tools = listOf(
             Triple(VideoStudioTool.TRIM, stringResource(R.string.vf_vs_tool_trim), R.drawable.ic_trim),
             Triple(VideoStudioTool.SCALE, stringResource(R.string.vf_vs_tool_scale), R.drawable.ic_resize),
             Triple(VideoStudioTool.COLOR, stringResource(R.string.vf_vs_tool_color), R.drawable.ic_color_filter),
             Triple(VideoStudioTool.SPEED, stringResource(R.string.vf_vs_tool_speed), R.drawable.ic_speed),
             Triple(VideoStudioTool.ASPECT, stringResource(R.string.vf_vs_tool_aspect), R.drawable.ic_aspect_ratio),
-            Triple(VideoStudioTool.AUDIO, stringResource(R.string.vf_vs_tool_audio), R.drawable.ic_audio_volume),
+            Triple(VideoStudioTool.AUDIO, audioToolLabel, R.drawable.ic_audio_volume),
+            Triple(VideoStudioTool.EXTRACT_AUDIO, stringResource(R.string.vf_vs_tool_extract_audio), R.drawable.ic_file_download),
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -638,6 +644,7 @@ private fun VideoStudioToolsSection(
                 val enabled = !state.isProcessing && when (tool) {
                     VideoStudioTool.SCALE -> !state.isWhatsappLocked
                     VideoStudioTool.AUDIO -> !state.isGifMode
+                    VideoStudioTool.EXTRACT_AUDIO -> state.sourceHasAudio
                     else -> true
                 }
                 FilledTonalButton(
@@ -652,6 +659,13 @@ private fun VideoStudioToolsSection(
                     Text(label, maxLines = 1)
                 }
             }
+        }
+        if (!state.sourceHasAudio) {
+            Text(
+                text = stringResource(R.string.vf_vs_no_audio_source_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -906,7 +920,16 @@ private fun VideoStudioOutputSection(
                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_vs_keep_audio)) }
+                ) {
+                    Text(
+                        stringResource(
+                            if (state.addedAudioTrackCount > 0) R.string.vf_vs_keep_original_audio
+                            else R.string.vf_vs_keep_audio
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 ToggleButton(
                     checked = state.audioMode == AudioMode.MUTE,
                     onCheckedChange = { callbacks.onSelectAudioQuick(true) },
@@ -914,7 +937,16 @@ private fun VideoStudioOutputSection(
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_vs_remove_audio)) }
+                ) {
+                    Text(
+                        stringResource(
+                            if (state.addedAudioTrackCount > 0) R.string.vf_vs_mute_original_audio
+                            else R.string.vf_vs_remove_audio
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 

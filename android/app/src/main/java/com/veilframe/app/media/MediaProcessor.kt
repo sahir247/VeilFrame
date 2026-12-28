@@ -170,9 +170,11 @@ object VideoProcessor {
             val cropSpec = editState.customCropSpec?.takeUnless { it.isIdentity() }
                 ?: if (editState.customCropPercent > 0) CropSpec.fromCustomCropPercent(editState.customCropPercent) else null
 
-            val needsPreFilterPass = shouldStabilizeInPass ||
+            val hasAudioOverlays = editState.addedAudioTracks.isNotEmpty()
+            val needsVideoPrePass = shouldStabilizeInPass ||
                 !editState.dynamicCropFilter.isNullOrBlank() ||
                 !editState.piiRedactionFilter.isNullOrBlank()
+            val needsPreFilterPass = needsVideoPrePass || hasAudioOverlays
 
             if (!needsPreFilterPass) {
                 return com.veilframe.app.media.whatsapp.WhatsappStatusMediaPipeline.processVideo(
@@ -195,10 +197,11 @@ object VideoProcessor {
                 )
             }
 
-            // Apply AI PII redaction / 2-pass EIS / dynamic reframe in a clean high-quality pre-pass
+            // Apply AI PII redaction / 2-pass EIS / dynamic reframe / audio overlay mix in a clean pre-pass
             // before handing off to WhatsappStatusMediaPipeline so HDR/bitrate/29.97fps invariants stay intact.
             val tmpParent = outFile.parentFile ?: srcFile.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: ".")
             val prePassFile = File.createTempFile("vf_status_pre_", ".mp4", tmpParent)
+            val preHasMixedAudio = hasAudioOverlays
             return try {
                 val preRes = executeNativeFFmpeg(
                     srcFile = srcFile,
@@ -215,10 +218,12 @@ object VideoProcessor {
                     speed = 1.0f,
                     colorProfile = "Original",
                     audioAction = if (isMuted) "mute" else "keep",
-                    audioVolume = 1.0f,
-                    audioChannels = "auto",
-                    audioCodec = if (isMuted) "mute" else "copy",
-                    codec = "libx264",
+                    audioVolume = if (preHasMixedAudio) editState.audioVolume else 1.0f,
+                    audioChannels = if (preHasMixedAudio) editState.audioChannels else "auto",
+                    audioCodec = if (preHasMixedAudio) "aac" else if (isMuted) "mute" else "copy",
+                    sourceHasAudio = editState.sourceHasAudio,
+                    addedAudioTracks = editState.addedAudioTracks,
+                    codec = if (needsVideoPrePass) "libx264" else "copy",
                     crf = 16,
                     compressionPreset = "fast",
                     flipH = false,
@@ -251,7 +256,7 @@ object VideoProcessor {
                         rotate = editState.rotationAngle,
                         speed = editState.speed,
                         colorProfile = editState.colorProfile,
-                        isMuted = isMuted,
+                        isMuted = isMuted && !preHasMixedAudio,
                         strictPassthrough = true,
                         onStatistics = onStatistics,
                         onSessionId = onSessionId
@@ -310,6 +315,8 @@ object VideoProcessor {
                         audioVolume = editState.audioVolume,
                         audioChannels = editState.audioChannels,
                         audioCodec = outputConfig.audioCodec,
+                        sourceHasAudio = editState.sourceHasAudio,
+                        addedAudioTracks = editState.addedAudioTracks,
                         codec = codecParam,
                         crf = outputConfig.crf,
                         compressionPreset = outputConfig.compressionPreset,
@@ -378,6 +385,8 @@ object VideoProcessor {
             audioVolume = editState.audioVolume,
             audioChannels = editState.audioChannels,
             audioCodec = outputConfig.audioCodec,
+            sourceHasAudio = editState.sourceHasAudio,
+            addedAudioTracks = editState.addedAudioTracks,
             codec = codecParam,
             crf = outputConfig.crf,
             compressionPreset = outputConfig.compressionPreset,
@@ -826,6 +835,8 @@ object VideoProcessor {
         audioVolume: Float,
         audioChannels: String,
         audioCodec: String,
+        sourceHasAudio: Boolean = true,
+        addedAudioTracks: List<AudioOverlayTrack> = emptyList(),
         codec: String,
         crf: Int,
         compressionPreset: String = "slow",
@@ -852,6 +863,17 @@ object VideoProcessor {
             if (outFile.exists()) outFile.delete()
 
             val effectiveDurMs = (trimDurationSec * 1000.0).coerceAtLeast(1000.0)
+            val mixPlan = VideoAudioMixPlanner.buildPlan(
+                videoTimelineMs = (trimDurationSec * 1000.0).toLong().coerceAtLeast(0L),
+                speed = speed,
+                sourceHasAudio = sourceHasAudio,
+                audioAction = audioAction,
+                audioVolume = audioVolume,
+                audioChannels = audioChannels,
+                isGifMode = isGifMode,
+                addedTracks = addedAudioTracks,
+            )
+            val hasMixedAudio = mixPlan.filterComplex != null
             val resolvedEisConfig = if (isStabilized) {
                 resolveEisConfig(eisConfig, stabilizationMarginPercent)
             } else {
@@ -893,11 +915,24 @@ object VideoProcessor {
 
             cmd.add("-i")
             cmd.add(srcFile.absolutePath)
-            if (isStabilized) {
+            val mixFilterComplex = mixPlan.filterComplex
+            val mixOutputAudioMap = mixPlan.outputAudioMap
+            if (mixFilterComplex != null && mixOutputAudioMap != null) {
+                for (audioPath in mixPlan.inputPaths) {
+                    cmd.add("-i")
+                    cmd.add(audioPath)
+                }
+                cmd.add("-filter_complex")
+                cmd.add(mixFilterComplex)
+                cmd.add("-map")
+                cmd.add("0:v:0")
+                cmd.add("-map")
+                cmd.add(mixOutputAudioMap)
+            } else if (isStabilized) {
                 // Pass 1 analyzes stream 0:v:0. FFmpeg automatic selection
                 // otherwise may transform a different (larger) video stream.
                 cmd.add("-map"); cmd.add("0:v:0")
-                if (!isGifMode && audioAction != "mute" && !audioCodec.equals("mute", ignoreCase = true)) {
+                if (!isGifMode && !mixPlan.shouldMuteOutput && !audioCodec.equals("mute", ignoreCase = true)) {
                     cmd.add("-map"); cmd.add("0:a:0?")
                 }
             }
@@ -978,9 +1013,13 @@ object VideoProcessor {
 
             // Audio configuration & filters
             val afFilters = mutableListOf<String>()
-            val isMuted = isGifMode || audioAction == "mute" || audioCodec.equals("mute", ignoreCase = true)
+            val isMuted = if (hasMixedAudio) {
+                false
+            } else {
+                isGifMode || mixPlan.shouldMuteOutput || audioCodec.equals("mute", ignoreCase = true)
+            }
 
-            if (!isMuted) {
+            if (!isMuted && !hasMixedAudio) {
                 if (Math.abs(audioVolume - 1.0f) > 0.01f && audioVolume >= 0f) {
                     afFilters.add(String.format(Locale.US, "volume=%.2f", audioVolume))
                 }
@@ -1002,7 +1041,7 @@ object VideoProcessor {
                     audioCodec.contains("mp3", ignoreCase = true) -> "libmp3lame"
                     audioCodec.contains("opus", ignoreCase = true) -> "libopus"
                     audioCodec.contains("flac", ignoreCase = true) -> "flac"
-                    audioCodec.contains("copy", ignoreCase = true) -> if (afFilters.isNotEmpty()) "aac" else "copy"
+                    audioCodec.contains("copy", ignoreCase = true) -> if (afFilters.isNotEmpty() || hasMixedAudio) "aac" else "copy"
                     else -> "aac"
                 }
 
@@ -1013,7 +1052,7 @@ object VideoProcessor {
                     resolvedACodec = "aac"
                 }
 
-                if (afFilters.isNotEmpty() && resolvedACodec != "copy") {
+                if (!hasMixedAudio && afFilters.isNotEmpty() && resolvedACodec != "copy") {
                     cmd.add("-af")
                     cmd.add(afFilters.joinToString(","))
                 }
@@ -1210,9 +1249,11 @@ object VideoProcessor {
             cmd.add(outFile.absolutePath)
 
             val cmdArray = cmd.toTypedArray()
+            val audioPathSet = mixPlan.inputPaths.toSet()
             val sanitizedCmd = cmdArray.map { arg ->
                 if (arg == srcFile.absolutePath) "[INPUT_PATH]"
                 else if (arg == outFile.absolutePath) "[OUTPUT_PATH]"
+                else if (arg in audioPathSet) "[AUDIO_INPUT_PATH]"
                 else if (trfFile != null && arg.contains(trfFile.absolutePath)) arg.replace(trfFile.absolutePath, "[TRF_PATH]")
                 else arg
             }.joinToString(" ")

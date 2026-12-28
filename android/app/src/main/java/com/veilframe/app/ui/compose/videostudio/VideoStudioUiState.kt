@@ -20,6 +20,7 @@ enum class VideoStudioTool {
     SPEED,
     ASPECT,
     AUDIO,
+    EXTRACT_AUDIO,
 }
 
 data class VideoStudioUiState(
@@ -68,6 +69,8 @@ data class VideoStudioUiState(
     val pixelFormat: String = "yuv420p",
     val scalePreset: String = "Original (No scaling)",
     val audioMode: AudioMode = AudioMode.KEEP,
+    val sourceHasAudio: Boolean = true,
+    val addedAudioTrackCount: Int = 0,
     val reframeButtonLabel: String = "Smart AI Auto-Reframe",
     val reframeActive: Boolean = false,
     val stabilizeButtonLabel: String = "Stabilize Footage",
@@ -204,20 +207,26 @@ internal fun buildVideoEditSummaryItems(
     }
     if (outputConfig.outputMode == VideoOutputMode.GIF) {
         add("Mode: GIF (audio removed)")
-    } else if (editState.audioMode != AudioMode.KEEP || editState.audioChannels != "keep" || editState.audioVolume != 1.0f) {
-        val audioLabel = when (editState.audioMode) {
-            AudioMode.MUTE -> "Muted"
-            AudioMode.COMPRESS_AAC_128K -> "AAC 128k"
-            AudioMode.VOICE_64K -> "Voice 64k"
-            AudioMode.HIGH_FIDELITY_256K -> "AAC 256k"
-            AudioMode.KEEP -> "Keep"
+    } else {
+        if (editState.audioMode != AudioMode.KEEP || editState.audioChannels != "keep" || editState.audioVolume != 1.0f) {
+            val audioLabel = when (editState.audioMode) {
+                AudioMode.MUTE -> if (editState.addedAudioTracks.isNotEmpty()) "Original muted" else "Muted"
+                AudioMode.COMPRESS_AAC_128K -> "AAC 128k"
+                AudioMode.VOICE_64K -> "Voice 64k"
+                AudioMode.HIGH_FIDELITY_256K -> "AAC 256k"
+                AudioMode.KEEP -> "Keep"
+            }
+            val extra = buildList {
+                if (editState.audioChannels != "keep") add(editState.audioChannels)
+                if (editState.audioVolume != 1.0f) add("${(editState.audioVolume * 100).toInt()}%")
+            }
+            val suffix = if (extra.isNotEmpty()) " (${extra.joinToString(", ")})" else ""
+            add("Audio: $audioLabel$suffix")
         }
-        val extra = buildList {
-            if (editState.audioChannels != "keep") add(editState.audioChannels)
-            if (editState.audioVolume != 1.0f) add("${(editState.audioVolume * 100).toInt()}%")
+        if (editState.addedAudioTracks.isNotEmpty()) {
+            val activeCount = editState.addedAudioTracks.count { !it.muted }
+            add("Added audio: $activeCount/${editState.addedAudioTracks.size} track(s)")
         }
-        val suffix = if (extra.isNotEmpty()) " (${extra.joinToString(", ")})" else ""
-        add("Audio: $audioLabel$suffix")
     }
     if (editState.isStabilized) {
         add("EIS: ${editState.eisConfig.shortSummary()}")

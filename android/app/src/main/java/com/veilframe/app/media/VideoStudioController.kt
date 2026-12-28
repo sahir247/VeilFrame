@@ -41,6 +41,7 @@ data class StudioVideoItem(
     var thumbnailBitmap: Bitmap? = null,
     val editState: VideoEditState = VideoEditState(),
     var copyJob: Job? = null,
+    val hasAudio: Boolean = true,
 )
 
 /**
@@ -56,6 +57,7 @@ class VideoStudioController(
     internal val scope: CoroutineScope,
     internal val onPickVideoRequest: () -> Unit,
     internal val onAddMoreVideoRequest: () -> Unit = onPickVideoRequest,
+    internal val onPickAudioTracksRequest: () -> Unit = {},
     internal val onPickFolderRequest: () -> Unit,
     internal val onExportFileRequest: (File) -> Unit,
     internal val onShareFileRequest: (File, String) -> Unit,
@@ -77,6 +79,7 @@ class VideoStudioController(
     internal var lastResultFiles: List<File> = emptyList()
     internal var lastResultBaseName: String = "compressed_video"
     internal var lastResultDir: File? = null
+    internal var lastExtractedAudioDir: File? = null
     internal var lastResultZipFile: File? = null
     internal var lastResultExt: String = "mp4"
     internal var lastResultOriginalBytes: Long = 0L
@@ -85,6 +88,10 @@ class VideoStudioController(
     internal val videoSessionRegistry = VideoSessionRegistry { id -> FFmpegKit.cancel(id) }
 
     internal var compressionJob: Job? = null
+    internal var audioImportJob: Job? = null
+    internal var audioMixDraftImportListener: ((List<AudioOverlayTrack>) -> Unit)? = null
+    internal var audioMixImportError by mutableStateOf<String?>(null)
+    internal var isAudioMixImporting by mutableStateOf(false)
     internal var piiScanJob: Job? = null
     internal var reframeJob: Job? = null
     internal var isScrubbing: Boolean = false
@@ -216,11 +223,13 @@ class VideoStudioController(
                                     retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                                 }.getOrNull()
                             }
+                            val sourceAudio = VideoAudioExtractor.probeAudio(file)
                             cc.ensureActive()
                             val initial = VideoEditState().apply {
                                 reset(duration)
                                 originalWidth = width
                                 originalHeight = height
+                                sourceHasAudio = sourceAudio.hasAudio
                             }
                             newItems.add(
                                 StudioVideoItem(
@@ -233,6 +242,7 @@ class VideoStudioController(
                                     height,
                                     thumbnail,
                                     initial,
+                                    hasAudio = sourceAudio.hasAudio,
                                 ),
                             )
                             staged = null
@@ -290,6 +300,10 @@ class VideoStudioController(
     private fun selectMediaIndexInternal(index: Int, persistDraft: Boolean) {
         if (released || index !in selectedMediaList.indices) return
         activeGeneration++
+        audioImportJob?.cancel()
+        audioImportJob = null
+        isAudioMixImporting = false
+        audioMixImportError = null
         reframeJob?.cancel()
         reframeJob = null
         piiScanJob?.cancel()
@@ -307,6 +321,8 @@ class VideoStudioController(
         batchActionJob = null
         lastResultDir?.deleteRecursively()
         lastResultDir = null
+        lastExtractedAudioDir?.deleteRecursively()
+        lastExtractedAudioDir = null
         lastResultFiles = emptyList()
         lastResultZipFile = null
         lastResultFile = null
@@ -357,6 +373,114 @@ class VideoStudioController(
         syncUiState()
     }
 
+    internal fun retireUnreferencedAudioFiles(extraKeepPaths: Set<String> = emptySet()) {
+        val referencedPaths = buildSet {
+            addAll(extraKeepPaths)
+            editState.addedAudioTracks.forEach { add(it.stagedFilePath) }
+            selectedMediaList.forEach { item ->
+                item.editState.addedAudioTracks.forEach { add(it.stagedFilePath) }
+            }
+        }
+        val videoPaths = selectedMediaList.mapTo(mutableSetOf()) { it.file.absolutePath }
+        val toRetire = ownedVideoFiles.filter { file ->
+            file.absolutePath !in videoPaths && file.absolutePath !in referencedPaths
+        }
+        toRetire.forEach { file ->
+            ownedVideoFiles.remove(file)
+            videoFileLeases.retire(file)
+        }
+    }
+
+    fun handleAudioTracksAdded(uris: List<Uri>) {
+        if (uris.isEmpty() || released) return
+        val generation = activeGeneration
+        isAudioMixImporting = true
+        audioMixImportError = null
+        audioImportJob?.cancel()
+        audioImportJob = scope.launch(Dispatchers.IO) {
+            val imported = mutableListOf<AudioOverlayTrack>()
+            val rejected = mutableListOf<String>()
+            var adopted = false
+            try {
+                for (uri in uris) {
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    if (released || generation != activeGeneration) break
+                    var staged: File? = null
+                    try {
+                        val displayName = getDisplayName(uri)
+                        val file = VideoStudioIntake.stage(activity.cacheDir, displayName) {
+                            activity.contentResolver.openInputStream(uri)
+                        }
+                        staged = file
+                        val info = VideoAudioExtractor.probeAudio(file)
+                        if (!info.hasAudio || info.durationMs < VideoAudioMixPlanner.MIN_CLIP_DURATION_MS) {
+                            rejected.add(displayName)
+                            file.delete()
+                            staged = null
+                            continue
+                        }
+                        val track = AudioOverlayTrack(
+                            id = java.util.UUID.randomUUID().toString(),
+                            uriString = uri.toString(),
+                            stagedFilePath = file.absolutePath,
+                            displayName = displayName,
+                            durationMs = info.durationMs,
+                            startOnVideoMs = 0L,
+                            clipStartMs = 0L,
+                            clipEndMs = info.durationMs,
+                            volume = 1.0f,
+                            muted = false,
+                        )
+                        imported.add(track)
+                        staged = null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Audio track import failed", e)
+                        rejected.add(getDisplayName(uri))
+                    } finally {
+                        staged?.delete()
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration || activity.isFinishing || activity.isDestroyed) {
+                        return@withContext
+                    }
+                    isAudioMixImporting = false
+                    if (imported.isNotEmpty()) {
+                        imported.forEach { ownedVideoFiles.add(File(it.stagedFilePath)) }
+                        adopted = true
+                        val listener = audioMixDraftImportListener
+                        if (listener != null) {
+                            listener(imported)
+                        } else {
+                            val room = (VideoAudioMixPlanner.MAX_ADDED_AUDIO_TRACKS - editState.addedAudioTracks.size)
+                                .coerceAtLeast(0)
+                            val accepted = imported.take(room)
+                            val dropped = imported.drop(room)
+                            editState.addedAudioTracks = editState.addedAudioTracks + accepted
+                            dropped.forEach { file ->
+                                val f = File(file.stagedFilePath)
+                                ownedVideoFiles.remove(f)
+                                videoFileLeases.retire(f)
+                            }
+                            refreshStats()
+                        }
+                    }
+                    if (rejected.isNotEmpty()) {
+                        val msg = "Skipped ${rejected.size} unreadable/unsupported audio file(s): ${rejected.take(2).joinToString()}"
+                        audioMixImportError = msg
+                        android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            } finally {
+                if (!adopted) {
+                    imported.forEach { File(it.stagedFilePath).delete() }
+                }
+            }
+        }
+    }
+
     fun removeCurrentItem() {
         if (selectedMediaList.isEmpty()) return
         val item = selectedMediaList.removeAt(currentMediaIndex)
@@ -366,6 +490,7 @@ class VideoStudioController(
         } else {
             currentMediaIndex = currentMediaIndex.coerceAtMost(selectedMediaList.lastIndex)
             selectMediaIndexInternal(currentMediaIndex, false)
+            retireUnreferencedAudioFiles()
         }
         item.thumbnailBitmap?.recycle()
     }
@@ -508,6 +633,8 @@ class VideoStudioController(
             pixelFormat = outputConfig.pixelFormat,
             scalePreset = editState.scalePreset,
             audioMode = editState.audioMode,
+            sourceHasAudio = editState.sourceHasAudio,
+            addedAudioTrackCount = editState.addedAudioTracks.size,
             reframeButtonLabel = reframeLabel,
             reframeActive = reframeActive,
             stabilizeButtonLabel = stabilizeLabel,
@@ -540,6 +667,9 @@ class VideoStudioController(
         activeGeneration++
         loadToken.incrementAndGet()
         loadJob?.cancel()
+        audioImportJob?.cancel()
+        audioImportJob = null
+        audioMixDraftImportListener = null
         reframeJob?.cancel()
         reframeJob = null
         stabilizationJob?.cancel()
@@ -559,6 +689,8 @@ class VideoStudioController(
         selectedMediaList.clear()
         ownedVideoFiles.forEach(videoFileLeases::retire)
         ownedVideoFiles.clear()
+        lastExtractedAudioDir?.deleteRecursively()
+        lastExtractedAudioDir = null
     }
 
     override fun hasPickedMedia(): Boolean = selectedMediaList.isNotEmpty()
@@ -595,6 +727,11 @@ class VideoStudioController(
         loadToken.incrementAndGet()
         loadJob?.cancel()
         loadJob = null
+        audioImportJob?.cancel()
+        audioImportJob = null
+        audioMixDraftImportListener = null
+        audioMixImportError = null
+        isAudioMixImporting = false
         reframeJob?.cancel()
         reframeJob = null
         piiScanJob?.cancel()
@@ -615,6 +752,8 @@ class VideoStudioController(
         batchActionJob = null
         lastResultDir?.deleteRecursively()
         lastResultDir = null
+        lastExtractedAudioDir?.deleteRecursively()
+        lastExtractedAudioDir = null
         lastResultFiles = emptyList()
         lastResultZipFile = null
         lastResultFile = null

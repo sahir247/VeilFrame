@@ -276,6 +276,29 @@ data class ImageOutputConfig(
 )
 
 /**
+ * An external audio clip layered onto the Video Studio output timeline.
+ * Coordinates [startOnVideoMs] are relative to the exported (trimmed) video start.
+ */
+data class AudioOverlayTrack(
+    val id: String,
+    val uriString: String,
+    val stagedFilePath: String,
+    val displayName: String,
+    val durationMs: Long,
+    val startOnVideoMs: Long = 0L,
+    val clipStartMs: Long = 0L,
+    val clipEndMs: Long = durationMs,
+    val volume: Float = 1.0f,
+    val muted: Boolean = false,
+) {
+    val clipDurationMs: Long
+        get() = (clipEndMs - clipStartMs).coerceAtLeast(0L)
+
+    val endOnVideoMs: Long
+        get() = startOnVideoMs + clipDurationMs
+}
+
+/**
  * Live preview and edit state for video editing.
  */
 data class VideoEditState(
@@ -284,12 +307,14 @@ data class VideoEditState(
     var durationMs: Long = 0L,
     var originalWidth: Int = 1920,
     var originalHeight: Int = 1080,
+    var sourceHasAudio: Boolean = true,
     var scalePreset: String = "Original (No scaling)",
     var aspect: String = "Original",
     var speed: Float = 1.0f,
     var audioMode: AudioMode = AudioMode.KEEP,
     var audioVolume: Float = 1.0f,
     var audioChannels: String = "keep", // "keep", "stereo", "mono"
+    var addedAudioTracks: List<AudioOverlayTrack> = emptyList(),
     var flipH: Boolean = false,
     var flipV: Boolean = false,
     var rotationAngle: Int = 0, // 0, 90, 180, 270
@@ -316,6 +341,7 @@ data class VideoEditState(
                 (audioMode != AudioMode.KEEP) ||
                 (audioVolume != 1.0f) ||
                 (audioChannels != "keep") ||
+                addedAudioTracks.isNotEmpty() ||
                 flipH ||
                 flipV ||
                 (rotationAngle != 0) ||
@@ -365,6 +391,7 @@ data class VideoEditState(
         audioMode = AudioMode.KEEP
         audioVolume = 1.0f
         audioChannels = "keep"
+        addedAudioTracks = emptyList()
         flipH = false
         flipV = false
         rotationAngle = 0
@@ -387,12 +414,14 @@ data class VideoEditState(
         durationMs = other.durationMs
         originalWidth = other.originalWidth
         originalHeight = other.originalHeight
+        sourceHasAudio = other.sourceHasAudio
         scalePreset = other.scalePreset
         aspect = other.aspect
         speed = other.speed
         audioMode = other.audioMode
         audioVolume = other.audioVolume
         audioChannels = other.audioChannels
+        addedAudioTracks = other.addedAudioTracks.map { it.copy() }
         flipH = other.flipH
         flipV = other.flipV
         rotationAngle = other.rotationAngle

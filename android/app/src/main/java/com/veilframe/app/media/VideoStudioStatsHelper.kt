@@ -14,9 +14,10 @@ internal fun VideoStudioController.refreshStatsInternal() {
 
     val durationSec = (editState.trimmedDurationSeconds / editState.speed).coerceAtLeast(0.1)
 
+    val hasActiveAddedAudio = editState.addedAudioTracks.any { !it.muted }
     val estBytes = when (outputConfig.targetPreset) {
         "WhatsApp Status", "WhatsApp (16 MB)" -> {
-            val audioKbps = if (editState.audioMode == AudioMode.MUTE) 0 else 128
+            val audioKbps = if (editState.audioMode == AudioMode.MUTE && !hasActiveAddedAudio) 0 else 128
             val effKbps = WhatsappStatusRateControl.effectiveMaxRate(
                 resolution = outputConfig.whatsappStatusResolution,
                 durationSec = durationSec,
@@ -69,7 +70,7 @@ internal fun VideoStudioController.calculateEstimatedBytes(durationSec: Double):
         val frameCount = (durationSec * gifFps).toLong().coerceAtLeast(1)
         val bytesPerFrame = (w * h * 0.15).toLong().coerceAtLeast(1024)
         frameCount * bytesPerFrame
-    } else if (outputConfig.codec == "Stream Copy" && !editState.hasVideoTransforms()) {
+    } else if (outputConfig.codec == "Stream Copy" && !editState.hasVideoTransforms() && editState.addedAudioTracks.isEmpty()) {
         val origDur = currentItem?.durationMs ?: 0L
         if (origDur > 0 && originalBytes > 0) {
             (originalBytes.toDouble() * (editState.trimmedDurationMs.toDouble() / origDur.toDouble())).toLong()
@@ -117,10 +118,11 @@ internal fun VideoStudioController.calculateEstimatedBytes(durationSec: Double):
             else -> 0.82
         }
         val videoKbps = (baseKbps * crfFactor * codecFactor * speedPresetFactor).coerceIn(120.0, 25000.0)
-        val audioKbps = when (editState.audioMode) {
-            AudioMode.MUTE -> 0
-            AudioMode.VOICE_64K -> 64
-            AudioMode.HIGH_FIDELITY_256K -> 256
+        val hasActiveAddedAudio = editState.addedAudioTracks.any { !it.muted }
+        val audioKbps = when {
+            editState.audioMode == AudioMode.MUTE && !hasActiveAddedAudio -> 0
+            editState.audioMode == AudioMode.VOICE_64K -> 64
+            editState.audioMode == AudioMode.HIGH_FIDELITY_256K -> 256
             else -> 128
         }
         ((videoKbps + audioKbps) * 1000 / 8 * durationSec).toLong().coerceAtLeast(1024L)
@@ -149,5 +151,6 @@ internal fun VideoStudioController.resetEditsInternal() {
     updateOutputFilenameExtension()
     applyAspectRatioPreview()
     refreshStatsInternal()
+    retireUnreferencedAudioFiles()
     Toast.makeText(activity, "Video trim and compression parameters reset to original", Toast.LENGTH_SHORT).show()
 }

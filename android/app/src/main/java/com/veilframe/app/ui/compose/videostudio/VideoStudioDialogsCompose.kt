@@ -31,8 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.RangeSliderState
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +39,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,7 +55,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
-import com.veilframe.app.media.AudioMode
 import com.veilframe.app.media.preview.VideoColorFilterHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -455,70 +451,5 @@ internal fun VideoSpeedDialogContent(
                 )
             }
         }
-    }
-}
-
-private val AUDIO_MODE_CHOICES = listOf(
-    AudioMode.KEEP to "Keep original",
-    AudioMode.COMPRESS_AAC_128K to "AAC 128k",
-    AudioMode.VOICE_64K to "Voice 64k",
-    AudioMode.MUTE to "Mute / strip",
-)
-
-private val AUDIO_CHANNELS = listOf("keep" to "Keep", "stereo" to "Stereo", "mono" to "Mono")
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun VideoAudioDialogContent(
-    initialMode: AudioMode,
-    initialChannels: String,
-    initialVolume: Float,
-    onApply: (mode: AudioMode, channels: String, volume: Float) -> Unit,
-    onClose: () -> Unit,
-) {
-    var mode by remember { mutableStateOf(initialMode) }
-    var channels by remember { mutableStateOf(initialChannels.lowercase()) }
-    var volumePct by remember { mutableIntStateOf((initialVolume * 100f).toInt().coerceIn(0, 200)) }
-    val volumeState = remember { SliderState(value = volumePct.toFloat(), trackRange = 0f..200f) }
-
-    VideoDialogShell(
-        title = stringResource(R.string.vf_vs_audio_title),
-        onClose = onClose,
-        onReset = {
-            mode = AudioMode.KEEP
-            channels = "keep"
-            volumePct = 100
-            volumeState.value = 100f
-        },
-        onApply = { onApply(mode, channels, volumePct / 100f) },
-    ) {
-        Text(stringResource(R.string.vf_vs_audio_mode), style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AUDIO_MODE_CHOICES.forEach { (m, label) ->
-                FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(label) })
-            }
-        }
-        Text(stringResource(R.string.vf_vs_audio_channels), style = MaterialTheme.typography.labelLarge)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            AUDIO_CHANNELS.forEach { (id, label) ->
-                FilterChip(selected = channels == id, onClick = { channels = id }, label = { Text(label) })
-            }
-        }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.vf_vs_audio_volume), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text("$volumePct%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        val volumeHaptics = rememberVfSliderHaptics()
-        Slider(
-            state = volumeState,
-            onValueChange = {
-                volumeState.value = it
-                volumeHaptics.onValueChanged(it, 0f..200f, buckets = 20)
-                volumePct = it.toInt()
-            },
-            onValueChangeFinished = { volumeHaptics.reset() },
-            enabled = mode != AudioMode.MUTE,
-            modifier = Modifier.fillMaxWidth(),
-        )
     }
 }

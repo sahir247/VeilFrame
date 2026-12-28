@@ -19,17 +19,22 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.graphics.drawable.toDrawable
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.ExoPlayer
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
 import com.veilframe.app.ui.compose.videostudio.VideoAspectDialogContent
-import com.veilframe.app.ui.compose.videostudio.VideoAudioDialogContent
+import com.veilframe.app.ui.compose.videostudio.VideoAudioMixDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoColorDialogContent
+import com.veilframe.app.ui.compose.videostudio.VideoExtractAudioDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoScaleDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoSpeedDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoTrimDialogContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import kotlin.math.abs
 
 private fun VideoStudioController.createVideoDialog(
     content: @Composable (ComponentDialog) -> Unit,
@@ -238,20 +243,185 @@ internal fun VideoStudioController.showAspectDialog(originView: View? = null) {
 }
 
 internal fun VideoStudioController.showAudioDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
-    createVideoDialog { d ->
-        VideoAudioDialogContent(
-            initialMode = editState.audioMode,
-            initialChannels = editState.audioChannels,
-            initialVolume = editState.audioVolume,
-            onApply = { mode, channels, volume ->
-                editState.audioMode = mode
-                editState.audioChannels = channels
-                editState.audioVolume = volume
-                playerController.setMute(mode == AudioMode.MUTE)
-                refreshStats()
-                d.dismiss()
-            },
-            onClose = { d.dismiss() },
-        )
-    }.show()
+    val srcFile = originalFile ?: return
+    val mixVideoPlayer = ExoPlayer.Builder(activity).build()
+    if (!playerController.beginToolPreview(mixVideoPlayer)) {
+        mixVideoPlayer.release()
+        return
+    }
+    val trackPlayers = linkedMapOf<String, ExoPlayer>()
+    fun releaseTrackPlayers() {
+        trackPlayers.values.forEach { p -> runCatching { p.stop(); p.release() } }
+        trackPlayers.clear()
+    }
+    try {
+        if (srcFile.exists()) {
+            mixVideoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(srcFile)))
+            mixVideoPlayer.prepare()
+            val speed = editState.speed.takeIf { it.isFinite() && it > 0.05f } ?: 1.0f
+            mixVideoPlayer.playbackParameters = PlaybackParameters(speed)
+            mixVideoPlayer.seekTo(editState.trimStartMs.coerceAtLeast(0L))
+        }
+        val totalDur = editState.durationMs.takeIf { it > 0L } ?: currentItem?.durationMs ?: 0L
+        val trimStart = editState.trimStartMs.coerceIn(0L, totalDur)
+        val trimEnd = editState.trimEndMs.takeIf { it > trimStart } ?: totalDur
+        val videoTimelineMs = (trimEnd - trimStart).coerceAtLeast(1000L)
+        val isTrimmed = trimStart > 0L || (totalDur > 0L && trimEnd < totalDur)
+        audioMixImportError = null
+        val appliedRef = BooleanArray(1)
+
+        val dlg = createVideoDialog { d ->
+            VideoAudioMixDialogContent(
+                videoPlayer = mixVideoPlayer,
+                videoTimelineMs = videoTimelineMs,
+                trimStartMs = trimStart,
+                isTrimmed = isTrimmed,
+                videoSpeed = editState.speed,
+                sourceHasAudio = editState.sourceHasAudio,
+                initialMode = editState.audioMode,
+                initialChannels = editState.audioChannels,
+                initialVolume = editState.audioVolume,
+                initialAddedTracks = editState.addedAudioTracks,
+                isImportingAudio = isAudioMixImporting,
+                importError = audioMixImportError,
+                formatDuration = ::formatDuration,
+                onRegisterImportListener = { listener -> audioMixDraftImportListener = listener },
+                onAddAudioClicked = { onPickAudioTracksRequest() },
+                onSyncPreview = { playheadMs, isPlaying, origMuted, origVol, tracks ->
+                    mixVideoPlayer.volume = if (origMuted) 0f else origVol.coerceIn(0f, 1f)
+                    val activeIds = tracks.mapTo(mutableSetOf()) { it.id }
+                    val staleIds = trackPlayers.keys.filter { it !in activeIds }
+                    staleIds.forEach { id ->
+                        trackPlayers.remove(id)?.let { p -> runCatching { p.stop(); p.release() } }
+                    }
+                    tracks.forEach { track ->
+                        val f = File(track.stagedFilePath)
+                        if (!f.isFile) return@forEach
+                        val tp = trackPlayers.getOrPut(track.id) {
+                            ExoPlayer.Builder(activity).build().apply {
+                                setMediaItem(MediaItem.fromUri(Uri.fromFile(f)))
+                                prepare()
+                            }
+                        }
+                        val inWindow = !track.muted &&
+                            playheadMs >= track.startOnVideoMs &&
+                            playheadMs < track.endOnVideoMs
+                        tp.volume = if (inWindow) track.volume.coerceIn(0f, 1f) else 0f
+                        if (isPlaying && inWindow) {
+                            val targetPos = track.clipStartMs + (playheadMs - track.startOnVideoMs)
+                            if (abs(tp.currentPosition - targetPos) > 250L) {
+                                tp.seekTo(targetPos.coerceIn(0L, track.durationMs))
+                            }
+                            if (!tp.playWhenReady) tp.play()
+                        } else {
+                            if (tp.playWhenReady) tp.pause()
+                        }
+                    }
+                },
+                onApply = { mode, channels, volume, tracks ->
+                    appliedRef[0] = true
+                    editState.audioMode = mode
+                    editState.audioChannels = channels
+                    editState.audioVolume = volume
+                    editState.addedAudioTracks = tracks.map { it.copy() }
+                    playerController.setMute(mode == AudioMode.MUTE)
+                    retireUnreferencedAudioFiles()
+                    refreshStats()
+                    d.dismiss()
+                },
+                onCancelWithNewTracks = { unappliedPaths ->
+                    if (unappliedPaths.isNotEmpty()) {
+                        val keepSet = editState.addedAudioTracks.mapTo(mutableSetOf()) { it.stagedFilePath }
+                        unappliedPaths.forEach { path ->
+                            if (path !in keepSet) {
+                                val f = File(path)
+                                ownedVideoFiles.remove(f)
+                                videoFileLeases.retire(f)
+                            }
+                        }
+                    }
+                },
+                onClose = { d.dismiss() },
+            )
+        }
+        dlg.setOnDismissListener {
+            audioMixDraftImportListener = null
+            releaseTrackPlayers()
+            playerController.endToolPreview(mixVideoPlayer)
+            if (!appliedRef[0]) retireUnreferencedAudioFiles()
+        }
+        dlg.show()
+    } catch (failure: Throwable) {
+        audioMixDraftImportListener = null
+        releaseTrackPlayers()
+        playerController.endToolPreview(mixVideoPlayer)
+        throw failure
+    }
+}
+
+internal fun VideoStudioController.showExtractAudioDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
+    val srcFile = originalFile ?: return
+    val item = currentItem ?: return
+    val extractPlayer = ExoPlayer.Builder(activity).build()
+    if (!playerController.beginToolPreview(extractPlayer)) {
+        extractPlayer.release()
+        return
+    }
+    try {
+        if (srcFile.exists() && item.hasAudio) {
+            extractPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(srcFile)))
+            extractPlayer.prepare()
+        }
+        val totalDur = editState.durationMs.takeIf { it > 0L } ?: item.durationMs
+        val defaultStem = VideoStudioIntake.safeStem(item.displayName.substringBeforeLast('.'))
+        val dlg = createVideoDialog { d ->
+            VideoExtractAudioDialogContent(
+                player = extractPlayer,
+                videoDurationMs = totalDur,
+                videoTrimStartMs = editState.trimStartMs,
+                videoTrimEndMs = editState.trimEndMs,
+                sourceHasAudio = editState.sourceHasAudio,
+                defaultStem = defaultStem,
+                formatDuration = ::formatDuration,
+                formatBytes = ::formatBytes,
+                onRunExtract = { sMs, eMs, fmt, stem ->
+                    val outDir = File(activity.cacheDir, "studio_audio_extract/${UUID.randomUUID()}")
+                    val prevDir = lastExtractedAudioDir
+                    lastExtractedAudioDir = outDir
+                    prevDir?.deleteRecursively()
+                    withContext(Dispatchers.IO) {
+                        VideoAudioExtractor.extract(
+                            srcFile = srcFile,
+                            outputDir = outDir,
+                            stem = stem,
+                            videoDurationMs = totalDur,
+                            startMs = sMs,
+                            endMs = eMs,
+                            format = fmt,
+                        )
+                    }
+                },
+                onSaveExtracted = { file, _ ->
+                    onExportFileRequest(file)
+                },
+                onShareExtracted = { file, mime ->
+                    onShareFileRequest(file, mime)
+                },
+                onCleanupTempFile = { file ->
+                    // Keep lastExtractedAudioDir alive until replaced or cleared so async export snapshot never races.
+                    if (file.parentFile != lastExtractedAudioDir) {
+                        file.delete()
+                    }
+                },
+                onClose = { d.dismiss() },
+            )
+        }
+        dlg.setOnDismissListener {
+            playerController.endToolPreview(extractPlayer)
+        }
+        dlg.show()
+    } catch (failure: Throwable) {
+        playerController.endToolPreview(extractPlayer)
+        throw failure
+    }
 }

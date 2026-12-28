@@ -164,6 +164,14 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         }
     }
 
+    private val vidAudioOverlayPickerLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            activity.videoStudioController.handleAudioTracksAdded(uris)
+        }
+    }
+
     // Motion Lab Picker
     private val motionLabPickerLauncher = activity.registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -612,6 +620,10 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     fun launchVidFolderPicker() {
         vidFolderPickerLauncher.launch(null)
+    }
+
+    fun launchVidAudioOverlayPicker(mimes: Array<String> = arrayOf("audio/*")) {
+        vidAudioOverlayPickerLauncher.launch(mimes)
     }
 
     fun launchMotionLabPicker(mimes: Array<String> = arrayOf("video/*")) {

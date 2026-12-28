@@ -233,7 +233,12 @@ internal fun VideoStudioController.executeCompression() {
     currentItem?.editState?.copyFrom(editState)
     val itemsToProcess = selectedMediaList.toList()
     if (itemsToProcess.isEmpty()) return
-    val capturedEdits = itemsToProcess.map { it.editState.copy(eisConfig = it.editState.eisConfig.copy()) }
+    val capturedEdits = itemsToProcess.map {
+        it.editState.copy(
+            eisConfig = it.editState.eisConfig.copy(),
+            addedAudioTracks = it.editState.addedAudioTracks.map { t -> t.copy() },
+        )
+    }
     val config = outputConfig.copy()
     val destination = safManager.videoDestinationUri
     val outDir = File(activity.cacheDir, "studio_output/${UUID.randomUUID()}").apply { mkdirs() }
@@ -244,6 +249,8 @@ internal fun VideoStudioController.executeCompression() {
 
     if (outputConfig.codec.equals("copy", ignoreCase = true) && editState.hasVideoTransforms()) {
         Toast.makeText(activity, "Notice: Active transforms require re-encoding. Stream copy promoted to H.264.", Toast.LENGTH_SHORT).show()
+    } else if (outputConfig.codec.equals("copy", ignoreCase = true) && editState.addedAudioTracks.any { !it.muted }) {
+        Toast.makeText(activity, "Video stream will be copied while added audio is mixed to AAC.", Toast.LENGTH_SHORT).show()
     }
 
     val generation = ++activeGeneration
@@ -259,7 +266,9 @@ internal fun VideoStudioController.executeCompression() {
     VideoStudioForegroundService.cancelHook = { cancelProcessing() }
     VideoStudioForegroundService.start(activity, "Compressing ${itemsToProcess.size} video(s)")
 
-    compressionJob = launchVideoRead(itemsToProcess.map { it.file }) {
+    val readFiles = itemsToProcess.map { it.file } +
+        capturedEdits.flatMap { edit -> edit.addedAudioTracks.map { File(it.stagedFilePath) } }
+    compressionJob = launchVideoRead(readFiles) {
         val ownerJob = requireNotNull(kotlin.coroutines.coroutineContext[Job])
         ownerJob.invokeOnCompletion { videoSessionRegistry.forget(ownerJob) }
         try {

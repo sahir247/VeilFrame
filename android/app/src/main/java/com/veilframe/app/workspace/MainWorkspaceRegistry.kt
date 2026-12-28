@@ -184,6 +184,7 @@ class MainWorkspaceRegistry(
             scope = scope,
             onPickVideoRequest = { launchers.launchVidStudioPicker() },
             onAddMoreVideoRequest = { launchers.launchVidStudioAddMore() },
+            onPickAudioTracksRequest = { launchers.launchVidAudioOverlayPicker() },
             onPickFolderRequest = { launchers.launchVidFolderPicker() },
             onExportFileRequest = { file ->
                 val mime = safStorageManager.getExportMimeType(file)

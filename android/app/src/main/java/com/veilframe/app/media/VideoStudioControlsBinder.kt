@@ -49,6 +49,7 @@ internal fun VideoStudioController.bindWorkspaceControls() {
                 VideoStudioTool.SPEED -> showSpeedDialog()
                 VideoStudioTool.ASPECT -> showAspectDialog()
                 VideoStudioTool.AUDIO -> showAudioDialog()
+                VideoStudioTool.EXTRACT_AUDIO -> showExtractAudioDialog()
             }
         },
         onAutoReframe = { applySmartAutoReframe() },
