@@ -3,6 +3,7 @@ package com.veilframe.app.ui.compose.pdf
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import com.veilframe.app.html.HtmlDocument
 import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
 import com.veilframe.app.pdf.operations.ImageFormat
@@ -104,6 +105,10 @@ data class PdfQuickToolUiState(
 
     // HTML / Office
     val htmlInput: String = "",
+    val htmlFile: HtmlDocument? = null,
+    val htmlLoading: Boolean = false,
+    val htmlLetter: Boolean = false,
+    val htmlLandscape: Boolean = false,
     val officeSummary: String = "",
     val officePreviewText: String = "",
     val officePreviewBitmap: Bitmap? = null,
@@ -132,6 +137,20 @@ data class PdfQuickToolUiState(
         primaryPdfUri = uri,
         executeLabel = mode.buttonText,
     )
+
+    internal val hasHtml: Boolean
+        get() = !htmlLoading && (htmlFile != null || htmlInput.isNotBlank())
+
+    internal val htmlPageSizePt: Pair<Int, Int>
+        get() {
+            val (width, height) = if (htmlLetter) 612 to 792 else 595 to 842
+            return if (htmlLandscape) height to width else width to height
+        }
+
+    internal fun currentHtml(): HtmlDocument {
+        require(hasHtml) { "Choose an HTML file or enter markup." }
+        return htmlFile ?: HtmlDocument(htmlInput, "html_document.html")
+    }
 
     internal val validRotation: Boolean
         get() = rotateSelectedPages.isNotEmpty() && rotateSelectedPages.all { it in 1..totalPages }
@@ -229,6 +248,8 @@ class PdfQuickToolCallbacks(
     // HTML
     val onHtmlInputChange: (String) -> Unit,
     val onPreviewHtml: () -> Unit,
+    val onUseMarkup: () -> Unit,
+    val onHtmlPaper: (letter: Boolean, landscape: Boolean) -> Unit,
 
     // Sign
     val onSignColorPreset: (Int) -> Unit,

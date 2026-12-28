@@ -13,4 +13,12 @@
     <string name="vf_html_print_error">Printing is unavailable. Try HTML to PDF in PDF Studio.</string>
     <string name="vf_html_read_error">Could not open this HTML document.</string>
     <string name="vf_html_timeout">The document took too long to load. Try reloading with JavaScript off.</string>
+    <string name="vf_html_pick_hint">Choose an HTML or HTM file. Select any local images, fonts, CSS and scripts with it. Internet access is off.</string>
+    <string name="vf_html_paste">Use pasted markup</string>
+    <string name="vf_html_files">%1$s · %2$d linked files selected</string>
+    <string name="vf_html_view">Open viewer</string>
+    <string name="vf_html_paper_a4">A4</string>
+    <string name="vf_html_paper_letter">US Letter</string>
+    <string name="vf_html_landscape">Landscape</string>
+    <string name="vf_html_portrait">Portrait</string>
 </resources>

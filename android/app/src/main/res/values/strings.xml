@@ -582,7 +582,7 @@
     <string name="vf_pdf_mode_fill_forms_sub">Interactive AcroForm values editing</string>
     <string name="vf_pdf_mode_fill_forms_btn">Apply Form Values &amp; Export</string>
     <string name="vf_pdf_mode_html_title">HTML to PDF</string>
-    <string name="vf_pdf_mode_html_sub">Convert HTML code to PDF document</string>
+    <string name="vf_pdf_mode_html_sub">Open an HTML file or paste markup to make a PDF</string>
     <string name="vf_pdf_mode_html_btn">Convert HTML to PDF</string>
     <string name="vf_pdf_mode_office_title">Office to PDF</string>
     <string name="vf_pdf_mode_office_sub">Offline DOCX, XLSX, PPTX &amp; TXT conversion</string>

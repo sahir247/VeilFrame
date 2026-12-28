@@ -3,6 +3,8 @@ package com.veilframe.app.pdf
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.veilframe.app.html.HtmlDocument
+import com.veilframe.app.html.HtmlPdfRenderer
 import com.veilframe.app.media.MotionGalleryPublisher
 import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.pdf.operations.*
@@ -41,7 +43,7 @@ internal sealed interface QuickPdfRequest {
     data class SignCanvas(val uri: Uri, val items: List<SignatureItemPlacement>) : QuickPdfRequest
     data class SignRelative(val uri: Uri, val bitmap: Bitmap, val pages: List<Int>,
         val x: Float, val y: Float, val scale: Float) : QuickPdfRequest
-    data class Html(val input: String) : QuickPdfRequest
+    data class Html(val document: HtmlDocument, val width: Int, val height: Int) : QuickPdfRequest
     data class Office(val uri: Uri, val name: String, val identity: OfficeSourceSnapshot.Identity,
         val savedPrint: Boolean) : QuickPdfRequest
     data class PdfImages(
@@ -65,7 +67,6 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
     private val security by lazy { PdfSecurityManager() }
     private val metadataManager by lazy { PdfMetadataManager() }
     private val images by lazy { ImageConverter() }
-    private val html by lazy { HtmlToPdfConverter() }
     private val office by lazy { OfficeConverter() }
 
     /** Render both sides from one checked snapshot, without exposing a save handoff.
@@ -268,12 +269,8 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                     request.pages, request.x, request.y, request.scale)
                 check(result.success) { result.errorMessage ?: "Signature export failed" }
             }
-            is QuickPdfRequest.Html -> pdf("html_document.pdf") {
-                val input = request.input
-                val content = if (!input.contains("<html", true) && !input.contains("<!doctype", true))
-                    "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><style>body{font-family:sans-serif;padding:24px;line-height:1.6;color:#222;}</style></head><body>$input</body></html>"
-                else input
-                html.convertHtmlToPdf(context, content, it).getOrThrow()
+            is QuickPdfRequest.Html -> pdf("${request.document.stem}.pdf") {
+                HtmlPdfRenderer.convert(context, request.document, it, request.width, request.height) {}.getOrThrow()
             }
             is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,
                 request.identity,request.savedPrint,office) { file,handoff -> publish(true,file,"$base.pdf",handoff) }

@@ -305,8 +305,11 @@ class PdfSuiteCoordinator(
     private val quickToolMultiplePickerLauncher: ActivityResultLauncher<Array<String>> =
         activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (!uris.isNullOrEmpty()) {
-                uris.forEach { safStorageManager.persistReadPermission(it) }
                 workspaceHost.getOrInflatePdfQuickTool()
+                // HTML imports are read once. Do not keep long-lived grants for every stylesheet and image.
+                if (quickToolController.currentMode != PdfQuickToolController.QuickMode.HTML_TO_PDF) {
+                    uris.forEach { safStorageManager.persistReadPermission(it) }
+                }
                 quickToolController.handleFilesSelected(uris)
             }
         }

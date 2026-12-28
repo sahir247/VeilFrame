@@ -75,7 +75,7 @@ fun PdfQuickToolComposeScreen(
             subtitle = resolvedSubtitle,
             onBack = cb.onBack,
             showReset = !state.isExecuting && (state.hasSources ||
-                (state.mode == QuickMode.HTML_TO_PDF && state.htmlInput.isNotBlank())),
+                (state.mode == QuickMode.HTML_TO_PDF && (state.hasHtml || state.htmlLoading))),
             onReset = cb.onReset,
             bottomBar = {
                 if (!needsPicker) {
@@ -93,7 +93,7 @@ fun PdfQuickToolComposeScreen(
                             Button(
                                 onClick = cb.onExecute,
                                 enabled = !state.isExecuting &&
-                                    (state.mode == QuickMode.HTML_TO_PDF || state.isSourceReady) &&
+                                    (if (state.mode == QuickMode.HTML_TO_PDF) state.hasHtml else state.isSourceReady) &&
                                     (state.mode != QuickMode.DELETE || state.validDeletion) &&
                                     (state.mode != QuickMode.ROTATE || state.validRotation),
                                 shapes = ButtonDefaults.shapes(),

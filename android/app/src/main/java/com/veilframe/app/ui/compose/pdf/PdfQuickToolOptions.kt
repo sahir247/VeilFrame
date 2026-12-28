@@ -61,7 +61,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -658,29 +657,6 @@ internal fun PdfMetadataPanel(
             Text(stringResource(R.string.vf_pdf_meta_strip_all))
         }
     }
-}
-
-@Composable
-internal fun PdfHtmlInputPanel(
-    state: PdfQuickToolUiState,
-    cb: PdfQuickToolCallbacks,
-) {
-    OutlinedTextField(
-        value = state.htmlInput,
-        onValueChange = cb.onHtmlInputChange,
-        label = { Text(stringResource(R.string.vf_pdf_html_label)) },
-        placeholder = { Text(stringResource(R.string.vf_pdf_html_placeholder)) },
-        minLines = 8,
-        maxLines = 18,
-        enabled = !state.isExecuting,
-        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-        modifier = Modifier.fillMaxWidth(),
-    )
-    TextButton(
-        onClick = cb.onPreviewHtml,
-        enabled = state.htmlInput.isNotBlank() && !state.isExecuting,
-        modifier = Modifier.heightIn(min = 48.dp),
-    ) { Text(stringResource(R.string.vf_pdf_preview_output_first)) }
 }
 
 @Composable

@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.R
+import com.veilframe.app.html.HtmlDocument
 import com.veilframe.app.ui.compose.components.VfDialogOption
 import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
@@ -219,11 +220,11 @@ class PdfQuickToolController(
         isSaved = false
     }
 
-    override fun hasPickedMedia(): Boolean = selectedUris.isNotEmpty()
+    override fun hasPickedMedia(): Boolean = selectedUris.isNotEmpty() || uiState.htmlFile != null
     override fun hasUnsavedWork(): Boolean = if (activeMode == QuickMode.HTML_TO_PDF) {
-        uiState.htmlInput.isNotBlank() && uiState.htmlInput.trim() != savedHtml
+        uiState.hasHtml && uiState.currentHtml().markup != savedHtml
     } else selectedUris.isNotEmpty() && !isSaved
-    override val isProcessing: Boolean get() = isExecuting
+    override val isProcessing: Boolean get() = isExecuting || uiState.htmlLoading
 
     override fun discardAndReleaseAllResources() {
         formEditor.dismiss()
@@ -416,15 +417,27 @@ class PdfQuickToolController(
             onMetaProducerChange = { uiState = uiState.copy(metaProducer = it) },
             onStripAllMetadata = ::stripAllMetadata,
             onHtmlInputChange = { uiState = uiState.copy(htmlInput = it) },
+            onUseMarkup = {
+                if (!isExecuting && !uiState.htmlLoading) {
+                    invalidateHtmlExport()
+                    uiState = uiState.copy(htmlFile = null)
+                }
+            },
+            onHtmlPaper = { letter, landscape ->
+                if (!isExecuting && !uiState.htmlLoading && (letter != uiState.htmlLetter || landscape != uiState.htmlLandscape)) {
+                    invalidateHtmlExport()
+                    uiState = uiState.copy(htmlLetter = letter, htmlLandscape = landscape)
+                }
+            },
             onPreviewHtml = {
-                val html = uiState.htmlInput.trim()
-                if (activeMode == QuickMode.HTML_TO_PDF && !isExecuting && html.isNotEmpty()) {
+                if (activeMode == QuickMode.HTML_TO_PDF && !isExecuting && uiState.hasHtml) {
+                    val request = htmlRequest()
                     pagePreviews.showGeneratedFirstPage {
                         withContext(Dispatchers.IO) {
                             var bitmap: Bitmap? = null
                             // Use the export converter and render inside the staging callback.
                             // No handoff is claimed, so the PDF is deleted even on cancellation.
-                            quickExecutor.execute(QuickPdfRequest.Html(html), "preview") { complete, file, _, _ ->
+                            quickExecutor.execute(request, "preview") { complete, file, _, _ ->
                                 if (complete) bitmap = thumbnailLoader.loadPageThumbnail(
                                     Uri.fromFile(file), 0, 1080, useCache = false,
                                 )
@@ -619,8 +632,51 @@ class PdfQuickToolController(
         }
     }
 
+    private fun htmlRequest(): QuickPdfRequest.Html {
+        val (width, height) = uiState.htmlPageSizePt
+        return QuickPdfRequest.Html(uiState.currentHtml(), width, height)
+    }
+
+    private fun invalidateHtmlExport() {
+        pagePreviews.invalidate()
+        selectionGeneration++
+        pendingSaveGeneration = null
+        pendingHtml = null
+        savedHtml = null
+        isSaved = false
+    }
+
+    private fun importHtml(uris: List<Uri>) {
+        if (isExecuting) return
+        pagePreviews.invalidate()
+        activeJob?.cancel()
+        val generation = ++selectionGeneration
+        uiState = uiState.copy(htmlLoading = true)
+        activeJob = launchTransient {
+            try {
+                val document = HtmlDocument.read(activity.applicationContext, uris)
+                withContext(Dispatchers.Main) {
+                    if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
+                    invalidateHtmlExport()
+                    // Preserve pasted markup separately. Large file contents never enter a TextField or Bundle.
+                    uiState = uiState.copy(htmlLoading = false, htmlFile = document)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
+                    uiState = uiState.copy(htmlLoading = false)
+                    Toast.makeText(activity, failure.message ?: activity.getString(R.string.vf_html_read_error),
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun requestPickForActiveMode() {
         when (activeMode) {
+            QuickMode.HTML_TO_PDF -> onPickFileRequest(HtmlDocument.pickerTypes, true)
             QuickMode.IMAGE_TO_PDF -> onPickFileRequest(arrayOf("image/*"), true)
             QuickMode.DOC_TO_PDF -> onPickFileRequest(DOC_MIME_TYPES, false)
             QuickMode.MERGE -> onPickFileRequest(arrayOf("application/pdf"), true)
@@ -632,6 +688,7 @@ class PdfQuickToolController(
 
     private fun handleFilesSelectedInternal(uris: List<Uri>, draft: PdfPageDraft?) {
         if (uris.isEmpty()) return
+        if (activeMode == QuickMode.HTML_TO_PDF) return importHtml(uris)
         pendingRestoredDraft = draft
         mergeInspectedSources = emptyList()
         primarySourceHash = null
@@ -1360,11 +1417,7 @@ class PdfQuickToolController(
                         )
                     }
                 }
-                QuickMode.HTML_TO_PDF -> {
-                    val html = uiState.htmlInput.trim()
-                    require(html.isNotEmpty()) { "Enter HTML code" }
-                    QuickPdfRequest.Html(html)
-                }
+                QuickMode.HTML_TO_PDF -> htmlRequest()
                 QuickMode.DOC_TO_PDF -> QuickPdfRequest.Office(
                     selectedUris.first(),
                     primaryDocName,
@@ -1469,7 +1522,7 @@ class PdfQuickToolController(
                         }
                     },
                 ) { success, file, name, handoff ->
-                    finishDiskExecution(success, file, name, handoff, (request as? QuickPdfRequest.Html)?.input)
+                    finishDiskExecution(success, file, name, handoff, (request as? QuickPdfRequest.Html)?.document?.markup)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

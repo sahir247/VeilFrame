@@ -1,0 +1,84 @@
+package com.veilframe.app.ui.compose.pdf
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.veilframe.app.R
+import com.veilframe.app.html.HtmlDocument
+import com.veilframe.app.html.HtmlViewerPane
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallbacks) {
+    val editable = !state.isExecuting && !state.htmlLoading
+    val file = state.htmlFile
+    var viewer by remember(file) { mutableStateOf<HtmlDocument?>(null) }
+    viewer?.let { document ->
+        val close = { viewer = null }
+        Dialog(
+            onDismissRequest = close,
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        ) {
+            Surface(Modifier.fillMaxSize()) { HtmlViewerPane(document, onClose = close) }
+        }
+    }
+
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = cb.onPickSources, enabled = editable) {
+            Text(stringResource(R.string.vf_html_open))
+        }
+        if (file != null) {
+            TextButton(onClick = cb.onUseMarkup, enabled = editable) { Text(stringResource(R.string.vf_html_paste)) }
+        }
+    }
+    Text(stringResource(R.string.vf_html_pick_hint), style = MaterialTheme.typography.bodySmall)
+    if (state.htmlLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    if (file != null) {
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.vf_html_files, file.name, file.resources.size),
+                modifier = Modifier.padding(14.dp), style = MaterialTheme.typography.titleSmall)
+        }
+    } else {
+        OutlinedTextField(
+            value = state.htmlInput,
+            onValueChange = cb.onHtmlInputChange,
+            label = { Text(stringResource(R.string.vf_pdf_html_label)) },
+            placeholder = { Text(stringResource(R.string.vf_pdf_html_placeholder)) },
+            minLines = 6,
+            maxLines = 16,
+            enabled = editable,
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+
+    Column {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!state.htmlLetter, { cb.onHtmlPaper(false, state.htmlLandscape) },
+                { Text(stringResource(R.string.vf_html_paper_a4)) }, enabled = editable)
+            FilterChip(state.htmlLetter, { cb.onHtmlPaper(true, state.htmlLandscape) },
+                { Text(stringResource(R.string.vf_html_paper_letter)) }, enabled = editable)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(!state.htmlLandscape, { cb.onHtmlPaper(state.htmlLetter, false) },
+                { Text(stringResource(R.string.vf_html_portrait)) }, enabled = editable)
+            FilterChip(state.htmlLandscape, { cb.onHtmlPaper(state.htmlLetter, true) },
+                { Text(stringResource(R.string.vf_html_landscape)) }, enabled = editable)
+        }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilledTonalButton(onClick = { viewer = state.currentHtml() }, enabled = state.hasHtml && editable) {
+            Text(stringResource(R.string.vf_html_view))
+        }
+        OutlinedButton(onClick = cb.onPreviewHtml, enabled = state.hasHtml && editable) {
+            Text(stringResource(R.string.vf_pdf_preview_output_first))
+        }
+    }
+}
