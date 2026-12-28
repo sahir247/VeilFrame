@@ -1,0 +1,12 @@
+<resources>
+    <string name="vf_qr_text_title">QR as text</string>
+    <string name="vf_qr_text_unicode">Unicode ▀▄</string>
+    <string name="vf_qr_text_ascii">ASCII pairs</string>
+    <string name="vf_qr_text_copy">Copy as text</string>
+    <string name="vf_qr_text_copied">Copied %1$d columns × %2$d lines</string>
+    <string name="vf_qr_text_width">%1$d columns × %2$d lines</string>
+    <string name="vf_qr_text_help">Copies the code without artwork. Use a monospaced font, preserve spaces and turn off wrapping. Extra line spacing can break scans.</string>
+    <string name="vf_qr_text_pairs_help">Formatted paste fills the gaps between @ pairs. Plain text can lose those fills. Use Unicode or save a PNG for more reliable scans.</string>
+    <string name="vf_qr_text_plain_only">This code is too large for formatted copy. Only plain text will be copied. Unicode is more compact.</string>
+    <string name="vf_qr_text_failed">Couldn’t copy the code. Try saving a PNG.</string>
+</resources>

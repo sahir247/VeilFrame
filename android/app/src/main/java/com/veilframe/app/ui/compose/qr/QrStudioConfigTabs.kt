@@ -554,6 +554,12 @@ internal fun QrExportTab(
             }
         }
 
+        // Regeneration clears the report before the debounce, while the old matrix
+        // is still displayed. Never put that previous payload on the clipboard.
+        QrTextExportCard(
+            matrix = state.matrix.takeIf { canExport && state.scanabilityReport != null },
+        )
+
         VfExpressiveReveal(visible = hasAnim) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
