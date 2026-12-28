@@ -544,7 +544,7 @@ internal fun QrStyleTab(
                                     label = { Text(stringResource(R.string.vf_qr_seed)) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).keepQrHorizontalDrag(),
                                 )
                                 FilledTonalButton(onClick = { vm.randomizeRandomRectSeed() }, shapes = ButtonDefaults.shapes()) {
                                     Text(stringResource(R.string.vf_qr_shuffle))

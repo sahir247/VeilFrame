@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -205,6 +206,7 @@ internal fun QrContentTab(
         QrChipStrip(
             options = PRESET_ITEMS.map { it.first },
             selected = activePreset,
+            modifier = Modifier.testTag("qr_presets"),
             labelOf = { id -> presetLabels[id] ?: defaultPresetLabel },
             onSelect = { id ->
                 vm.updateActivePreset(id)
@@ -239,7 +241,7 @@ internal fun QrContentTab(
                                 },
                                 label = { Text(stringResource(R.string.vf_qr_wifi_ssid)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = if (isOpenNetwork) "" else state.wifiPassword,
@@ -281,7 +283,7 @@ internal fun QrContentTab(
                                     }
                                 } else null,
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             QrSectionHeader(stringResource(R.string.vf_qr_security))
                             QrConnectedToggleRow(
@@ -317,7 +319,7 @@ internal fun QrContentTab(
                                     },
                                     label = { Text(stringResource(R.string.vf_qr_first)) },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).keepQrHorizontalDrag(),
                                 )
                                 OutlinedTextField(
                                     value = state.vcardLast,
@@ -327,7 +329,7 @@ internal fun QrContentTab(
                                     },
                                     label = { Text(stringResource(R.string.vf_qr_last)) },
                                     singleLine = true,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).keepQrHorizontalDrag(),
                                 )
                             }
                             OutlinedTextField(
@@ -339,7 +341,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_phone)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.vcardEmail,
@@ -350,7 +352,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_email)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.vcardOrg,
@@ -360,7 +362,7 @@ internal fun QrContentTab(
                                 },
                                 label = { Text(stringResource(R.string.vf_qr_org)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.vcardUrl,
@@ -371,7 +373,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_website)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                         }
 
@@ -385,7 +387,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_recipient)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.emailSubject,
@@ -395,7 +397,7 @@ internal fun QrContentTab(
                                 },
                                 label = { Text(stringResource(R.string.vf_qr_subject)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.emailBody,
@@ -406,7 +408,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_message)) },
                                 minLines = 2,
                                 maxLines = 4,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                         }
 
@@ -420,7 +422,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_phone_number)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.smsBody,
@@ -431,7 +433,7 @@ internal fun QrContentTab(
                                 label = { Text(stringResource(R.string.vf_qr_message)) },
                                 minLines = 2,
                                 maxLines = 4,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                         }
 
@@ -456,7 +458,7 @@ internal fun QrContentTab(
                                 },
                                 label = { Text(stringResource(R.string.vf_qr_upi_id)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.upiAmount,
@@ -477,7 +479,7 @@ internal fun QrContentTab(
                                         }) { Text(stringResource(R.string.vf_common_clear)) }
                                     }
                                 } else null,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             val quickAmounts = remember { listOf(0, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 50000, 100000) }
                             QrChipStrip(
@@ -509,7 +511,7 @@ internal fun QrContentTab(
                                 },
                                 label = { Text(stringResource(R.string.vf_qr_payee_name)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                             OutlinedTextField(
                                 value = state.upiNote,
@@ -519,7 +521,7 @@ internal fun QrContentTab(
                                 },
                                 label = { Text(stringResource(R.string.vf_qr_note)) },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                         }
 
@@ -533,7 +535,7 @@ internal fun QrContentTab(
                                 placeholder = { Text(stringResource(R.string.vf_qr_url_placeholder)) },
                                 minLines = 3,
                                 maxLines = 6,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().keepQrHorizontalDrag(),
                             )
                         }
                     }

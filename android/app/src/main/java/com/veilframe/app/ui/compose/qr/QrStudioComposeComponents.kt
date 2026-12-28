@@ -49,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -272,7 +273,7 @@ internal fun QrLabeledSlider(
                 onValueChangeFinished?.invoke()
             },
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("qr_slider_$sliderKey").keepQrHorizontalDrag(),
         )
     }
 }
@@ -311,7 +312,7 @@ internal fun QrOptionToggleRow(
             null
         },
         trailingContent = {
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.keepQrHorizontalDrag())
         },
     ) {
         Text(title, style = MaterialTheme.typography.bodyMedium)
@@ -373,6 +374,7 @@ internal fun <T> QrChipStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .keepQrHorizontalDrag()
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

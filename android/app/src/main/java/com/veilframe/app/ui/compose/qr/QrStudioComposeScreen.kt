@@ -6,15 +6,11 @@ import android.graphics.Bitmap
 import android.provider.Settings
 import android.view.View
 import android.view.ViewTreeObserver
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -39,9 +35,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,9 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -68,9 +62,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,7 +80,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.annotation.StringRes
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -104,14 +99,7 @@ import com.veilframe.app.qr.ui.QrStudioViewModel
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 import kotlinx.coroutines.delay
-
-private enum class QrStudioTab(@StringRes val labelRes: Int) {
-    CONTENT(R.string.vf_qr_tab_content),
-    STYLE(R.string.vf_qr_tab_style),
-    COLORS(R.string.vf_qr_tab_colors),
-    GEOMETRY(R.string.vf_qr_tab_geometry),
-    EXPORT(R.string.vf_qr_tab_export),
-}
+import kotlinx.coroutines.launch
 
 /**
  * Shared top app bar + animated pill Design/Scanner switcher.
@@ -277,7 +265,8 @@ fun QrStudioDesignScreen(
     isVisible: Boolean = true,
 ) {
     val state by vm.state.collectAsState()
-    var activeTab by remember(sessionEpoch) { mutableStateOf(QrStudioTab.CONTENT) }
+    val pager = key(sessionEpoch) { rememberPagerState { QrStudioTab.entries.size } }
+    val scope = rememberCoroutineScope()
     var expandPreview by remember(sessionEpoch) { mutableStateOf(false) }
 
     // Per-tab ScrollState preserves scroll position across tab switches while resetting on fresh reopen.
@@ -360,8 +349,26 @@ fun QrStudioDesignScreen(
     val hasTransparency = state.imageAllowTransparent || android.graphics.Color.alpha(state.background) < 255 ||
         (state.style == QrStyle.IMAGE && android.graphics.Color.alpha(state.imageDataLightColor) < 255)
 
-    val tabSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-    val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val tabMotion = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val selectTab: (QrStudioTab) -> Unit = { tab ->
+        scope.launch {
+            if (isReducedMotion) pager.scrollToPage(tab.ordinal)
+            else pager.animateScrollToPage(tab.ordinal, animationSpec = tabMotion)
+        }
+    }
+    val tabBody: @Composable (Modifier) -> Unit = { modifier ->
+        QrStudioPager(pager, selectTab, tabScrolls, modifier) { tab ->
+            when (tab) {
+                QrStudioTab.CONTENT -> QrContentTab(state, vm)
+                QrStudioTab.STYLE -> QrStyleTab(state, vm, actions, sessionEpoch) {
+                    selectTab(QrStudioTab.GEOMETRY)
+                }
+                QrStudioTab.COLORS -> QrColorsMediaTab(state, vm, actions)
+                QrStudioTab.GEOMETRY -> QrGeometryTab(state, vm, actions)
+                QrStudioTab.EXPORT -> QrExportTab(state, actions)
+            }
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -395,24 +402,13 @@ fun QrStudioDesignScreen(
                         onExpand = { expandPreview = true },
                         onAutoRepair = actions.onAutoRepair,
                         onToggleScanDetails = actions.onToggleScanDetails,
-                        onQuickExport = { activeTab = QrStudioTab.EXPORT },
+                        onQuickExport = { selectTab(QrStudioTab.EXPORT) },
                         previewSizeDp = 260,
                         verticalLayout = true,
                     )
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    QrTabBarAndBody(
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it },
-                        tabScrolls = tabScrolls,
-                        state = state,
-                        vm = vm,
-                        actions = actions,
-                        sessionEpoch = sessionEpoch,
-                        spatialSpec = tabSpatialSpec,
-                        effectsSpec = tabEffectsSpec,
-                        modifier = Modifier.weight(1f),
-                    )
+                    tabBody(Modifier.weight(1f))
                 }
             }
         } else {
@@ -431,7 +427,7 @@ fun QrStudioDesignScreen(
                         onExpand = { expandPreview = true },
                         onAutoRepair = actions.onAutoRepair,
                         onToggleScanDetails = actions.onToggleScanDetails,
-                        onQuickExport = { activeTab = QrStudioTab.EXPORT },
+                        onQuickExport = { selectTab(QrStudioTab.EXPORT) },
                         previewSizeDp = when {
                             compactHeight -> 64
                             narrowWidth -> 92
@@ -470,18 +466,7 @@ fun QrStudioDesignScreen(
 
                 Spacer(Modifier.height(if (compactHeight) 4.dp else 8.dp))
 
-                QrTabBarAndBody(
-                    activeTab = activeTab,
-                    onSelectTab = { activeTab = it },
-                    tabScrolls = tabScrolls,
-                    state = state,
-                    vm = vm,
-                    actions = actions,
-                    sessionEpoch = sessionEpoch,
-                    spatialSpec = tabSpatialSpec,
-                    effectsSpec = tabEffectsSpec,
-                    modifier = Modifier.weight(1f),
-                )
+                tabBody(Modifier.weight(1f))
             }
         }
     }
@@ -719,73 +704,6 @@ private fun QrPreviewHeroCard(
             ) {
                 previewBox()
                 infoAndActions(Modifier.weight(1f))
-            }
-        }
-    }
-}
-
-@Composable
-private fun QrTabBarAndBody(
-    activeTab: QrStudioTab,
-    onSelectTab: (QrStudioTab) -> Unit,
-    tabScrolls: Map<QrStudioTab, ScrollState>,
-    state: QrStudioViewModel.UiState,
-    vm: QrStudioViewModel,
-    actions: QrStudioActions,
-    sessionEpoch: Int,
-    spatialSpec: androidx.compose.animation.core.FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset>,
-    effectsSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float>,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        PrimaryScrollableTabRow(
-            selectedTabIndex = activeTab.ordinal,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = 16.dp,
-            divider = {},
-        ) {
-            QrStudioTab.entries.forEach { tab ->
-                Tab(
-                    selected = activeTab == tab,
-                    onClick = { onSelectTab(tab) },
-                    text = {
-                        Text(
-                            text = stringResource(tab.labelRes),
-                            style = if (activeTab == tab) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                        )
-                    },
-                )
-            }
-        }
-
-        AnimatedContent(
-            targetState = activeTab,
-            transitionSpec = {
-                val forward = targetState.ordinal > initialState.ordinal
-                (slideInHorizontally(spatialSpec) { w -> if (forward) w / 6 else -w / 6 } +
-                    fadeIn(effectsSpec)) togetherWith
-                    (slideOutHorizontally(spatialSpec) { w -> if (forward) -w / 6 else w / 6 } +
-                        fadeOut(effectsSpec))
-            },
-            modifier = Modifier.weight(1f),
-            label = "qr_studio_tab_body",
-        ) { tab ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(tabScrolls.getValue(tab))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                when (tab) {
-                    QrStudioTab.CONTENT -> QrContentTab(state, vm)
-                    QrStudioTab.STYLE -> QrStyleTab(state, vm, actions, sessionEpoch = sessionEpoch, onJumpToGeometry = { onSelectTab(QrStudioTab.GEOMETRY) })
-                    QrStudioTab.COLORS -> QrColorsMediaTab(state, vm, actions)
-                    QrStudioTab.GEOMETRY -> QrGeometryTab(state, vm, actions)
-                    QrStudioTab.EXPORT -> QrExportTab(state, actions)
-                }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
