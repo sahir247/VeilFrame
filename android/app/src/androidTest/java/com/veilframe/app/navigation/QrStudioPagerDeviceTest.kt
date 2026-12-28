@@ -69,13 +69,15 @@ class QrStudioPagerDeviceTest {
         fun quietZone() = compose.runOnIdle {
             compose.activity.qrStudioController.vm.resolveEffectiveQuietZone()
         }
+        val initial = quietZone()
 
-        slider.performTouchInput { swipeRight() }
+        slider.performTouchInput { swipeRight(startX = width * 0.15f, endX = width * 0.85f) }
         tab("GEOMETRY").assertIsSelected()
         val high = quietZone()
-        slider.performTouchInput { swipeLeft() }
+        assertTrue("Dragging the slider right must increase its value", high > initial)
+        slider.performTouchInput { swipeLeft(startX = width * 0.85f, endX = width * 0.15f) }
         tab("GEOMETRY").assertIsSelected()
-        assertTrue("Dragging the slider must update its value", quietZone() < high)
+        assertTrue("Dragging the slider left must decrease its value", quietZone() < high)
         turnPage(forward = true)
         tab("EXPORT").assertIsSelected()
     }

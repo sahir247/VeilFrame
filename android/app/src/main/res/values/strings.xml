@@ -680,7 +680,6 @@
     <string name="vf_vs_preset_full">Full</string>
     <string name="vf_vs_color_title">Color grade</string>
     <string name="vf_vs_speed_title">Playback &amp; export speed</string>
-    <string name="vf_vs_audio_title">Audio settings</string>
     <string name="vf_vs_audio_mix_title">Audio &amp; mix</string>
     <string name="vf_vs_audio_timeline_trimmed">Exported clip · %1$s</string>
     <string name="vf_vs_audio_timeline_full">Video timeline · %1$s</string>

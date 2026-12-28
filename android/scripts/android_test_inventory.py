@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-import xml.etree.ElementTree as ET
+import xml.parsers.expat
 from pathlib import Path
 
 ANDROID_TEST_ROOT = Path("android/app/src/androidTest/java")
@@ -84,17 +84,33 @@ def verify_inventory(root: Path) -> dict[str, list[str]]:
     return tiers
 
 
+def _count_tests_in_xml(xml_path: Path) -> int:
+    raw = xml_path.read_bytes()
+    total = 0
+
+    def _start_element(name: str, attrs: dict[str, str]) -> None:
+        nonlocal total
+        if name == "testsuite":
+            total += int(attrs.get("tests", "0"))
+
+    def _reject_dtd(*_args: object) -> None:
+        raise SystemExit(f"Unsafe XML DTD/entity declaration rejected in {xml_path}")
+
+    parser = xml.parsers.expat.ParserCreate()
+    parser.StartElementHandler = _start_element
+    parser.StartDoctypeDeclHandler = _reject_dtd
+    parser.EntityDeclHandler = _reject_dtd
+    parser.ExternalEntityRefHandler = _reject_dtd
+    parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    parser.Parse(raw, True)
+    return total
+
+
 def verify_xml_dir(xml_dir: Path) -> int:
     xml_files = sorted(xml_dir.rglob("*.xml"))
     total_tests = 0
     for xml_path in xml_files:
-        tree = ET.parse(xml_path)
-        root = tree.getroot()
-        if root.tag == "testsuite":
-            total_tests += int(root.attrib.get("tests", "0"))
-        else:
-            for suite in root.findall(".//testsuite"):
-                total_tests += int(suite.attrib.get("tests", "0"))
+        total_tests += _count_tests_in_xml(xml_path)
     if total_tests <= 0:
         raise SystemExit(f"Connected instrumentation produced 0 executed tests in {xml_dir}")
     print(f"Verified {total_tests} executed connected instrumentation tests across {len(xml_files)} XML files.")
