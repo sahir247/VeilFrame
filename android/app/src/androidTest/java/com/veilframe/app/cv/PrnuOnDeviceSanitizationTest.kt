@@ -467,7 +467,7 @@ class PrnuOnDeviceSanitizationTest {
             rCpu.recycle(); rGpu.recycle(); rc.recycle()
         }
 
-        // 12 MP Vulkan vs CPU coreSize=1024 (+ Vulkan core480/960)
+        // Log requests separately from the effective core selected by the native backend.
         val w12 = 3072; val h12 = 4096
         val bmp12 = Bitmap.createBitmap(w12, h12, Bitmap.Config.ARGB_8888)
         val row = IntArray(w12)
@@ -492,8 +492,8 @@ class PrnuOnDeviceSanitizationTest {
         val tc1 = System.nanoTime()
         val rc1 = VeilNetNanoNative.purifyResult(context, bmp12, useGpu = false, coreSize = 1024, halo = VeilNetNanoNative.DEFAULT_HALO)
         val c1024Ms = (System.nanoTime() - tc1) / 1_000_000.0
-        assertTrue("CPU core 1024 failed: ${rc1.errorMessage}", rc1.isSuccess)
-        sweep.append("cpu_core1024=%.1fms".format(c1024Ms))
+        assertTrue("CPU request for core 1024 failed: ${rc1.errorMessage}", rc1.isSuccess)
+        sweep.append("cpu_requested_core1024=%.1fms".format(c1024Ms))
         rc1.bitmap.recycle()
         bmp12.recycle()
         VeilNetNanoNative.release()
