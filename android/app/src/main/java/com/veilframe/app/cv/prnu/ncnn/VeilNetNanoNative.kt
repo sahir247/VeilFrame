@@ -5,6 +5,8 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.core.graphics.createBitmap
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 data class PurifyResult(
     val bitmap: Bitmap,
@@ -53,12 +55,17 @@ object VeilNetNanoNative {
     /** Vulkan FP16 was 1.75x faster (512) and 1.34-1.74x faster (12 MP) with 0.0423/255 mean delta on real1024. */
     const val DEFAULT_USE_GPU = true
 
+    private val lock = ReentrantLock()
     @Volatile
     private var isInitialized = false
     @Volatile
     private var requestedGpu = false
     @Volatile
     private var initializedWithGpu = false
+    @Volatile
+    private var initializedParamPath: String? = null
+    @Volatile
+    private var initializedBinPath: String? = null
 
     init {
         try {
@@ -90,14 +97,18 @@ object VeilNetNanoNative {
 
     external fun nativeRelease()
 
-    @Synchronized
     fun ensureInitialized(
         context: Context,
         useGpu: Boolean = DEFAULT_USE_GPU,
         paramPath: String = "models/veilnet/veilnet_nano.ncnn.param",
         binPath: String = "models/veilnet/veilnet_nano.ncnn.bin"
-    ): Boolean {
-        if (isInitialized && nativeIsLoaded() && (requestedGpu == useGpu || initializedWithGpu == useGpu)) {
+    ): Boolean = lock.withLock {
+        if (isInitialized &&
+            initializedParamPath == paramPath &&
+            initializedBinPath == binPath &&
+            nativeIsLoaded() &&
+            (requestedGpu == useGpu || initializedWithGpu == useGpu)
+        ) {
             return true
         }
         val ok = try {
@@ -108,6 +119,8 @@ object VeilNetNanoNative {
         }
         isInitialized = ok
         requestedGpu = ok && useGpu
+        initializedParamPath = if (ok) paramPath else null
+        initializedBinPath = if (ok) binPath else null
         initializedWithGpu = ok && try {
             nativeIsVulkanEnabled()
         } catch (_: Throwable) {
@@ -118,14 +131,13 @@ object VeilNetNanoNative {
 
     // Initialization, inference and release share one native model. Do not let
     // concurrent callers replace the backend between those operations.
-    @Synchronized
     fun purifyResult(
         context: Context,
         src: Bitmap,
         useGpu: Boolean = DEFAULT_USE_GPU,
         coreSize: Int = DEFAULT_CORE_SIZE,
         halo: Int = DEFAULT_HALO
-    ): PurifyResult {
+    ): PurifyResult = lock.withLock {
         var dst: Bitmap? = null
         var lastBackend = if (useGpu) "Vulkan" else "CPU"
         val success = runVeilNetPass(
@@ -142,7 +154,7 @@ object VeilNetNanoNative {
             },
             releaseGpu = {
                 Log.w(TAG, "Vulkan pass unavailable; retrying once on CPU")
-                release()
+                releaseLocked()
             },
         ) { tile ->
             val output = dst ?: createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888).also { dst = it }
@@ -155,14 +167,13 @@ object VeilNetNanoNative {
         }
         if (success) return PurifyResult(bitmap = checkNotNull(dst), isSuccess = true)
         dst?.recycle()
-        val copied = src.copy(Bitmap.Config.ARGB_8888, true)
         return PurifyResult(
-            bitmap = copied ?: src,
+            bitmap = src,
             isSuccess = false,
-            errorMessage = when {
-                dst == null -> "VeilNet-Nano initialization failed ($lastBackend)"
-                copied == null -> "VeilNet-Nano inference failed on $lastBackend (source bitmap copy failed)"
-                else -> "VeilNet-Nano inference failed on $lastBackend"
+            errorMessage = if (dst == null) {
+                "VeilNet-Nano initialization failed ($lastBackend)"
+            } else {
+                "VeilNet-Nano inference failed on $lastBackend"
             },
         )
     }
@@ -175,8 +186,27 @@ object VeilNetNanoNative {
         halo: Int = DEFAULT_HALO
     ): Bitmap = purifyResult(context, src, useGpu, coreSize, halo).bitmap
 
-    @Synchronized
-    fun release() {
+    fun release() = lock.withLock {
+        releaseLocked()
+    }
+
+    /** Releases native model memory only when no inference pass currently holds the lock. */
+    fun releaseIfIdle(): Boolean {
+        if (!isInitialized) return false
+        if (!lock.tryLock()) return false
+        return try {
+            if (isInitialized) {
+                releaseLocked()
+                true
+            } else {
+                false
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private fun releaseLocked() {
         try {
             nativeRelease()
         } catch (e: Throwable) {
@@ -185,5 +215,7 @@ object VeilNetNanoNative {
         isInitialized = false
         requestedGpu = false
         initializedWithGpu = false
+        initializedParamPath = null
+        initializedBinPath = null
     }
 }

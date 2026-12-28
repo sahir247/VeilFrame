@@ -1264,10 +1264,18 @@ internal object PptxTablePaint {
         require(w.toLong()*h<=2_097_152L)
         val cap=kotlin.math.ceil(radius*3f+3f).toInt()
         val distance=IntArray(w*h)
-        val row=IntArray(w)
-        for(y in 0 until h) {
-            bitmap.getPixels(row,0,w,0,y,w,1)
-            for(x in 0 until w) distance[y*w+x]=if((row[x] ushr 24)==0) 0 else cap
+        val stripRows=minOf(64,h)
+        val strip=IntArray(w*stripRows)
+        var y0=0
+        while(y0<h) {
+            val rows=minOf(stripRows,h-y0)
+            bitmap.getPixels(strip,0,w,0,y0,w,rows)
+            for(r in 0 until rows) {
+                val base=(y0+r)*w
+                val srcBase=r*w
+                for(x in 0 until w) distance[base+x]=if((strip[srcBase+x] ushr 24)==0) 0 else cap
+            }
+            y0+=rows
         }
         // Treat the exterior of the raster as transparent; never feather outwards.
         for(y in 0 until h) for(x in 0 until w) {
@@ -1290,16 +1298,23 @@ internal object PptxTablePaint {
             if(y+1<h && x+1<w) d=minOf(d,distance[i+w+1]+4)
             distance[i]=d
         }
-        for(y in 0 until h) {
-            bitmap.getPixels(row,0,w,0,y,w,1)
-            for(x in 0 until w) {
-                val color=row[x]
-                val t=((distance[y*w+x]/3f-0.5f)/radius).coerceIn(0f,1f)
-                val factor=t*t*(3f-2f*t)
-                val alpha=kotlin.math.round((color ushr 24)*factor).toInt()
-                row[x]=if(alpha==0) 0 else (alpha shl 24) or (color and 0xffffff)
+        y0=0
+        while(y0<h) {
+            val rows=minOf(stripRows,h-y0)
+            bitmap.getPixels(strip,0,w,0,y0,w,rows)
+            for(r in 0 until rows) {
+                val base=(y0+r)*w
+                val srcBase=r*w
+                for(x in 0 until w) {
+                    val color=strip[srcBase+x]
+                    val t=((distance[base+x]/3f-0.5f)/radius).coerceIn(0f,1f)
+                    val factor=t*t*(3f-2f*t)
+                    val alpha=kotlin.math.round((color ushr 24)*factor).toInt()
+                    strip[srcBase+x]=if(alpha==0) 0 else (alpha shl 24) or (color and 0xffffff)
+                }
             }
-            bitmap.setPixels(row,0,w,0,y,w,1)
+            bitmap.setPixels(strip,0,w,0,y0,w,rows)
+            y0+=rows
         }
     }
 
@@ -1524,17 +1539,26 @@ internal object PptxTablePaint {
                     val projections=floatArrayOf(extent.left*dx+extent.top*dy,extent.right*dx+extent.top*dy,
                         extent.left*dx+extent.bottom*dy,extent.right*dx+extent.bottom*dy)
                     val low=projections.min();val span=(projections.max()-low).coerceAtLeast(0.0001f)
-                    val point=FloatArray(2);val row=IntArray(w)
-                    for(y in 0 until h) {
-                        bitmap.getPixels(row,0,w,0,y,w,1)
-                        for(x in row.indices) if((row[x] ushr 24)!=0) {
-                            point[0]=left+(x+0.5f)/sampling;point[1]=top+(y+0.5f)/sampling
-                            if(!sh.rotates) page.mapPoints(point)
-                            val t=((point[0]*dx+point[1]*dy-low)/span).coerceIn(0f,1f)
-                            val a=kotlin.math.round((row[x] ushr 24)*reflectionOpacity(fade,t)).toInt()
-                            row[x]=if(a==0) 0 else (a shl 24) or (row[x] and 0xffffff)
+                    val point=FloatArray(2)
+                    val stripRows=minOf(64,h)
+                    val strip=IntArray(w*stripRows)
+                    var y0=0
+                    while(y0<h) {
+                        val rows=minOf(stripRows,h-y0)
+                        bitmap.getPixels(strip,0,w,0,y0,w,rows)
+                        for(r in 0 until rows) {
+                            val y=y0+r
+                            val srcBase=r*w
+                            for(x in 0 until w) if((strip[srcBase+x] ushr 24)!=0) {
+                                point[0]=left+(x+0.5f)/sampling;point[1]=top+(y+0.5f)/sampling
+                                if(!sh.rotates) page.mapPoints(point)
+                                val t=((point[0]*dx+point[1]*dy-low)/span).coerceIn(0f,1f)
+                                val a=kotlin.math.round((strip[srcBase+x] ushr 24)*reflectionOpacity(fade,t)).toInt()
+                                strip[srcBase+x]=if(a==0) 0 else (a shl 24) or (strip[srcBase+x] and 0xffffff)
+                            }
                         }
-                        bitmap.setPixels(row,0,w,0,y,w,1)
+                        bitmap.setPixels(strip,0,w,0,y0,w,rows)
+                        y0+=rows
                     }
                     val radius=requireNotNull(reflectionRadius[sh])
                     if(radius>0f) blurRgba(bitmap,kotlin.math.ceil(radius*sampling/2f).toInt().coerceAtMost(256))
@@ -1599,33 +1623,46 @@ internal object PptxTablePaint {
                         val part=layer(input)
                         try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
                     }
-                    val row=IntArray(w)
-                    for(y in 0 until h) {
-                        bitmap.getPixels(row,0,w,0,y,w,1)
-                        for(x in row.indices) row[x]=applyPixelStage(row[x],sh.pixelStage)
-                        bitmap.setPixels(row,0,w,0,y,w,1)
+                    val stripRows=minOf(64,h)
+                    val strip=IntArray(w*stripRows)
+                    var y0=0
+                    while(y0<h) {
+                        val rows=minOf(stripRows,h-y0)
+                        bitmap.getPixels(strip,0,w,0,y0,w,rows)
+                        for(i in 0 until w*rows) strip[i]=applyPixelStage(strip[i],sh.pixelStage)
+                        bitmap.setPixels(strip,0,w,0,y0,w,rows)
+                        y0+=rows
                     }
                 } else if(sh.blendMode!=null) {
-                    val backRow=IntArray(w);val frontRow=IntArray(w)
+                    val stripRows=minOf(64,h)
+                    val backStrip=IntArray(w*stripRows);val frontStrip=IntArray(w*stripRows)
                     for(input in sh.inputs) {
                         val part=layer(input)
                         try {
-                            for(y in 0 until h) {
-                                bitmap.getPixels(backRow,0,w,0,y,w,1)
-                                part.getPixels(frontRow,0,w,0,y,w,1)
-                                for(x in 0 until w) backRow[x]=blendPixel(backRow[x],frontRow[x],sh.blendMode)
-                                bitmap.setPixels(backRow,0,w,0,y,w,1)
+                            var y0=0
+                            while(y0<h) {
+                                val rows=minOf(stripRows,h-y0)
+                                bitmap.getPixels(backStrip,0,w,0,y0,w,rows)
+                                part.getPixels(frontStrip,0,w,0,y0,w,rows)
+                                for(i in 0 until w*rows) backStrip[i]=blendPixel(backStrip[i],frontStrip[i],sh.blendMode)
+                                bitmap.setPixels(backStrip,0,w,0,y0,w,rows)
+                                y0+=rows
                             }
                         } finally { part.recycle() }
                     }
                     val opacity=sh.color ushr 24
-                    if(opacity!=255) for(y in 0 until h) {
-                        bitmap.getPixels(backRow,0,w,0,y,w,1)
-                        for(x in 0 until w) {
-                            val a=((backRow[x] ushr 24)*opacity+127)/255
-                            backRow[x]=(backRow[x] and 0xffffff) or (a shl 24)
+                    if(opacity!=255) {
+                        var y0=0
+                        while(y0<h) {
+                            val rows=minOf(stripRows,h-y0)
+                            bitmap.getPixels(backStrip,0,w,0,y0,w,rows)
+                            for(i in 0 until w*rows) {
+                                val a=((backStrip[i] ushr 24)*opacity+127)/255
+                                backStrip[i]=(backStrip[i] and 0xffffff) or (a shl 24)
+                            }
+                            bitmap.setPixels(backStrip,0,w,0,y0,w,rows)
+                            y0+=rows
                         }
-                        bitmap.setPixels(backRow,0,w,0,y,w,1)
                     }
                 } else {
                     val source=createBitmap(w,h)

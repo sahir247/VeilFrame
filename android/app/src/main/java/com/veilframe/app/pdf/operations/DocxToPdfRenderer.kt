@@ -840,43 +840,57 @@ internal object DocxToPdfRenderer {
                             for (pic in pictures) {
                                 try {
                                     val picData = pic.pictureData.data
-                                    val decoded = BitmapFactory.decodeByteArray(picData, 0, picData.size)
-                                    if (decoded != null) {
-                                        val originalWidth = decoded.width.toFloat()
-                                        val originalHeight = decoded.height.toFloat()
-                                        var targetWidth = Math.min(printableWidth, originalWidth)
-                                        var targetHeight = (targetWidth / originalWidth) * originalHeight
+                                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    BitmapFactory.decodeByteArray(picData, 0, picData.size, bounds)
+                                    val srcW = bounds.outWidth
+                                    val srcH = bounds.outHeight
+                                    if (srcW > 0 && srcH > 0) {
+                                        var targetWidth = Math.min(printableWidth, srcW.toFloat())
+                                        var targetHeight = (targetWidth / srcW.toFloat()) * srcH.toFloat()
                                         // Clamp images taller than one page
                                         val maxImageHeight = pageBounds.height - marginTop - marginBottom
                                         if (targetHeight > maxImageHeight) {
                                             targetWidth = (targetWidth * maxImageHeight / targetHeight)
                                             targetHeight = maxImageHeight
                                         }
-                                        // Downscale huge photos to print size before embedding
-                                        // (keeps PDF small and conversion fast)
-                                        val bitmap = if (originalWidth > targetWidth * 1.5f) {
-                                            val scaled = decoded.scale(
-                                                targetWidth.toInt().coerceAtLeast(1),
-                                                targetHeight.toInt().coerceAtLeast(1)
-                                            )
-                                            decoded.recycle()
-                                            scaled
-                                        } else {
-                                            decoded
+                                        // Subsample huge photos at decode time to avoid unbounded full-res allocations
+                                        val reqW = (targetWidth * 1.5f).toInt().coerceAtLeast(1)
+                                        val reqH = (targetHeight * 1.5f).toInt().coerceAtLeast(1)
+                                        var sample = 1
+                                        while ((srcW / (sample * 2)) >= reqW && (srcH / (sample * 2)) >= reqH) {
+                                            sample *= 2
                                         }
+                                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                                        val decoded = BitmapFactory.decodeByteArray(picData, 0, picData.size, decodeOpts)
+                                        if (decoded != null) {
+                                            // Downscale remaining excess to print size before embedding
+                                            val bitmap = if (decoded.width > targetWidth * 1.5f) {
+                                                val scaled = decoded.scale(
+                                                    targetWidth.toInt().coerceAtLeast(1),
+                                                    targetHeight.toInt().coerceAtLeast(1)
+                                                )
+                                                decoded.recycle()
+                                                scaled
+                                            } else {
+                                                decoded
+                                            }
 
-                                        if (lineBuf.isNotEmpty()) {
-                                            emitLine(false)
+                                            try {
+                                                if (lineBuf.isNotEmpty()) {
+                                                    emitLine(false)
+                                                }
+
+                                                if (yPosition - targetHeight < marginBottom) {
+                                                    newPage()
+                                                }
+
+                                                val pdImage = LosslessFactory.createFromImage(pdf, bitmap)
+                                                contentStream?.drawImage(pdImage, marginLeft, yPosition - targetHeight, targetWidth, targetHeight)
+                                                yPosition -= targetHeight
+                                            } finally {
+                                                if (!bitmap.isRecycled) bitmap.recycle()
+                                            }
                                         }
-
-                                        if (yPosition - targetHeight < marginBottom) {
-                                            newPage()
-                                        }
-
-                                        val pdImage = LosslessFactory.createFromImage(pdf, bitmap)
-                                        contentStream?.drawImage(pdImage, marginLeft, yPosition - targetHeight, targetWidth, targetHeight)
-                                        yPosition -= targetHeight
-                                        bitmap.recycle()
                                     }
                                 } catch (e: Exception) {
                                     android.util.Log.w("OfficeConverter", "Skipping unreadable embedded DOCX image", e)

@@ -186,4 +186,50 @@ class ImageDpiMetadataTest {
         )
         assertEquals(576 to 432, dpi300)
     }
+
+    @Test
+    fun streamingFileDpiPatchInsertsJfifAndReplacesPngPhys() {
+        val jpegFile = File(tempFolder.root, "stream_bare.jpg")
+        val bare = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xDB.toByte(), 0x00, 0x04, 0x00, 0x00) +
+            ByteArray(128 * 1024) { 0x55 }
+        jpegFile.writeBytes(bare)
+        assertTrue(ImageDpiMetadata.patchJpegJfifDpi(jpegFile, 240))
+        val patchedJpeg = jpegFile.readBytes()
+        assertEquals(bare.size + 18, patchedJpeg.size)
+        assertEquals(0xE0, patchedJpeg[3].toInt() and 0xFF)
+        assertEquals(240, ((patchedJpeg[14].toInt() and 0xFF) shl 8) or (patchedJpeg[15].toInt() and 0xFF))
+
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
+        fun addChunk(type: String, payload: ByteArray) {
+            val t = type.toByteArray(Charsets.US_ASCII)
+            val crc = CRC32().apply { update(t); update(payload) }.value.toInt()
+            out.write(ByteBuffer.allocate(4).putInt(payload.size).array())
+            out.write(t)
+            out.write(payload)
+            out.write(ByteBuffer.allocate(4).putInt(crc).array())
+        }
+        addChunk("IHDR", ByteArray(13))
+        addChunk("IDAT", ByteArray(128 * 1024) { 7 })
+        addChunk("IEND", ByteArray(0))
+        val pngFile = File(tempFolder.root, "stream.png")
+        pngFile.writeBytes(out.toByteArray())
+        assertTrue(ImageDpiMetadata.patchPngPhysDpi(pngFile, 300))
+        assertTrue(ImageDpiMetadata.patchPngPhysDpi(pngFile, 600))
+        val bytes = pngFile.readBytes()
+        var pos = 8
+        var physCount = 0
+        var ppmX = 0
+        while (pos + 12 <= bytes.size) {
+            val len = ByteBuffer.wrap(bytes, pos, 4).int
+            val type = String(bytes, pos + 4, 4, Charsets.US_ASCII)
+            if (type == "pHYs") {
+                physCount++
+                ppmX = ByteBuffer.wrap(bytes, pos + 8, 4).int
+            }
+            pos += 12 + len
+        }
+        assertEquals(1, physCount)
+        assertEquals(ImageDpiMetadata.pixelsPerMeter(600), ppmX)
+    }
 }

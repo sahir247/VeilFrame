@@ -101,26 +101,35 @@ object ImageBlurEngine {
     fun applyFrostedGlass(src: Bitmap, radius: Int): Bitmap {
         val w = src.width
         val h = src.height
-        val pixels = IntArray(w * h)
-        src.getPixels(pixels, 0, w, 0, 0, w, h)
-        val outPixels = IntArray(w * h)
-
         val jitter = max(2, radius / 3)
         val rng = Random(42)
 
-        for (y in 0 until h) {
-            val yOffset = y * w
-            for (x in 0 until w) {
-                val dx = rng.nextInt(-jitter, jitter + 1)
-                val dy = rng.nextInt(-jitter, jitter + 1)
-                val sx = (x + dx).coerceIn(0, w - 1)
-                val sy = (y + dy).coerceIn(0, h - 1)
-                outPixels[yOffset + x] = pixels[sy * w + sx]
+        val stripRows = max(1, (256 * 1024) / max(1, w)).coerceAtMost(h)
+        val inBuf = IntArray(w * minOf(h, stripRows + 2 * jitter))
+        val outBuf = IntArray(w * stripRows)
+        val outBmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+
+        var yStart = 0
+        while (yStart < h) {
+            val yEnd = minOf(h, yStart + stripRows)
+            val readTop = (yStart - jitter).coerceAtLeast(0)
+            val readBottom = (yEnd + jitter).coerceAtMost(h)
+            val readH = readBottom - readTop
+            src.getPixels(inBuf, 0, w, 0, readTop, w, readH)
+            for (y in yStart until yEnd) {
+                val outRowOffset = (y - yStart) * w
+                for (x in 0 until w) {
+                    val dx = rng.nextInt(-jitter, jitter + 1)
+                    val dy = rng.nextInt(-jitter, jitter + 1)
+                    val sx = (x + dx).coerceIn(0, w - 1)
+                    val sy = (y + dy).coerceIn(0, h - 1) - readTop
+                    outBuf[outRowOffset + x] = inBuf[sy * w + sx]
+                }
             }
+            outBmp.setPixels(outBuf, 0, w, 0, yStart, w, yEnd - yStart)
+            yStart = yEnd
         }
 
-        val outBmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        outBmp.setPixels(outPixels, 0, w, 0, 0, w, h)
         // Light smoothing pass to blend glass facets; recycle intermediate bitmap once copied.
         val blurred = applyBoxBlur(outBmp, max(1, radius / 8))
         if (blurred !== outBmp && !outBmp.isRecycled) {
@@ -139,9 +148,8 @@ object ImageBlurEngine {
                 val size = (radius * 2 + 1).coerceIn(3, 101)
                 kernel = Mat.zeros(Size(size.toDouble(), size.toDouble()), CvType.CV_32F)
                 val mid = size / 2
-                for (i in 0 until size) {
-                    kernel.put(mid, i, floatArrayOf(1.0f / size))
-                }
+                val rowData = FloatArray(size) { 1.0f / size }
+                kernel.put(mid, 0, rowData)
                 Imgproc.filter2D(mat, mat, -1, kernel)
                 val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
@@ -165,22 +173,25 @@ object ImageBlurEngine {
                 val size = (radius * 2 + 1).coerceIn(3, 101)
                 kernel = Mat.zeros(Size(size.toDouble(), size.toDouble()), CvType.CV_32F)
                 val r = size / 2.0
+                val data = FloatArray(size * size)
                 var count = 0
                 for (y in 0 until size) {
+                    val dy = y - r
+                    val rowOff = y * size
                     for (x in 0 until size) {
-                        val dist = kotlin.math.hypot(x - r, y - r)
-                        if (dist <= r) count++
-                    }
-                }
-                val weight = if (count > 0) 1.0f / count else 1.0f
-                for (y in 0 until size) {
-                    for (x in 0 until size) {
-                        val dist = kotlin.math.hypot(x - r, y - r)
-                        if (dist <= r) {
-                            kernel.put(y, x, floatArrayOf(weight))
+                        if (kotlin.math.hypot(x - r, dy) <= r) {
+                            data[rowOff + x] = 1.0f
+                            count++
                         }
                     }
                 }
+                if (count > 0) {
+                    val weight = 1.0f / count
+                    for (i in data.indices) {
+                        if (data[i] != 0.0f) data[i] = weight
+                    }
+                }
+                kernel.put(0, 0, data)
                 Imgproc.filter2D(mat, mat, -1, kernel)
                 val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)

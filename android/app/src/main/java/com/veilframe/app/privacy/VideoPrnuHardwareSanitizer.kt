@@ -464,6 +464,11 @@ internal object VideoPrnuHardwareSanitizer {
         dst.clear()
         dst.limit(frameByteCount)
         var lastReadAt = SystemClock.elapsedRealtime()
+        val pollFd = android.system.StructPollfd().apply {
+            this.fd = fd
+            events = OsConstants.POLLIN.toShort()
+        }
+        val pollArray = arrayOf(pollFd)
         while (dst.hasRemaining()) {
             if (isCancelled() || Thread.currentThread().isInterrupted) return false
             val n = try {
@@ -481,10 +486,19 @@ internal object VideoPrnuHardwareSanitizer {
             if (n > 0) {
                 lastReadAt = SystemClock.elapsedRealtime()
             } else {
-                if (SystemClock.elapsedRealtime() - lastReadAt >= STALL_TIMEOUT_MS) {
+                val elapsed = SystemClock.elapsedRealtime() - lastReadAt
+                if (elapsed >= STALL_TIMEOUT_MS) {
                     throw IOException("Raw YUV decoder stalled")
                 }
-                Thread.sleep(1L)
+                val waitMs = (STALL_TIMEOUT_MS - elapsed).coerceIn(1L, 50L).toInt()
+                try {
+                    pollFd.revents = 0
+                    Os.poll(pollArray, waitMs)
+                } catch (e: ErrnoException) {
+                    if (e.errno != OsConstants.EINTR) {
+                        throw IOException("Raw YUV pipe poll failed", e)
+                    }
+                }
             }
         }
         dst.flip()

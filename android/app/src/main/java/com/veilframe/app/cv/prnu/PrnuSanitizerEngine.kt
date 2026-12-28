@@ -44,6 +44,9 @@ import kotlin.math.roundToInt
 object PrnuSanitizerEngine {
 
     private const val TAG = "VeilFrame.PrnuSanitizer"
+    private const val MAX_PRNU_PIXELS = 64_000_000L
+    private const val ESTIMATED_BYTES_PER_PIXEL = 16L
+    private const val MEMORY_SAFETY_MARGIN_BYTES = 96L * 1024L * 1024L
     private val rng = SecureRandom()
 
     enum class DefenseMode(val displayName: String, val description: String) {
@@ -127,6 +130,21 @@ object PrnuSanitizerEngine {
                 source.outWidth to source.outHeight
             } else {
                 ExifOrientationTransform.displayDimensions(source.outWidth, source.outHeight, sourceOrientation)
+            }
+            if (mode != DefenseMode.METADATA_ONLY) {
+                val pixelCount = source.outWidth.toLong() * source.outHeight.toLong()
+                require(pixelCount in 1L..MAX_PRNU_PIXELS) {
+                    "Image resolution (${source.outWidth}×${source.outHeight}) exceeds the 64 MP processing limit"
+                }
+                val am = context.getSystemService(android.app.ActivityManager::class.java)
+                if (am != null) {
+                    val memInfo = android.app.ActivityManager.MemoryInfo()
+                    am.getMemoryInfo(memInfo)
+                    val required = pixelCount * ESTIMATED_BYTES_PER_PIXEL + MEMORY_SAFETY_MARGIN_BYTES
+                    if (memInfo.availMem < required && memInfo.lowMemory) {
+                        error("Not enough available memory to process this ${source.outWidth}×${source.outHeight} image")
+                    }
+                }
             }
             val parent = outputFile.absoluteFile.parentFile ?: error("Missing output directory")
             check(parent.isDirectory || parent.mkdirs()) { "Cannot create output directory" }
@@ -214,7 +232,12 @@ object PrnuSanitizerEngine {
 
         var srcBmp: Bitmap? = null
         var purifiedBmp: Bitmap? = null
-        val matsToRelease = mutableListOf<Mat>()
+        var originalMat: Mat? = null
+        var intermediateMat: Mat? = null
+        var remappedMat: Mat? = null
+        var encodedBuf: MatOfByte? = null
+        var encodeParams: MatOfInt? = null
+        var exportedMat: Mat? = null
 
         try {
             // Load source bitmap and bake EXIF orientation so re-encoded outputs are upright
@@ -236,10 +259,14 @@ object PrnuSanitizerEngine {
             }
 
             // Capture pristine original image before any modification for real-time audit
-            val originalMat = Mat().also { matsToRelease.add(it) }
-            val origRgba = Mat().also { matsToRelease.add(it) }
-            Utils.bitmapToMat(srcBmp, origRgba)
-            Imgproc.cvtColor(origRgba, originalMat, Imgproc.COLOR_RGBA2BGR)
+            originalMat = Mat()
+            val origRgba = Mat()
+            try {
+                Utils.bitmapToMat(srcBmp, origRgba)
+                Imgproc.cvtColor(origRgba, originalMat, Imgproc.COLOR_RGBA2BGR)
+            } finally {
+                origRgba.release()
+            }
 
             var currentBmp = srcBmp
             var neuralStageExecuted = false
@@ -254,10 +281,14 @@ object PrnuSanitizerEngine {
                     coreSize = VeilNetNanoNative.DEFAULT_CORE_SIZE,
                     halo = VeilNetNanoNative.DEFAULT_HALO
                 )
-                purifiedBmp = res.bitmap
-                currentBmp = purifiedBmp
+                purifiedBmp = res.bitmap.takeIf { it !== srcBmp }
+                currentBmp = res.bitmap
                 neuralStageExecuted = res.isSuccess
                 if (res.isSuccess) {
+                    if (purifiedBmp != null) {
+                        srcBmp.recycle()
+                        srcBmp = null
+                    }
                     onMilestone?.invoke("[PRNU] Stage 1 complete: Neural pre-pass applied.")
                 } else {
                     Log.w(TAG, "VeilNet-Nano neural inference unavailable: ${res.errorMessage}")
@@ -265,26 +296,34 @@ object PrnuSanitizerEngine {
                 }
             }
 
-            // Convert current Bitmap to OpenCV Mat (BGR)
-            val intermediateMat = Mat().also { matsToRelease.add(it) }
-            val rgbaMat = Mat().also { matsToRelease.add(it) }
-            Utils.bitmapToMat(currentBmp, rgbaMat)
-            Imgproc.cvtColor(rgbaMat, intermediateMat, Imgproc.COLOR_RGBA2BGR)
+            // Convert current Bitmap to OpenCV Mat (BGR), then release Bitmaps immediately
+            intermediateMat = Mat()
+            val rgbaMat = Mat()
+            try {
+                Utils.bitmapToMat(currentBmp, rgbaMat)
+                Imgproc.cvtColor(rgbaMat, intermediateMat, Imgproc.COLOR_RGBA2BGR)
+            } finally {
+                rgbaMat.release()
+                if (purifiedBmp != null && !purifiedBmp.isRecycled) purifiedBmp.recycle()
+                purifiedBmp = null
+                if (srcBmp != null && !srcBmp.isRecycled) srcBmp.recycle()
+                srcBmp = null
+            }
 
             // STAGE 2: Fused Coarse-Grid Remap & Color Perturbation
             onMilestone?.invoke("[PRNU] Stage 2: Fused coarse-grid geometric remap & color perturbation...")
             
             // Full resolution preserved without destructive downsampling
-            val processingMat = intermediateMat
-
-            val remappedMat = Mat().also { matsToRelease.add(it) }
+            remappedMat = Mat()
             val remapStrength = when (mode) {
                 DefenseMode.HIGH_DEFENSE -> 1.15f
                 DefenseMode.HIGH_SUPPRESSION -> 1.10f
                 DefenseMode.STEALTH_HYBRID -> 1.00f
                 else -> 0.85f
             }
-            applyFusedCoarseRemap(processingMat, remappedMat, remapStrength)
+            applyFusedCoarseRemap(intermediateMat, remappedMat, remapStrength)
+            intermediateMat.release()
+            intermediateMat = null
 
             // Non-linear color perturbation & chroma decorrelation
             if (mode == DefenseMode.STEALTH_HYBRID || mode == DefenseMode.HIGH_DEFENSE || mode == DefenseMode.HIGH_SUPPRESSION) {
@@ -304,19 +343,23 @@ object PrnuSanitizerEngine {
 
             val outExt = outputFile.extension.lowercase(java.util.Locale.US)
             val isJpeg = outExt in setOf("jpg", "jpeg", "")
-            val encodedBuf = MatOfByte().also { matsToRelease.add(it) }
+            encodedBuf = MatOfByte()
 
-            val encodeParams = (if (isJpeg) {
+            encodeParams = if (isJpeg) {
                 MatOfInt(
                     Imgcodecs.IMWRITE_JPEG_QUALITY, outQuality,
                     Imgcodecs.IMWRITE_JPEG_OPTIMIZE, 1
                 )
             } else {
                 MatOfInt(Imgcodecs.IMWRITE_PNG_COMPRESSION, 6)
-            }).also { matsToRelease.add(it) }
+            }
 
             val encodeExt = if (isJpeg) ".jpg" else ".$outExt"
             val encodeOk = Imgcodecs.imencode(encodeExt, remappedMat, encodedBuf, encodeParams)
+            remappedMat.release()
+            remappedMat = null
+            encodeParams.release()
+            encodeParams = null
             if (!encodeOk || encodedBuf.empty()) {
                 Log.e(TAG, "OpenCV imencode failed")
                 return PrnuSanitizationResult(
@@ -332,6 +375,8 @@ object PrnuSanitizerEngine {
             }
 
             val bytes = encodedBuf.toArray()
+            encodedBuf.release()
+            encodedBuf = null
             FileOutputStream(outputFile).use { fos ->
                 fos.write(bytes)
                 fos.flush()
@@ -343,7 +388,7 @@ object PrnuSanitizerEngine {
             // Run a residual-decorrelation diagnostic on the actual exported artifact.
             // This is NOT PRNU verification: a single image cannot provide an independent
             // camera fingerprint reference, so this result must never set isAuditPassed=true.
-            val exportedMat = Mat().also { matsToRelease.add(it) }
+            exportedMat = Mat()
             val readOk = try {
                 val decoded = Imgcodecs.imread(outputFile.absolutePath)
                 try {
@@ -424,11 +469,11 @@ object PrnuSanitizerEngine {
                 errorMessage = e.message ?: "Unknown error"
             )
         } finally {
-            srcBmp?.recycle()
-            purifiedBmp?.recycle()
-            matsToRelease.forEach {
+            if (purifiedBmp != null && !purifiedBmp.isRecycled) purifiedBmp.recycle()
+            if (srcBmp != null && !srcBmp.isRecycled) srcBmp.recycle()
+            listOf(originalMat, intermediateMat, remappedMat, encodedBuf, encodeParams, exportedMat).forEach { mat ->
                 try {
-                    it.release()
+                    mat?.release()
                 } catch (_: Throwable) {}
             }
         }

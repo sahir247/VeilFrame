@@ -416,20 +416,22 @@ Java_com_veilframe_app_privacy_ncnn_PiiNcnnNative_nativeDetectPii(
         if (total_features == 144) {
             // YOLOv8 with DFL (4 * 16 = 64) and 80 COCO classes
             const int num_classes = 80;
+            const float clamped_thresh = std::min(std::max(scoreThreshold, 1e-6f), 1.0f - 1e-6f);
+            const float logit_thresh = std::log(clamped_thresh / (1.0f - clamped_thresh));
             for (int i = 0; i < num_anchors; i++) {
-                float max_score = -1.0f;
+                float max_logit = logit_thresh;
                 int best_cls = -1;
 
                 for (int c = 0; c < num_classes; c++) {
                     float logit = get_feat(i, 64 + c);
-                    float sc = 1.0f / (1.0f + std::exp(-logit));
-                    if (sc > max_score) {
-                        max_score = sc;
+                    if (logit > max_logit) {
+                        max_logit = logit;
                         best_cls = c;
                     }
                 }
 
-                if (max_score > scoreThreshold && best_cls >= 0) {
+                if (best_cls >= 0) {
+                    float max_score = 1.0f / (1.0f + std::exp(-max_logit));
                     float anchor_cx = 0.0f;
                     float anchor_cy = 0.0f;
                     float stride_val = 8.0f;

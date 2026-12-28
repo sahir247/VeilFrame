@@ -507,6 +507,10 @@ internal fun BlurBrushCanvasDialogContent(
                     view.mode = mode
                     view.brushRadiusPx = radius
                 },
+                onRelease = { view ->
+                    if (canvasRef === view) canvasRef = null
+                    view.release()
+                },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
             Surface(color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {

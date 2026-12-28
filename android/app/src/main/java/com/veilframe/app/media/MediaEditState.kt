@@ -195,6 +195,15 @@ data class ImageEditState(
         )
     }
 
+    /** Returns a copy with blur disabled without cloning mask or subject-cutout bitmaps. */
+    fun copyWithoutBlur(): ImageEditState {
+        return this.copy(
+            blurScope = ImageBlurScope.NONE,
+            blurBrushMask = null,
+            blurBgSubjectCutout = null,
+        )
+    }
+
     fun copyFrom(other: ImageEditState) {
         cropAspect = other.cropAspect
         cropLeft = other.cropLeft

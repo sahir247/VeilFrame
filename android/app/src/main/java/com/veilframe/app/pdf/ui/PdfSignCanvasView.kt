@@ -62,7 +62,8 @@ class PdfSignCanvasView @JvmOverloads constructor(
         val bitmap: Bitmap
     )
 
-    private val viewScope = CoroutineScope(Dispatchers.Main + Job())
+    private val viewScope = CoroutineScope(Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+    private val drawBoxRect = RectF()
     private var renderJob: Job? = null
     private var loadJob: Job? = null
     private var documentGeneration = 0L
@@ -496,7 +497,8 @@ class PdfSignCanvasView @JvmOverloads constructor(
             rotate(box.rotationDegrees)
 
             // Draw signature bitmap
-            drawBitmap(box.bitmap, null, RectF(-screenW / 2f, -screenH / 2f, screenW / 2f, screenH / 2f), null)
+            drawBoxRect.set(-screenW / 2f, -screenH / 2f, screenW / 2f, screenH / 2f)
+            drawBitmap(box.bitmap, null, drawBoxRect, null)
 
             if (isSelected) {
                 // Selection bounding box
@@ -974,6 +976,7 @@ class PdfSignCanvasView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        cleanupRenderer()
         reset()
     }
 }

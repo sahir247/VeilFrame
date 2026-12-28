@@ -58,6 +58,9 @@ class BlurBrushCanvasView @JvmOverloads constructor(
     private var blurredBitmap: Bitmap? = null
     private var maskBitmap: Bitmap? = null
     private var maskCanvas: Canvas? = null
+    private var compositeBitmap: Bitmap? = null
+    private var compositeCanvas: Canvas? = null
+    private var compositeDirty = true
 
     // Undo / Redo history stacks (stores mask snapshots)
     private val undoStack = mutableListOf<Bitmap>()
@@ -72,7 +75,7 @@ class BlurBrushCanvasView @JvmOverloads constructor(
     private val maxScale = 10.0f
 
     // Live brush touch tracking
-    private var currentTouchPoint: PointF? = null
+    private val scratchTouchPoint = PointF()
     private var isTouching = false
 
     // Paints
@@ -159,6 +162,7 @@ class BlurBrushCanvasView @JvmOverloads constructor(
 
         val w = source.width
         val h = source.height
+        maskBitmap?.let { if (!it.isRecycled) it.recycle() }
         val mask = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         maskCanvas = Canvas(mask)
 
@@ -171,8 +175,14 @@ class BlurBrushCanvasView @JvmOverloads constructor(
         }
 
         maskBitmap = mask
-        undoStack.clear()
-        redoStack.clear()
+        if (compositeBitmap?.width != w || compositeBitmap?.height != h) {
+            compositeBitmap?.let { if (!it.isRecycled) it.recycle() }
+            compositeBitmap = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            compositeCanvas = Canvas(compositeBitmap!!)
+        }
+        compositeDirty = true
+        recycleAndClear(undoStack)
+        recycleAndClear(redoStack)
         resetZoom()
         invalidate()
     }
@@ -184,7 +194,39 @@ class BlurBrushCanvasView @JvmOverloads constructor(
 
     fun updateBlurredBitmap(newBlurred: Bitmap) {
         blurredBitmap = newBlurred
+        compositeDirty = true
         invalidate()
+    }
+
+    fun release() {
+        recycleAndClear(undoStack)
+        recycleAndClear(redoStack)
+        maskBitmap?.let { if (!it.isRecycled) it.recycle() }
+        maskBitmap = null
+        maskCanvas = null
+        compositeBitmap?.let { if (!it.isRecycled) it.recycle() }
+        compositeBitmap = null
+        compositeCanvas = null
+        compositeDirty = true
+        sourceBitmap = null
+        blurredBitmap = null
+    }
+
+    private fun recycleAndClear(stack: MutableList<Bitmap>) {
+        for (bmp in stack) {
+            if (!bmp.isRecycled) bmp.recycle()
+        }
+        stack.clear()
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        // History stacks and offscreen composite can be reclaimed on detach; keep mask if view reattaches
+        // until the host explicitly calls release().
+        compositeBitmap?.let { if (!it.isRecycled) it.recycle() }
+        compositeBitmap = null
+        compositeCanvas = null
+        compositeDirty = true
     }
 
     fun resetZoom() {
@@ -209,15 +251,34 @@ class BlurBrushCanvasView @JvmOverloads constructor(
         transY = transY.coerceIn(-contentH + padY, height - padY)
     }
 
-    private fun screenToBitmap(sx: Float, sy: Float): PointF {
-        val bx = (sx - transX) / scaleFactor
-        val by = (sy - transY) / scaleFactor
-        return PointF(bx, by)
+    private fun screenToBitmap(sx: Float, sy: Float, out: PointF): PointF {
+        out.set((sx - transX) / scaleFactor, (sy - transY) / scaleFactor)
+        return out
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         resetZoom()
+    }
+
+    private fun ensureComposite(blr: Bitmap, msk: Bitmap): Bitmap {
+        var comp = compositeBitmap
+        var compCanvas = compositeCanvas
+        if (comp == null || comp.isRecycled || comp.width != msk.width || comp.height != msk.height || compCanvas == null) {
+            comp?.let { if (!it.isRecycled) it.recycle() }
+            comp = createBitmap(msk.width, msk.height, Bitmap.Config.ARGB_8888)
+            compCanvas = Canvas(comp)
+            compositeBitmap = comp
+            compositeCanvas = compCanvas
+            compositeDirty = true
+        }
+        if (compositeDirty) {
+            compCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            compCanvas.drawBitmap(blr, 0f, 0f, compositePaint)
+            compCanvas.drawBitmap(msk, 0f, 0f, maskedLayerPaint)
+            compositeDirty = false
+        }
+        return comp
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -226,24 +287,22 @@ class BlurBrushCanvasView @JvmOverloads constructor(
         val blr = blurredBitmap ?: return
         val msk = maskBitmap ?: return
 
+        val maskedOverlay = ensureComposite(blr, msk)
+
         canvas.withTranslation(transX, transY) {
             scale(scaleFactor, scaleFactor)
 
             // 1. Draw base sharp source
             drawBitmap(src, 0f, 0f, compositePaint)
 
-            // 2. Draw blurred overlay through mask
-            val sc = saveLayer(0f, 0f, src.width.toFloat(), src.height.toFloat(), null)
-            drawBitmap(blr, 0f, 0f, compositePaint)
-            drawBitmap(msk, 0f, 0f, maskedLayerPaint)
-            restoreToCount(sc)
+            // 2. Draw cached masked blurred overlay
+            drawBitmap(maskedOverlay, 0f, 0f, compositePaint)
 
             // 3. Draw live brush cursor
-            val touch = currentTouchPoint
-            if (isTouching && touch != null) {
+            if (isTouching) {
                 val r = brushRadiusPx
-                drawCircle(touch.x, touch.y, r, cursorOuterPaint)
-                drawCircle(touch.x, touch.y, r, cursorInnerPaint)
+                drawCircle(scratchTouchPoint.x, scratchTouchPoint.y, r, cursorOuterPaint)
+                drawCircle(scratchTouchPoint.x, scratchTouchPoint.y, r, cursorInnerPaint)
             }
         }
     }
@@ -256,20 +315,18 @@ class BlurBrushCanvasView @JvmOverloads constructor(
         if (event.pointerCount > 1 || isPanZoomLocked) {
             if (isTouching) {
                 isTouching = false
-                currentTouchPoint = null
                 currentPath.reset()
                 invalidate()
             }
             return true
         }
 
-        val pt = screenToBitmap(event.x, event.y)
-        currentTouchPoint = pt
+        val pt = screenToBitmap(event.x, event.y, scratchTouchPoint)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 saveUndoState()
-                redoStack.clear()
+                recycleAndClear(redoStack)
                 isTouching = true
                 lastX = pt.x
                 lastY = pt.y
@@ -277,6 +334,7 @@ class BlurBrushCanvasView @JvmOverloads constructor(
                 currentPath.moveTo(pt.x, pt.y)
                 // Also draw point dab
                 maskCanvas?.drawCircle(pt.x, pt.y, brushRadiusPx, maskFillPaint)
+                compositeDirty = true
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
@@ -290,12 +348,12 @@ class BlurBrushCanvasView @JvmOverloads constructor(
                     currentPath.moveTo((pt.x + lastX) / 2f, (pt.y + lastY) / 2f)
                     lastX = pt.x
                     lastY = pt.y
+                    compositeDirty = true
                 }
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isTouching = false
-                currentTouchPoint = null
                 currentPath.reset()
                 invalidate()
             }
@@ -318,31 +376,42 @@ class BlurBrushCanvasView @JvmOverloads constructor(
     fun undo() {
         if (!canUndo()) return
         val current = maskBitmap ?: return
+        if (redoStack.size >= maxHistory) {
+            val recycled = redoStack.removeAt(0)
+            if (!recycled.isRecycled) recycled.recycle()
+        }
         redoStack.add(Bitmap.createBitmap(current))
 
         val prev = undoStack.removeAt(undoStack.size - 1)
         maskCanvas?.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         maskCanvas?.drawBitmap(prev, 0f, 0f, null)
         prev.recycle()
+        compositeDirty = true
         invalidate()
     }
 
     fun redo() {
         if (!canRedo()) return
         val current = maskBitmap ?: return
+        if (undoStack.size >= maxHistory) {
+            val recycled = undoStack.removeAt(0)
+            if (!recycled.isRecycled) recycled.recycle()
+        }
         undoStack.add(Bitmap.createBitmap(current))
 
         val next = redoStack.removeAt(redoStack.size - 1)
         maskCanvas?.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
         maskCanvas?.drawBitmap(next, 0f, 0f, null)
         next.recycle()
+        compositeDirty = true
         invalidate()
     }
 
     fun clearMask() {
         saveUndoState()
-        redoStack.clear()
+        recycleAndClear(redoStack)
         maskCanvas?.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        compositeDirty = true
         invalidate()
     }
 }

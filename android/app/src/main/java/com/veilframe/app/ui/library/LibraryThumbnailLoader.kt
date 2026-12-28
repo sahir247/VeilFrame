@@ -151,7 +151,19 @@ object LibraryThumbnailLoader {
             if (uri != null) retriever.setDataSource(context, uri)
             else if (file != null) retriever.setDataSource(file.absolutePath)
             else return null
-            val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+            val vidW = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val vidH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val (srcW, srcH) = if (rotation == 90 || rotation == 270) vidH to vidW else vidW to vidH
+            val frame = if (srcW > 0 && srcH > 0) {
+                val longest = max(srcW, srcH).toFloat()
+                val scale = (maxEdgePx / longest).coerceAtMost(1f)
+                val dstW = (srcW * scale).toInt().coerceAtLeast(1)
+                val dstH = (srcH * scale).toInt().coerceAtLeast(1)
+                retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, dstW, dstH)
+            } else {
+                retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } ?: return null
             scaleDown(frame, maxEdgePx)
         } catch (_: Throwable) {
             null

@@ -2,8 +2,12 @@ package com.veilframe.app.media.metadata
 
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -28,7 +32,7 @@ object ImageDpiMetadata {
 
     private val PNG_SIGNATURE = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10)
     private val JFIF_SIG = byteArrayOf('J'.code.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 0)
-    private const val MAX_IN_MEMORY_PATCH_BYTES = 64L * 1024L * 1024L
+    private const val STREAM_BUFFER_BYTES = 64 * 1024
 
     fun supportsDpiMetadata(formatName: String): Boolean = when (formatName.trim().lowercase(java.util.Locale.US)) {
         "jpg", "jpeg", "png", "bmp", "tiff", "tif", "webp" -> true
@@ -103,16 +107,34 @@ object ImageDpiMetadata {
                     return true
                 }
             }
-            if (file.length() > MAX_IN_MEMORY_PATCH_BYTES) {
-                return applyExifDpi(file, dpi)
-            }
-            val original = file.readBytes()
-            val patched = patchJpegJfifBytes(original, dpi)
-            if (patched === original) return false
+            // Stream-insert JFIF APP0 right after SOI (FF D8) without loading the full file into memory.
             val tmp = File(file.parentFile, "${file.name}.dpi.tmp")
+            var patched = false
             try {
-                tmp.writeBytes(patched)
-                check(tmp.renameTo(file) || tmp.copyTo(file, overwrite = true).let { true })
+                BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES).use { input ->
+                    val soi = ByteArray(2)
+                    if (readFully(input, soi) != 2 ||
+                        (soi[0].toInt() and 0xFF) != 0xFF ||
+                        (soi[1].toInt() and 0xFF) != 0xD8
+                    ) {
+                        return false
+                    }
+                    val app0 = buildJfifApp0(dpi)
+                    BufferedOutputStream(FileOutputStream(tmp), STREAM_BUFFER_BYTES).use { output ->
+                        output.write(soi)
+                        output.write(app0)
+                        val buf = ByteArray(STREAM_BUFFER_BYTES)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                        }
+                        output.flush()
+                    }
+                    patched = true
+                }
+                if (!patched) return false
+                replaceFileAtomically(tmp, file)
             } finally {
                 tmp.delete()
             }
@@ -137,21 +159,66 @@ object ImageDpiMetadata {
             return out
         }
         // Insert a standard 18-byte JFIF APP0 segment immediately after SOI (FF D8).
-        val app0 = byteArrayOf(
-            0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10,
-            'J'.code.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 0x00,
-            0x01, 0x02,
-            0x01, // dots per inch
-            ((dpi ushr 8) and 0xFF).toByte(), (dpi and 0xFF).toByte(),
-            ((dpi ushr 8) and 0xFF).toByte(), (dpi and 0xFF).toByte(),
-            0x00, 0x00,
-        )
+        val app0 = buildJfifApp0(dpi)
         val out = ByteArray(bytes.size + app0.size)
         out[0] = bytes[0]
         out[1] = bytes[1]
         app0.copyInto(out, 2)
         bytes.copyInto(out, 2 + app0.size, 2)
         return out
+    }
+
+    private fun buildJfifApp0(dpi: Int): ByteArray = byteArrayOf(
+        0xFF.toByte(), 0xE0.toByte(), 0x00, 0x10,
+        'J'.code.toByte(), 'F'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 0x00,
+        0x01, 0x02,
+        0x01, // dots per inch
+        ((dpi ushr 8) and 0xFF).toByte(), (dpi and 0xFF).toByte(),
+        ((dpi ushr 8) and 0xFF).toByte(), (dpi and 0xFF).toByte(),
+        0x00, 0x00,
+    )
+
+    private fun readFully(input: java.io.InputStream, dest: ByteArray, offset: Int = 0, length: Int = dest.size): Int {
+        var total = 0
+        while (total < length) {
+            val n = input.read(dest, offset + total, length - total)
+            if (n < 0) break
+            total += n
+        }
+        return total
+    }
+
+    private fun replaceFileAtomically(tmp: File, target: File) {
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+        }
+    }
+
+    private fun copyExact(input: java.io.InputStream, output: java.io.OutputStream, count: Long, buf: ByteArray): Boolean {
+        var remaining = count
+        while (remaining > 0L) {
+            val toRead = minOf(remaining, buf.size.toLong()).toInt()
+            val n = input.read(buf, 0, toRead)
+            if (n < 0) return false
+            output.write(buf, 0, n)
+            remaining -= n
+        }
+        return true
+    }
+
+    private fun skipExact(input: java.io.InputStream, count: Long, buf: ByteArray): Boolean {
+        var remaining = count
+        while (remaining > 0L) {
+            val skipped = input.skip(remaining)
+            if (skipped > 0L) {
+                remaining -= skipped
+            } else {
+                val n = input.read(buf, 0, minOf(remaining, buf.size.toLong()).toInt())
+                if (n < 0) return false
+                remaining -= n
+            }
+        }
+        return true
     }
 
     private fun matchesJfifHeader(data: ByteArray): Boolean {
@@ -167,14 +234,49 @@ object ImageDpiMetadata {
 
     internal fun patchPngPhysDpi(file: File, dpi: Int): Boolean {
         return try {
-            if (file.length() > MAX_IN_MEMORY_PATCH_BYTES) return false
-            val original = file.readBytes()
-            val patched = patchPngPhysBytes(original, dpi)
-            if (patched === original) return false
             val tmp = File(file.parentFile, "${file.name}.dpi.tmp")
+            var physWritten = false
             try {
-                tmp.writeBytes(patched)
-                check(tmp.renameTo(file) || tmp.copyTo(file, overwrite = true).let { true })
+                val ppm = pixelsPerMeter(dpi)
+                val physChunk = buildPngPhysChunk(ppm)
+                val header = ByteArray(8)
+                val chunkHdr = ByteArray(8)
+                val buf = ByteArray(STREAM_BUFFER_BYTES)
+                BufferedInputStream(FileInputStream(file), STREAM_BUFFER_BYTES).use { input ->
+                    if (readFully(input, header) != 8) return false
+                    for (i in PNG_SIGNATURE.indices) {
+                        if (header[i] != PNG_SIGNATURE[i]) return false
+                    }
+                    BufferedOutputStream(FileOutputStream(tmp), STREAM_BUFFER_BYTES).use { output ->
+                        output.write(header)
+                        while (true) {
+                            val hdrRead = readFully(input, chunkHdr)
+                            if (hdrRead == 0) break
+                            if (hdrRead != 8) return false
+                            val len = ByteBuffer.wrap(chunkHdr, 0, 4).order(ByteOrder.BIG_ENDIAN).int
+                            if (len < 0) return false
+                            val type = String(chunkHdr, 4, 4, Charsets.US_ASCII)
+                            val payloadAndCrc = len.toLong() + 4L
+                            if (type == "pHYs") {
+                                if (!skipExact(input, payloadAndCrc, buf)) return false
+                                if (!physWritten) {
+                                    output.write(physChunk)
+                                    physWritten = true
+                                }
+                            } else {
+                                if (type == "IDAT" && !physWritten) {
+                                    output.write(physChunk)
+                                    physWritten = true
+                                }
+                                output.write(chunkHdr)
+                                if (!copyExact(input, output, payloadAndCrc, buf)) return false
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+                if (!physWritten) return false
+                replaceFileAtomically(tmp, file)
             } finally {
                 tmp.delete()
             }

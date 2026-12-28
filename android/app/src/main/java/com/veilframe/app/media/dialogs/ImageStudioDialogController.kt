@@ -347,10 +347,7 @@ class ImageStudioDialogController(
             draftType = t
             draftRadius = r.coerceIn(5, 80)
             if (s == ImageBlurScope.BACKGROUND && draftSubjectCutout == null && !isExtractingSubject) {
-                val baseBmp = renderLivePreview(editState.deepCopy().apply {
-                    blurScope = ImageBlurScope.NONE
-                    blurBrushMask = null
-                })
+                val baseBmp = renderLivePreview(editState.copyWithoutBlur())
                 if (baseBmp != null) {
                     isExtractingSubject = true
                     scope.launch(Dispatchers.Default) {
@@ -405,11 +402,7 @@ class ImageStudioDialogController(
                 onRadiusChange = { next -> requestPreview(draftScope, draftType, next) },
                 onOpenBrushCanvas = { s, t, r ->
                     // Pass the SHARP base bitmap (no baked blur) into the brush canvas so Erase always restores crisp pixels.
-                    val sharpState = editState.deepCopy().apply {
-                        blurScope = ImageBlurScope.NONE
-                        blurBrushMask = null
-                        blurBgSubjectCutout = null
-                    }
+                    val sharpState = editState.copyWithoutBlur()
                     val canvasBase = renderLivePreview(sharpState)
                         ?: getPreviewSourceBitmap()?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
                     if (canvasBase != null) {

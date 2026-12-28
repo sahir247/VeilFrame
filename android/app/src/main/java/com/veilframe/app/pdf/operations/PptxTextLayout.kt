@@ -59,76 +59,79 @@ internal object PptxTextLayout {
      * and mixed-script runs match Microsoft Office line wraps rather than Android Roboto width drift. */
     internal fun initPlatformFonts(context: Context) {
         if (liberationSansFaces != null && carlitoFaces != null && caladeaFaces != null) return
-        val assets = context.assets
-        fun buildFace(assetPath: String, weight: Int, slant: Int, fallbackFamily: String): Typeface {
-            val font = android.graphics.fonts.Font.Builder(assets, assetPath).build()
-            val family = android.graphics.fonts.FontFamily.Builder(font).build()
-            return Typeface.CustomFallbackBuilder(family)
-                .setSystemFallback(fallbackFamily)
-                .setStyle(android.graphics.fonts.FontStyle(weight, slant))
-                .build()
-        }
-        fun loadFamily(
-            regPath: String,
-            boldPath: String,
-            italicPath: String,
-            boldItalicPath: String,
-            fallbackFamily: String
-        ): FontFamilyFaces? = runCatching {
-            FontFamilyFaces(
-                regular = buildFace(
-                    regPath,
-                    android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
-                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT,
-                    fallbackFamily
-                ),
-                bold = buildFace(
-                    boldPath,
-                    android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
-                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT,
-                    fallbackFamily
-                ),
-                italic = buildFace(
-                    italicPath,
-                    android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
-                    android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC,
-                    fallbackFamily
-                ),
-                boldItalic = buildFace(
-                    boldItalicPath,
-                    android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
-                    android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC,
-                    fallbackFamily
+        synchronized(this) {
+            if (liberationSansFaces != null && carlitoFaces != null && caladeaFaces != null) return
+            val assets = context.applicationContext.assets
+            fun buildFace(assetPath: String, weight: Int, slant: Int, fallbackFamily: String): Typeface {
+                val font = android.graphics.fonts.Font.Builder(assets, assetPath).build()
+                val family = android.graphics.fonts.FontFamily.Builder(font).build()
+                return Typeface.CustomFallbackBuilder(family)
+                    .setSystemFallback(fallbackFamily)
+                    .setStyle(android.graphics.fonts.FontStyle(weight, slant))
+                    .build()
+            }
+            fun loadFamily(
+                regPath: String,
+                boldPath: String,
+                italicPath: String,
+                boldItalicPath: String,
+                fallbackFamily: String
+            ): FontFamilyFaces? = runCatching {
+                FontFamilyFaces(
+                    regular = buildFace(
+                        regPath,
+                        android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
+                        android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT,
+                        fallbackFamily
+                    ),
+                    bold = buildFace(
+                        boldPath,
+                        android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
+                        android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT,
+                        fallbackFamily
+                    ),
+                    italic = buildFace(
+                        italicPath,
+                        android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
+                        android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC,
+                        fallbackFamily
+                    ),
+                    boldItalic = buildFace(
+                        boldItalicPath,
+                        android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
+                        android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC,
+                        fallbackFamily
+                    )
                 )
-            )
-        }.getOrNull()
+            }.getOrNull()
 
-        if (liberationSansFaces == null) {
-            liberationSansFaces = loadFamily(
-                "fonts/Helvetica-Regular.ttf",
-                "fonts/Helvetica-Bold.ttf",
-                "fonts/office/LiberationSans-Italic.ttf",
-                "fonts/office/LiberationSans-BoldItalic.ttf",
-                "sans-serif"
-            )
-        }
-        if (carlitoFaces == null) {
-            carlitoFaces = loadFamily(
-                "fonts/office/Carlito-Regular.ttf",
-                "fonts/office/Carlito-Bold.ttf",
-                "fonts/office/Carlito-Italic.ttf",
-                "fonts/office/Carlito-BoldItalic.ttf",
-                "sans-serif"
-            )
-        }
-        if (caladeaFaces == null) {
-            caladeaFaces = loadFamily(
-                "fonts/office/Caladea-Regular.ttf",
-                "fonts/office/Caladea-Bold.ttf",
-                "fonts/office/Caladea-Italic.ttf",
-                "fonts/office/Caladea-BoldItalic.ttf",
-                "serif"
-            )
+            if (liberationSansFaces == null) {
+                liberationSansFaces = loadFamily(
+                    "fonts/Helvetica-Regular.ttf",
+                    "fonts/Helvetica-Bold.ttf",
+                    "fonts/office/LiberationSans-Italic.ttf",
+                    "fonts/office/LiberationSans-BoldItalic.ttf",
+                    "sans-serif"
+                )
+            }
+            if (carlitoFaces == null) {
+                carlitoFaces = loadFamily(
+                    "fonts/office/Carlito-Regular.ttf",
+                    "fonts/office/Carlito-Bold.ttf",
+                    "fonts/office/Carlito-Italic.ttf",
+                    "fonts/office/Carlito-BoldItalic.ttf",
+                    "sans-serif"
+                )
+            }
+            if (caladeaFaces == null) {
+                caladeaFaces = loadFamily(
+                    "fonts/office/Caladea-Regular.ttf",
+                    "fonts/office/Caladea-Bold.ttf",
+                    "fonts/office/Caladea-Italic.ttf",
+                    "fonts/office/Caladea-BoldItalic.ttf",
+                    "serif"
+                )
+            }
         }
     }
 
