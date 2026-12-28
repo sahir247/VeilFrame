@@ -29,7 +29,12 @@ internal object HtmlNetworkPolicy {
         "canonical", "alternate", "prev", "next", "first", "last",
         "license", "author", "help", "bookmark", "tag", "external", "noopener", "noreferrer",
     )
+    private val URL_BEARING_TAGS = setOf(
+        "link", "img", "source", "iframe", "audio", "video", "track",
+        "embed", "input", "object", "meta", "image", "use", "feimage",
+    )
 
+    private val WS_SPLIT_REGEX = Regex("\\s+")
     private val ATTR_REGEX = Regex("""([a-zA-Z_:][a-zA-Z0-9_.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))""")
     private val CSS_URL_REGEX = Regex("""(?i)\burl\s*\(\s*["']?([^"')]+)["']?\s*\)""")
     private val CSS_IMPORT_REGEX = Regex("""(?i)@import\s+(?:url\s*\(\s*)?["']([^"']+)["']""")
@@ -144,12 +149,15 @@ internal object HtmlNetworkPolicy {
             }
 
             if (tagNameEnd < 0) continue
-            val attrs = parseAttrs(header.substring(tagNameEnd))
+            val rawAttrs = header.substring(tagNameEnd)
+            val mayHaveStyle = rawAttrs.contains("style", ignoreCase = true)
+            if (tagName !in URL_BEARING_TAGS && !mayHaveStyle) continue
+            val attrs = parseAttrs(rawAttrs)
             attrs["style"]?.let(::scanCss)
             when (tagName) {
                 "a", "area" -> Unit
                 "link" -> {
-                    val relTokens = attrs["rel"].orEmpty().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+                    val relTokens = attrs["rel"].orEmpty().lowercase().split(WS_SPLIT_REGEX).filter { it.isNotEmpty() }
                     val isNonFetch = relTokens.isNotEmpty() && relTokens.all { it in NON_FETCH_LINK_RELS }
                     if (!isNonFetch) attrs["href"]?.let(::recordUrl)
                 }

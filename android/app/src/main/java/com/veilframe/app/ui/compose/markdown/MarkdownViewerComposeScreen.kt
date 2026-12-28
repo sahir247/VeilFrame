@@ -61,13 +61,17 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -332,6 +336,15 @@ fun MarkdownViewerComposeScreen(
                                 .fillMaxWidth()
                                 .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         ) {
+                            val searchFocusRequester = remember { FocusRequester() }
+                            val keyboardController = LocalSoftwareKeyboardController.current
+                            LaunchedEffect(state.isSearchActive) {
+                                if (state.isSearchActive) {
+                                    kotlinx.coroutines.delay(80)
+                                    searchFocusRequester.requestFocus()
+                                    keyboardController?.show()
+                                }
+                            }
                             Box(modifier = Modifier.weight(1f)) {
                                 if (state.searchQuery.isEmpty()) {
                                     Text(
@@ -353,6 +366,7 @@ fun MarkdownViewerComposeScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
+                                        .focusRequester(searchFocusRequester)
                                         .padding(vertical = 12.dp),
                                 )
                             }
@@ -430,8 +444,15 @@ fun MarkdownViewerComposeScreen(
                 when (mode) {
                     "write" -> {
                         val wordCount = remember(state.editorValue.text) {
-                            state.editorValue.text.trim().takeIf { it.isNotEmpty() }
-                                ?.split(Regex("\\s+"))?.size ?: 0
+                            var count = 0
+                            var inWord = false
+                            val text = state.editorValue.text
+                            for (i in text.indices) {
+                                val ws = text[i].isWhitespace()
+                                if (!ws && !inWord) count++
+                                inWord = !ws
+                            }
+                            count
                         }
                         val charCount = state.editorValue.text.length
                         Column(
@@ -583,52 +604,63 @@ fun MarkdownViewerComposeScreen(
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                ) {
-                    itemsIndexed(state.tocItems) { _, item ->
-                        val indentDp = ((item.level - 1) * 14).coerceIn(0, 56).dp
-                        ListItem(
-                            onClick = { cb.onSelectTocItem(item) },
-                            leadingContent = {
-                                Surface(
-                                    color = if (item.level <= 1) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHighest
-                                    },
-                                    shape = RoundedCornerShape(8.dp),
-                                ) {
-                                    Text(
-                                        text = "H${item.level.coerceIn(1, 6)}",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                        ),
+                if (state.tocItems.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.vf_md_toc_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 28.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                    ) {
+                        itemsIndexed(state.tocItems) { _, item ->
+                            val indentDp = ((item.level - 1) * 14).coerceIn(0, 56).dp
+                            ListItem(
+                                onClick = { cb.onSelectTocItem(item) },
+                                leadingContent = {
+                                    Surface(
                                         color = if (item.level <= 1) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                            MaterialTheme.colorScheme.primaryContainer
                                         } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
                                         },
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Text(
-                                text = item.title,
-                                style = if (item.level <= 1) {
-                                    MaterialTheme.typography.bodyLargeEmphasized
-                                } else {
-                                    MaterialTheme.typography.bodyMedium
+                                        shape = RoundedCornerShape(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "H${item.level.coerceIn(1, 6)}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                            ),
+                                            color = if (item.level <= 1) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
                                 },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = indentDp),
-                            )
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text(
+                                    text = item.title,
+                                    style = if (item.level <= 1) {
+                                        MaterialTheme.typography.bodyLargeEmphasized
+                                    } else {
+                                        MaterialTheme.typography.bodyMedium
+                                    },
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(start = indentDp),
+                                )
+                            }
                         }
                     }
                 }

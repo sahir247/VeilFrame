@@ -48,12 +48,32 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+
+@Composable
+private fun HtmlLoadProgressBar(progressState: IntState) {
+    val isDeterminate by remember(progressState) {
+        derivedStateOf { progressState.intValue in 1..99 }
+    }
+    if (isDeterminate) {
+        LinearWavyProgressIndicator(
+            progress = { progressState.intValue / 100f },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+    }
+}
 
 private fun WebView.printDocument(document: HtmlDocument, letter: Boolean, landscape: Boolean) {
     val manager = checkNotNull(context.getSystemService(PrintManager::class.java))
@@ -77,13 +97,25 @@ internal fun HtmlViewerPane(
     initialAllowScripts: Boolean = true,
 ) {
     val context = LocalContext.current
-    val detectedNetwork = remember(document) { HtmlNetworkPolicy.detect(document) }
+    val initialNetwork = document.cachedNetworkInfo
+    val detectedNetwork by produceState(initialValue = initialNetwork ?: ExternalNetworkInfo(), document) {
+        if (initialNetwork == null) {
+            value = withContext(Dispatchers.Default) { document.ensureNetworkInfo() }
+        }
+    }
     var scripts by remember(document) { mutableStateOf(initialAllowScripts) }
     var allowNetwork by remember(document) { mutableStateOf(initialAllowNetwork) }
     var desktopView by remember(document) { mutableStateOf(true) }
     var textZoom by remember(document) { mutableIntStateOf(100) }
     var networkDecisionMade by remember(document) { mutableStateOf(initialAllowNetwork) }
-    var showNetworkPrompt by remember(document) { mutableStateOf(!initialAllowNetwork && detectedNetwork.needed) }
+    var showNetworkPrompt by remember(document) {
+        mutableStateOf(!initialAllowNetwork && (initialNetwork?.needed == true))
+    }
+    LaunchedEffect(document, detectedNetwork) {
+        if (!allowNetwork && !networkDecisionMade && detectedNetwork.needed) {
+            showNetworkPrompt = true
+        }
+    }
     var runtimeBlockedHosts by remember(document) { mutableStateOf(emptySet<String>()) }
     var sequence by remember(document) { mutableIntStateOf(0) }
     var findOpen by remember { mutableStateOf(false) }
@@ -168,10 +200,11 @@ internal fun HtmlViewerPane(
 
     key(document, scripts, allowNetwork, desktopView, sequence) {
         var browser by remember { mutableStateOf<WebView?>(null) }
+        var activeClient by remember { mutableStateOf<OfflineHtml?>(null) }
         var missingAssets by remember { mutableStateOf(false) }
         var blockedDuringLoad by remember { mutableStateOf(false) }
         var ready by remember { mutableStateOf(false) }
-        var loadProgress by remember { mutableIntStateOf(0) }
+        val loadProgressState = remember { mutableIntStateOf(0) }
         var scrolledDown by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
         var query by remember { mutableStateOf("") }
@@ -549,14 +582,7 @@ internal fun HtmlViewerPane(
                     }
 
                     VfExpressiveReveal(visible = !ready && error == null) {
-                        if (loadProgress in 1..99) {
-                            LinearWavyProgressIndicator(
-                                progress = { loadProgress / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
+                        HtmlLoadProgressBar(loadProgressState)
                     }
                 }
             },
@@ -662,14 +688,14 @@ internal fun HtmlViewerPane(
                                 }
                                 webChromeClient = object : WebChromeClient() {
                                     override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        loadProgress = newProgress.coerceIn(0, 100)
+                                        loadProgressState.intValue = newProgress.coerceIn(0, 100)
                                     }
                                 }
                                 val loader = OfflineHtml(
                                     document = document,
                                     onLoaded = {
                                         ready = true
-                                        loadProgress = 100
+                                        loadProgressState.intValue = 100
                                     },
                                     onFailure = { error = it },
                                     allowNetwork = allowNetwork,
@@ -684,6 +710,7 @@ internal fun HtmlViewerPane(
                                         }
                                     },
                                 )
+                                activeClient = loader
                                 loader.load(this, forPdf = !desktopView, scripts = scripts)
                                 // Always keep pinch-zoom enabled even in mobile-fit mode.
                                 settings.setSupportZoom(true)
@@ -694,6 +721,8 @@ internal fun HtmlViewerPane(
                             }
                         },
                         onRelease = { view ->
+                            activeClient?.teardown(view)
+                            activeClient = null
                             browser = null
                             (view.parent as? ViewGroup)?.removeView(view)
                             view.destroy()

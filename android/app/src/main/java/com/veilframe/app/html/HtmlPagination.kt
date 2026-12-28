@@ -40,13 +40,15 @@ internal object HtmlPagination {
     fun breaks(height: Int, capacity: Int, limit: Int) = """
         (() => {
           const h=$height, size=$capacity, max=$limit
-          const blocks=[], forced=[]
+          const blocks=[], forced=[], maxNodes=15000
           function add(rect) {
             if (rect.height>0 && rect.height<size && blocks.length<30000)
               blocks.push([Math.floor(rect.top),Math.ceil(rect.bottom)])
           }
-          for (const e of document.querySelectorAll('body *')) {
-            const style=getComputedStyle(e), r=e.getBoundingClientRect()
+          const elements=document.querySelectorAll('body *')
+          const elemCount=Math.min(elements.length,maxNodes)
+          for (let i=0; i<elemCount; i++) {
+            const e=elements[i], style=getComputedStyle(e), r=e.getBoundingClientRect()
             if (!r.height) continue
             if (/^(page|always|left|right)$/.test(style.breakBefore)) forced.push(Math.floor(r.top))
             if (/^(page|always|left|right)$/.test(style.breakAfter)) forced.push(Math.ceil(r.bottom))
@@ -54,7 +56,9 @@ internal object HtmlPagination {
           }
           const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
           const range=document.createRange()
-          while (blocks.length<30000 && walker.nextNode()) {
+          let seenText=0
+          while (blocks.length<30000 && seenText<maxNodes && walker.nextNode()) {
+            seenText++
             const t=walker.currentNode
             if (t.parentElement.matches('script,style,noscript') || !t.textContent.trim()) continue
             range.selectNodeContents(t)

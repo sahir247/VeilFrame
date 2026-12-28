@@ -96,6 +96,7 @@ class MarkdownViewerController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var watchdogStartTime: Long = 0L
     private var watchdogRunnable: Runnable? = null
+    private var sanitizeJob: kotlinx.coroutines.Job? = null
     private var hasPromptedNetworkAccess = false
     private var networkAccessConsent = false
     private var editorFieldValue = TextFieldValue("")
@@ -689,23 +690,30 @@ class MarkdownViewerController(
         state.rawMarkdown = content
         resourceResolver.setDocumentBase(baseUri?.toString())
         checkAndPromptRemoteContent(content)
-        val sanitized = MarkdownSecurityPolicy.sanitizeMarkdown(content)
         val safeBaseUri = baseUri?.toString() ?: ""
 
         val generation = documentEpoch.current
         val id = renders.start(printTheme)
-        val execute: () -> Unit = execute@{
-            if (!renders.matches(id) || !documentEpoch.matches(generation)) return@execute
-            state.lifecycleState = ViewerLifecycleState.RENDERING
-            syncUiState(isLoading = true, errorDetails = null)
-            startWatchdog()
-            val theme = (printTheme ?: state.theme).jsValue
-            val js = "window.VeilFrameMarkdown.setTheme('$theme', true);" +
-                "window.VeilFrameMarkdown.render('${escapeJsString(sanitized)}', '${escapeJsString(safeBaseUri)}', '$id');"
-            webView?.evaluateJavascript(js, null)
+        sanitizeJob?.cancel()
+        state.lifecycleState = ViewerLifecycleState.RENDERING
+        syncUiState(isLoading = true, errorDetails = null)
+        sanitizeJob = activity.lifecycleScope.launch {
+            val sanitized = withContext(Dispatchers.Default) {
+                MarkdownSecurityPolicy.sanitizeMarkdown(content)
+            }
+            if (released || !renders.matches(id) || !documentEpoch.matches(generation)) return@launch
+            val execute: () -> Unit = execute@{
+                if (released || !renders.matches(id) || !documentEpoch.matches(generation)) return@execute
+                state.lifecycleState = ViewerLifecycleState.RENDERING
+                syncUiState(isLoading = true, errorDetails = null)
+                startWatchdog()
+                val theme = (printTheme ?: state.theme).jsValue
+                val js = "window.VeilFrameMarkdown.setTheme('$theme', true);" +
+                    "window.VeilFrameMarkdown.render('${escapeJsString(sanitized)}', '${escapeJsString(safeBaseUri)}', '$id');"
+                webView?.evaluateJavascript(js, null)
+            }
+            if (isPageLoaded) execute() else pendingRenderTask = execute
         }
-
-        if (isPageLoaded) execute() else pendingRenderTask = execute
     }
 
     private fun startWatchdog() {
@@ -1101,11 +1109,19 @@ class MarkdownViewerController(
     private fun getDocumentKey(): String =
         state.documentUri?.toString() ?: state.documentFile?.absolutePath ?: state.documentTitle
 
-    private fun escapeJsString(s: String): String =
-        s.replace("\\", "\\\\")
-            .replace("'", "\\'")
-            .replace("\"", "\\\"")
-            .replace("\r", "\\r")
-            .replace("\n", "\\n")
-            .replace("\t", "\\t")
+    private fun escapeJsString(s: String): String {
+        val sb = StringBuilder(s.length + 16)
+        for (ch in s) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '\'' -> sb.append("\\'")
+                '"' -> sb.append("\\\"")
+                '\r' -> sb.append("\\r")
+                '\n' -> sb.append("\\n")
+                '\t' -> sb.append("\\t")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
 }

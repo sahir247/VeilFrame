@@ -76,7 +76,7 @@ internal class OfflineHtml(
         val uri = request.url
         if (uri.scheme == "https" && uri.host == host && uri.port == -1 && request.method == "GET") {
             if (request.isForMainFrame && uri.path == "/index.html") {
-                return response("text/html", document.markup.toByteArray(Charsets.UTF_8))
+                return response("text/html", document.markupBytes)
             }
             if (!request.isForMainFrame) {
                 val asset = resolveAsset(document.resources, uri.path, uri.lastPathSegment)
@@ -94,10 +94,9 @@ internal class OfflineHtml(
         val reqHost = uri.host?.trimEnd('.')?.lowercase().orEmpty()
         if (!request.isForMainFrame && (scheme == "https" || scheme == "http") && reqHost.isNotEmpty() && reqHost != host) {
             if (allowNetwork && scheme == "https") {
-                // Validate host/IP on WebView's IO thread to keep loopback/private addresses blocked.
+                // Validate host/IP on WebView's IO thread with a bounded short-TTL cache to avoid repeated DNS lookups.
                 val targetAuthority = uri.encodedAuthority
-                val isPublic = !targetAuthority.isNullOrEmpty() &&
-                    runCatching { HtmlToPdfConverter.validatePublicWebUrl("https://$targetAuthority/") }.isSuccess
+                val isPublic = !targetAuthority.isNullOrEmpty() && isPublicAuthorityCached(targetAuthority)
                 if (isPublic) return null
                 return blockedResponse("Blocked")
             }
@@ -162,7 +161,48 @@ internal class OfflineHtml(
         return true
     }
 
+    fun teardown(view: WebView) {
+        mainHandler.removeCallbacksAndMessages(null)
+        if (!gone) {
+            view.stopLoading()
+        }
+        view.setFindListener(null)
+        view.setOnScrollChangeListener(null)
+        view.webChromeClient = null
+        view.webViewClient = TEARDOWN_CLIENT
+    }
+
     companion object {
+        private val TEARDOWN_CLIENT = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean = true
+        }
+        private const val HOST_CACHE_MAX = 128
+        private const val HOST_CACHE_ALLOW_TTL_MS = 60_000L
+        private const val HOST_CACHE_DENY_TTL_MS = 15_000L
+        private val hostCacheLock = Any()
+        private val hostCache = object : LinkedHashMap<String, Pair<Boolean, Long>>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Boolean, Long>>?): Boolean =
+                size > HOST_CACHE_MAX
+        }
+
+        internal fun isPublicAuthorityCached(encodedAuthority: String): Boolean {
+            val key = encodedAuthority.trimEnd('.').lowercase()
+            val now = android.os.SystemClock.elapsedRealtime()
+            synchronized(hostCacheLock) {
+                hostCache[key]?.let { (allowed, expiresAt) ->
+                    if (now < expiresAt) return allowed
+                    hostCache.remove(key)
+                }
+            }
+            val allowed = runCatching {
+                HtmlToPdfConverter.validatePublicWebUrl("https://$key/")
+            }.isSuccess
+            val ttl = if (allowed) HOST_CACHE_ALLOW_TTL_MS else HOST_CACHE_DENY_TTL_MS
+            synchronized(hostCacheLock) {
+                hostCache[key] = allowed to (now + ttl)
+            }
+            return allowed
+        }
         const val CONTENT_POLICY = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; " +
             "object-src 'none'; worker-src 'none'; script-src 'self' 'unsafe-inline' blob: data:; " +
             "style-src 'self' 'unsafe-inline' data:; img-src 'self' data: blob:; font-src 'self' data:; " +

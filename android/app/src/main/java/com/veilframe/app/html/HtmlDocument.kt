@@ -26,6 +26,17 @@ class HtmlDocument(
     class Resource(val mime: String, val bytes: ByteArray)
     val stem: String get() = name.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} _.-]"), "_")
         .trim(' ', '.').take(100).ifBlank { "document" }
+    internal val markupBytes: ByteArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        markup.toByteArray(Charsets.UTF_8)
+    }
+    @Volatile
+    internal var cachedNetworkInfo: ExternalNetworkInfo? = null
+        private set
+
+    internal fun ensureNetworkInfo(): ExternalNetworkInfo {
+        cachedNetworkInfo?.let { return it }
+        return HtmlNetworkPolicy.detect(this).also { cachedNetworkInfo = it }
+    }
 
     companion object {
         const val MAX_DOCUMENT = 24 * 1024 * 1024
@@ -46,21 +57,34 @@ class HtmlDocument(
             val resolver = context.contentResolver
             val entries = uris.distinct().map { uri ->
                 require(uri.scheme == "content" && !uri.authority.isNullOrBlank()) { "Choose a local document." }
-                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else null
-                } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.html"
-                uri to name
+                var name: String? = null
+                var declaredSize = -1L
+                resolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                    null,
+                    null,
+                    null,
+                )?.use {
+                    if (it.moveToFirst()) {
+                        name = it.getString(0)
+                        if (!it.isNull(1)) declaredSize = it.getLong(1)
+                    }
+                }
+                val resolvedName = name ?: uri.lastPathSegment?.substringAfterLast('/') ?: "document.html"
+                Triple(uri, resolvedName, declaredSize)
             }
             val main = entries.singleOrNull() ?: entries.singleOrNull { it.second.substringAfterLast('.').lowercase() in extensions }
             requireNotNull(main) { "Select exactly one HTML document with its related assets." }
             val resources = mutableMapOf<String, Resource>()
             var remaining = MAX_TOTAL
             var text = ""
-            for ((uri, name) in entries) {
+            for ((uri, name, declaredSize) in entries) {
                 ensureActive()
                 val isPage = uri == main.first
                 val limit = minOf(remaining, if (isPage) MAX_DOCUMENT else 12 * 1024 * 1024)
-                val bytes = resolver.openInputStream(uri)?.use { readBounded(it, limit) }
+                val hint = declaredSize.takeIf { it in 1L..limit.toLong() }?.toInt() ?: 0
+                val bytes = resolver.openInputStream(uri)?.use { readBounded(it, limit, hint) }
                     ?: throw IOException("Could not open $name")
                 remaining -= bytes.size
                 if (isPage) {
@@ -71,11 +95,14 @@ class HtmlDocument(
                     resources[name] = Resource(mime, bytes)
                 }
             }
-            HtmlDocument(text, main.second, resources)
+            HtmlDocument(text, main.second, resources).also {
+                withContext(Dispatchers.Default) { it.ensureNetworkInfo() }
+            }
         }
 
-        internal suspend fun readBounded(input: InputStream, limit: Int): ByteArray {
-            val out = ByteArrayOutputStream()
+        internal suspend fun readBounded(input: InputStream, limit: Int, sizeHint: Int = 0): ByteArray {
+            val initialCap = if (sizeHint in 1..limit) sizeHint else minOf(limit, 8 * 1024)
+            val out = ByteArrayOutputStream(initialCap)
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 currentCoroutineContext().ensureActive()

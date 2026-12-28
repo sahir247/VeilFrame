@@ -104,7 +104,9 @@ internal object HtmlPdfRenderer {
                         throw HtmlNetworkBlockedException(client.blockedHosts)
                     }
                     if (!allowNetwork && (m.getInt(4) > 0 || client.missingAssets)) {
-                        val detected = HtmlNetworkPolicy.detect(document)
+                        val detected = document.cachedNetworkInfo ?: withContext(Dispatchers.Default) {
+                            document.ensureNetworkInfo()
+                        }
                         if (detected.needed) {
                             throw HtmlNetworkBlockedException(detected.hosts)
                         }
@@ -222,7 +224,7 @@ internal object HtmlPdfRenderer {
                     progress(1f)
                     HtmlConversionResult(pages, SourceType.HTML_STRING)
                 } finally {
-                    if (!client.gone) view.stopLoading()
+                    client.teardown(view)
                     view.destroy()
                 }
             } ?: throw IOException("HTML conversion timed out. Open the viewer and print when ready.")

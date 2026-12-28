@@ -121,4 +121,22 @@ class MarkdownSecurityPolicyTest {
         assertTrue(js.contains("let html = sanitizeHtml(rawHtml);"))
         assertTrue(js.contains("sanitizeSvgFragment(res.svg)"))
     }
+
+    @Test
+    fun `unclosed dangerous containers sanitize in linear time without backtracking`() {
+        val unclosed = "<script>" + "a".repeat(25_000) + "<style>" + "b".repeat(25_000)
+        val startMs = System.nanoTime()
+        val output = MarkdownSecurityPolicy.sanitizeMarkdown(unclosed)
+        val elapsedMs = (System.nanoTime() - startMs) / 1_000_000L
+        assertFalse(output.contains("<script", ignoreCase = true))
+        assertFalse(output.contains("<style", ignoreCase = true))
+        assertTrue("Expected linear-time sanitize (<500 ms), took ${elapsedMs}ms", elapsedMs < 500L)
+    }
+
+    @Test
+    fun `decodeHtmlEntities handles double-encoded and numeric entities in single pass`() {
+        assertEquals("javascript:", MarkdownSecurityPolicy.decodeHtmlEntities("jav&#97;script&#x3a;"))
+        assertEquals("javascript:", MarkdownSecurityPolicy.decodeHtmlEntities("jav&amp;#97;script:"))
+        assertEquals("plain text", MarkdownSecurityPolicy.decodeHtmlEntities("plain text"))
+    }
 }
