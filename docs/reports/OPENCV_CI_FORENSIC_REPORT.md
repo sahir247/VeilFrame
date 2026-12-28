@@ -1,7 +1,9 @@
 # VeilFrame OpenCV / WeChatQRCode Build Forensic Report
 
+> This report describes a historical reference workspace. Use the [current workflow](../../.github/workflows/build-opencv-sdk.yml) for the SDK, emulator API level and connected-test selection.
+
 **Date of Audit:** October 6, 2026  
-**Target Folder:** `C:\Users\parve\Downloads\mimoclaw_workspace_latest`  
+**Target Folder:** `mimoclaw_workspace_latest`
 **Target Architecture:** Android (`arm64-v8a`, `x86_64`) / Gradle / Kotlin / C++ (OpenCV 4.14.0 + `opencv_contrib` + `wechat_qrcode`)  
 **Auditor:** Antigravity AI Forensic QR Subsystem Engineer  
 **Audit Mode:** Strictly Read-Only / Evidence-Based Forensic Analysis  
@@ -11,7 +13,7 @@
 ## 1. Executive Summary
 
 ### 1.1 Origin and Context of the Folder
-`C:\Users\parve\Downloads\mimoclaw_workspace_latest` is a forensic snapshot of an active agentic workspace (OpenClaw / Mimo) executed within a Linux container/VM (`/home/work/.openclaw/workspace/...`) on an Azure host (`Linux 6.8.0-1064-azure`). 
+`mimoclaw_workspace_latest` is a forensic snapshot of an active agentic workspace (OpenClaw / Mimo) executed within a Linux container/VM (`/home/work/.openclaw/workspace/...`) on an Azure host (`Linux 6.8.0-1064-azure`).
 
 The session was actively engaged in reviewing, fixing, and attempting to compile a custom Android build of **OpenCV 4.14.0 with `opencv_contrib` (specifically `wechat_qrcode`)**, and integrating a 5.1k LOC classical computer vision engine (`com.veilframe.app.cv.*`) into the **VeilFrame Android app**.
 
@@ -54,7 +56,7 @@ Official OpenCV distributions (both the official Android SDK and the published M
 
 ## 2. Folder Inventory
 
-The audited folder `C:\Users\parve\Downloads\mimoclaw_workspace_latest` contains **40,441 files** totaling **4.38 GB (4,379,725,247 bytes)**.
+The audited folder `mimoclaw_workspace_latest` contains **40,441 files** totaling **4.38 GB (4,379,725,247 bytes)**.
 
 ### 2.1 High-Level Directory Map
 

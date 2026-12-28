@@ -52,13 +52,13 @@ All tests were executed on the physical OnePlus device via `am instrument` runne
 
 | Case ID | Content Type & Degradation | Model | Input Dim | Output Dim | Duration (GPU) | PSS Delta | Verification Evidence | Input Artifact | Output Artifact |
 |---|---|---|---|---|---|---|---|---|---|
-| `01_photo_face_texture_4x` | Compressed photo avatar with heavy block artifacts | `realesrgan-x4plus` | 179×179 (RGB) | 716×716 (756 KB) | 2,841 ms | +42.1 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_01_photo_face_texture_4x.png) | [Output](device_validation_artifacts/real_output_gpu_01_photo_face_texture_4x.png) |
-| `02_anime_compression_4x` | Anime character portrait with JPEG ringing around line-art | `animevideov3-x4` | 220×220 (RGB) | 880×880 (1.63 MB) | 1,489 ms | +28.4 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_02_anime_compression_4x.png) | [Output](device_validation_artifacts/real_output_gpu_02_anime_compression_4x.png) |
-| `03_street_landscape_2x` | Overcast winter tree branches with high-frequency chromatic noise | `animevideov3-x2` | 512×256 (RGB) | 1024×512 (779 KB) | 1,912 ms | +31.8 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_03_street_landscape_2x.png) | [Output](device_validation_artifacts/real_output_gpu_03_street_landscape_2x.png) |
-| `04_children_alpha_transparency_2x` | Real photograph of children thumbs-up with alpha transparency cutout | `animevideov3-x2` | 566×350 (RGBA) | 1132×700 (1.40 MB) | 3,114 ms | +54.2 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_04_children_alpha_transparency_2x.png) | [Output](device_validation_artifacts/real_output_gpu_04_children_alpha_transparency_2x.png) |
-| `05_phone_wallpaper_4x` | Full-screen phone wallpaper pulled from device Downloads, downscaled 4× | `realesrgan-x4plus` | 480×300 (RGB) | 1920×1200 (4.13 MB) | 19,806 ms | +262.0 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_05_phone_wallpaper_4x.png) | [Output](device_validation_artifacts/real_output_gpu_05_phone_wallpaper_4x.png) |
-| `06_large_texture_4x` | High-complexity brick architecture texture with mortar, tiles & foliage | `realesrgan-x4plus` | 448×640 (RGB) | 1792×2560 (11.33 MB) | 38,720 ms | +312.4 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_06_large_texture_4x.png) | [Output](device_validation_artifacts/real_output_gpu_06_large_texture_4x.png) |
-| `07_user_wa_clash_4x` | User WhatsApp screenshot (`IMG-20261013-WA0005.jpg`) full base upscaled 4× | `realesrgan-x4plus` | 1280×960 (RGB) | 5120×3840 (49.08 MB) | 176,207 ms | +154.0 MB | RASTER & DECODE VERIFIED | [Input](device_validation_artifacts/real_input_user_wa_clash_1280x960.png) | [Output](device_validation_artifacts/real_output_gpu_user_wa_clash_5120x3840.png) |
+| `01_photo_face_texture_4x` | Compressed photo avatar with heavy block artifacts | `realesrgan-x4plus` | 179×179 (RGB) | 716×716 (756 KB) | 2,841 ms | +42.1 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_01_photo_face_texture_4x.png) | [Output](../device_validation_artifacts/real_output_gpu_01_photo_face_texture_4x.png) |
+| `02_anime_compression_4x` | Anime character portrait with JPEG ringing around line-art | `animevideov3-x4` | 220×220 (RGB) | 880×880 (1.63 MB) | 1,489 ms | +28.4 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_02_anime_compression_4x.png) | [Output](../device_validation_artifacts/real_output_gpu_02_anime_compression_4x.png) |
+| `03_street_landscape_2x` | Overcast winter tree branches with high-frequency chromatic noise | `animevideov3-x2` | 512×256 (RGB) | 1024×512 (779 KB) | 1,912 ms | +31.8 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_03_street_landscape_2x.png) | [Output](../device_validation_artifacts/real_output_gpu_03_street_landscape_2x.png) |
+| `04_children_alpha_transparency_2x` | Real photograph of children thumbs-up with alpha transparency cutout | `animevideov3-x2` | 566×350 (RGBA) | 1132×700 (1.40 MB) | 3,114 ms | +54.2 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_04_children_alpha_transparency_2x.png) | [Output](../device_validation_artifacts/real_output_gpu_04_children_alpha_transparency_2x.png) |
+| `05_phone_wallpaper_4x` | Full-screen phone wallpaper pulled from device Downloads, downscaled 4× | `realesrgan-x4plus` | 480×300 (RGB) | 1920×1200 (4.13 MB) | 19,806 ms | +262.0 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_05_phone_wallpaper_4x.png) | [Output](../device_validation_artifacts/real_output_gpu_05_phone_wallpaper_4x.png) |
+| `06_large_texture_4x` | High-complexity brick architecture texture with mortar, tiles & foliage | `realesrgan-x4plus` | 448×640 (RGB) | 1792×2560 (11.33 MB) | 38,720 ms | +312.4 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_06_large_texture_4x.png) | [Output](../device_validation_artifacts/real_output_gpu_06_large_texture_4x.png) |
+| `07_user_wa_clash_4x` | User WhatsApp screenshot (`IMG-20261013-WA0005.jpg`) full base upscaled 4× | `realesrgan-x4plus` | 1280×960 (RGB) | 5120×3840 (49.08 MB) | 176,207 ms | +154.0 MB | RASTER & DECODE VERIFIED | [Input](../device_validation_artifacts/real_input_user_wa_clash_1280x960.png) | [Output](../device_validation_artifacts/real_output_gpu_user_wa_clash_5120x3840.png) |
 
 Total real-world test suite runtime: **244.3 seconds** across 7 high-resolution real-world cases on hardware. Output upscaled sizes range from 0.72 MP up to **19.66 Megapixels (5K)**.
 
@@ -70,7 +70,7 @@ Total real-world test suite runtime: **244.3 seconds** across 7 high-resolution 
 During initial runs on physical hardware, all upscaled PNG outputs generated by Vulkan were 100% pitch-black pixels (`0, 0, 0`). Output file sizes were abnormally small (~8 KB) and byte inspection showed all zero channels.
 
 ### B. Instrumentation & Low-Level Introspection
-Inserting tensor logging directly into [`realsr.cpp`](../android/app/src/main/cpp/realsr.cpp) immediately after NCNN's `ex.extract()` revealed:
+Inserting tensor logging directly into [`realsr.cpp`](../../android/app/src/main/cpp/realsr.cpp) immediately after NCNN's `ex.extract()` revealed:
 ```text
 DEBUG out_tile_gpu: dims=3 w=680 h=680 c=3 cstep=462400 elemsize=4 float[0..5]=42698853216161155003220536563341459456.000000...
 ```
@@ -97,7 +97,7 @@ GLSL `uint(NaN)` evaluates to `0` on Qualcomm Adreno drivers. Thus, every single
    - The postprocessing shader was consequently interpreting 32-bit floats as packed 16-bit floats, halving the memory stride and corrupting pixel readouts.
 
 ### D. The Production Fix
-In [`realsr.cpp`](../android/app/src/main/cpp/realsr.cpp#L65-L75):
+In [`realsr.cpp`](../../android/app/src/main/cpp/realsr.cpp):
 ```cpp
 int RealSR::load(const std::string& parampath, const std::string& modelpath)
 {
@@ -123,7 +123,7 @@ With full FP32 precision:
    - Running 5 back-to-back tiles results in 16+ seconds of 100% uninterrupted GPU saturation.
    - Qualcomm's KGSL driver and Android's `SurfaceFlinger` display compositor are completely starved of GPU time slices, causing frame drops, touch unresponsiveness, and watchdog freezes (`SurfaceFlinger transaction timeout / Choreographer skipped frames`).
 2. **The Production Fix**:
-   - In [`realsr.cpp`](../android/app/src/main/cpp/realsr.cpp):
+   - In [`realsr.cpp`](../../android/app/src/main/cpp/realsr.cpp):
      - Inserted `#ifdef __ANDROID__ usleep(15000); #endif` (15 ms breather) immediately following `cmd.reset()` between adjacent horizontal tiles.
      - Inserted `#ifdef __ANDROID__ usleep(10000); #endif` (10 ms breather) following each horizontal band download.
    - **Performance Impact**: Across a 48-tile 5K upscale, $48 \times 15\text{ ms} = 0.72\text{ s}$ total yield overhead (< 0.5% overhead on a 176s run).

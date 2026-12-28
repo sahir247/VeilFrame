@@ -1,5 +1,7 @@
 # Critical Engineering Audit: OpenCV Features, EIS & Motion Lab
 
+> This audit records the 2.2.9 implementation. The source links follow the current tree. For the newer Motion Lab pipeline and scanner integration, see the [Android architecture](../../ARCHITECTURE.md) and [release notes](../../RELEASE_NOTES.md).
+
 **Subsystem:** Android Computer Vision (`com.veilframe.app.cv`), Video Studio, Motion Lab  
 **Target Baseline:** VeilFrame `v2.2.9`  
 **Evidence Standard:** SOURCE VERIFIED · CODE VERIFIED  
@@ -24,47 +26,47 @@ VeilFrame includes a comprehensive, modular computer vision foundation in `andro
 The following OpenCV modules are compiled into release builds but have **zero callers in the application UI**:
 
 ### 2.1. `SmartAutoCrop`
-- **Location:** [`com.veilframe.app.cv.crop.SmartAutoCrop`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/crop/SmartAutoCrop.kt)
-- **Algorithms:** Sobel gradient magnitude calculation, visual saliency/importance mapping, 2D integral image optimization ([`Imgproc.integral`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/crop/SmartAutoCrop.kt#L104)), and aspect-ratio bounding box maximization.
-- **Why Unwired:** [`ImageStudioController.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/media/ImageStudioController.kt) only exposes a manual drag crop overlay (`CropOverlayView`). Smart auto-crop was fully implemented, optimized for grayscale (`CV_8UC1`) and color (`CV_8UC3`), and unit-tested, but never connected to a button.
+- **Location:** [`com.veilframe.app.cv.crop.SmartAutoCrop`](../../android/app/src/main/java/com/veilframe/app/cv/crop/SmartAutoCrop.kt)
+- **Algorithms:** Sobel gradient magnitude calculation, visual saliency/importance mapping, 2D integral image optimization ([`Imgproc.integral`](../../android/app/src/main/java/com/veilframe/app/cv/crop/SmartAutoCrop.kt)), and aspect-ratio bounding box maximization.
+- **Why Unwired:** [`ImageStudioController.kt`](../../android/app/src/main/java/com/veilframe/app/media/ImageStudioController.kt) only exposes a manual drag crop overlay (`CropOverlayView`). Smart auto-crop was fully implemented, optimized for grayscale (`CV_8UC1`) and color (`CV_8UC3`), and unit-tested, but never connected to a button.
 
 ### 2.2. `NoiseReducer`
-- **Location:** [`com.veilframe.app.cv.denoise.NoiseReducer`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt)
-- **Algorithms:** Fast Non-Local Means Denoising ([`Photo.fastNlMeansDenoising`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt#L70), `fastNlMeansDenoisingColored`), Bilateral Filtering ([`Imgproc.bilateralFilter`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt#L106)), and Laplacian-based noise standard deviation ($\sigma$) estimation.
+- **Location:** [`com.veilframe.app.cv.denoise.NoiseReducer`](../../android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt)
+- **Algorithms:** Fast Non-Local Means Denoising ([`Photo.fastNlMeansDenoising`](../../android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt), `fastNlMeansDenoisingColored`), Bilateral Filtering ([`Imgproc.bilateralFilter`](../../android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt)), and Laplacian-based noise standard deviation ($\sigma$) estimation.
 - **Why Unwired:** Neither Image Studio nor Video Studio provides a Denoise control group. The engine is entirely dormant.
 
 ### 2.3. `TemplateMatcher`
-- **Location:** [`com.veilframe.app.cv.template.TemplateMatcher`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/template/TemplateMatcher.kt)
-- **Algorithms:** Multi-scale normalized cross-correlation template matching ([`Imgproc.matchTemplate`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/template/TemplateMatcher.kt#L82) with `TM_CCOEFF_NORMED`) over Gaussian downsampling image pyramids ([`Imgproc.pyrDown`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/template/TemplateMatcher.kt#L80)).
+- **Location:** [`com.veilframe.app.cv.template.TemplateMatcher`](../../android/app/src/main/java/com/veilframe/app/cv/template/TemplateMatcher.kt)
+- **Algorithms:** Multi-scale normalized cross-correlation template matching ([`Imgproc.matchTemplate`](../../android/app/src/main/java/com/veilframe/app/cv/template/TemplateMatcher.kt) with `TM_CCOEFF_NORMED`) over Gaussian downsampling image pyramids ([`Imgproc.pyrDown`](../../android/app/src/main/java/com/veilframe/app/cv/template/TemplateMatcher.kt)).
 - **Why Unwired:** Built as an automated inspection primitive to detect logos, watermarks, or repeating UI artifacts, but no user feature calls it.
 
 ### 2.4. `VideoStabilizerEngine` (OpenCV Two-Pass Pipeline)
-- **Location:** [`com.veilframe.app.cv.motion.VideoStabilizerEngine`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)
-- **Algorithms:** Shi-Tomasi corner detection ([`Imgproc.goodFeaturesToTrack`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt#L144)), sparse Lucas-Kanade optical flow ([`Video.calcOpticalFlowPyrLK`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt#L155)), partial affine 2D transform estimation ([`Calib3d.estimateAffinePartial2D`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt#L183)), 1D Gaussian trajectory smoothing ([`smoothTrajectory`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt#L318)), and border-reflecting affine warp ([`Imgproc.warpAffine`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt#L506)).
+- **Location:** [`com.veilframe.app.cv.motion.VideoStabilizerEngine`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)
+- **Algorithms:** Shi-Tomasi corner detection ([`Imgproc.goodFeaturesToTrack`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)), sparse Lucas-Kanade optical flow ([`Video.calcOpticalFlowPyrLK`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)), partial affine 2D transform estimation ([`Calib3d.estimateAffinePartial2D`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)), 1D Gaussian trajectory smoothing ([`smoothTrajectory`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)), and border-reflecting affine warp ([`Imgproc.warpAffine`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)).
 - **Why Unwired:** Bypassed in production. Video Studio uses FFmpeg's legacy `deshake` filter instead (see Section 3).
 
 ### 2.5. `MotionDetector`
-- **Location:** [`com.veilframe.app.cv.motion.MotionDetector`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/MotionDetector.kt)
-- **Algorithms:** MOG2 Gaussian mixture background subtraction ([`Video.createBackgroundSubtractorMOG2`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/MotionDetector.kt#L70)), morphological structuring element filters, contour extraction, and bounding box area filtering.
+- **Location:** [`com.veilframe.app.cv.motion.MotionDetector`](../../android/app/src/main/java/com/veilframe/app/cv/motion/MotionDetector.kt)
+- **Algorithms:** MOG2 Gaussian mixture background subtraction ([`Video.createBackgroundSubtractorMOG2`](../../android/app/src/main/java/com/veilframe/app/cv/motion/MotionDetector.kt)), morphological structuring element filters, contour extraction, and bounding box area filtering.
 - **Why Unwired:** Built for motion-triggered video clipping and privacy surveillance redaction, but never given a UI surface.
 
 ### 2.6. `FlowInterpolator`
-- **Location:** [`com.veilframe.app.cv.motion.FlowInterpolator`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/FlowInterpolator.kt)
+- **Location:** [`com.veilframe.app.cv.motion.FlowInterpolator`](../../android/app/src/main/java/com/veilframe/app/cv/motion/FlowInterpolator.kt)
 - **Algorithms:** Multi-frame sequence frame-rate synthesis, temporal keyframe scheduling, and dynamic pacing.
-- **Why Unwired:** [`MotionLabController.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/media/MotionLabController.kt) bypassed this sequence orchestrator in favor of an ad-hoc pairwise file loop.
+- **Why Unwired:** [`MotionLabController.kt`](../../android/app/src/main/java/com/veilframe/app/media/MotionLabController.kt) bypassed this sequence orchestrator in favor of an ad-hoc pairwise file loop.
 
 ### 2.7. `QrRecoveryEngine`
-- **Location:** [`com.veilframe.app.cv.qr.QrRecoveryEngine`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/qr/QrRecoveryEngine.kt)
+- **Location:** [`com.veilframe.app.cv.qr.QrRecoveryEngine`](../../android/app/src/main/java/com/veilframe/app/cv/qr/QrRecoveryEngine.kt)
 - **Algorithms:** Multi-tier degradation recovery: CLAHE local contrast equalization, morphological closing/opening, adaptive thresholding, and perspective four-point homography unwarping.
-- **Why Unwired:** [`QrScannerController.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/qr/QrScannerController.kt) routes frames directly to WeChatQRCode and Google MLKit without passing through this recovery pipeline.
+- **Why Unwired:** The audited scanner routed frames directly to WeChatQRCode and ML Kit. See the [current scanner](../../android/app/src/main/java/com/veilframe/app/qr/scanner/QrScanner.kt) for the later recovery logic.
 
 ### 2.8. `QrStressMatrix` & `QrReliabilityGate`
-- **Location:** [`com.veilframe.app.cv.qr.QrStressMatrix`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/qr/QrStressMatrix.kt)
+- **Location:** [`com.veilframe.app.cv.qr.QrStressMatrix`](../../android/app/src/main/java/com/veilframe/app/cv/qr/QrStressMatrix.kt)
 - **Algorithms:** 12 synthetic degradation transforms: motion blur, Gaussian noise, salt-and-pepper, severe perspective distortion, vignette, brightness extremes.
 - **Why Unwired:** Utilized exclusively in automated JVM tests (`QrReliabilityGateTest.kt`). No user-facing QR decodability diagnostic or stress-test tool exists.
 
 ### 2.9. Deep Learning Portrait Matting (MODNet ONNX)
-- **Location:** [`com.veilframe.app.cv.segmentation`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/segmentation/)
+- **Location:** [`com.veilframe.app.cv.segmentation`](../../android/app/src/main/java/com/veilframe/app/cv/segmentation/)
 - **Status:** Interface exists, but no neural model file is bundled. Background removal in production runs classical OpenCV GrabCut (`Imgproc.grabCut` on downscaled 640px images).
 
 ---
@@ -74,9 +76,9 @@ The following OpenCV modules are compiled into release builds but have **zero ca
 ### 3.1. The Claim vs Production Reality
 
 - **The UI Claim:** Tapping `"Stabilize Footage (EIS)"` in Video Studio displays `"Stabilization Active (EIS 5% Zoom)"` and reports `CvRuntime.isNativeAvailable`.
-- **The Code Claim:** [`VideoStabilizerEngine.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt) spans 700 lines implementing a complete two-pass trajectory extraction and warp pipeline.
+- **The Code Claim:** [`VideoStabilizerEngine.kt`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt) spans 700 lines implementing a complete two-pass trajectory extraction and warp pipeline.
 
-**Ground Truth Code Trace in [`MediaProcessor.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/media/MediaProcessor.kt#L322-L328):**
+**Ground Truth Code Trace in [`MediaProcessor.kt`](../../android/app/src/main/java/com/veilframe/app/media/MediaProcessor.kt):**
 ```kotlin
 if (isStabilized) {
     // Fail clearly if the native CV runtime is unavailable before using CV-backed stabilization.
@@ -87,7 +89,7 @@ if (isStabilized) {
 }
 ```
 
-The application **never calls [`VideoStabilizerEngine.stabilizeFrames()`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt#L524)**. Instead, it generates a standard FFmpeg filter string:
+The application **never calls [`VideoStabilizerEngine.stabilizeFrames()`](../../android/app/src/main/java/com/veilframe/app/cv/motion/VideoStabilizerEngine.kt)**. Instead, it generates a standard FFmpeg filter string:
 ```text
 deshake=edge=mirror:rx=32:ry=32:blocksize=32,scale=trunc(iw*1.05/2)*2:trunc(ih*1.05/2)*2,crop=trunc(iw/1.05/2)*2:trunc(ih/1.05/2)*2
 ```
@@ -123,7 +125,7 @@ To stabilize a video, the engine requires all frames in memory simultaneously to
 
 ### 4.2. Storage & NAND Flash Abuse (PNG Serialization)
 
-In [`MotionLabController.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/media/MotionLabController.kt#L188-L249):
+In [`MotionLabController.kt`](../../android/app/src/main/java/com/veilframe/app/media/MotionLabController.kt):
 ```kotlin
 // 1. Extract every frame as a PNG to disk
 FFmpegKit.executeWithArguments(arrayOf("-y", "-i", inFile.absolutePath, "-t", "30", "${framesDir.absolutePath}/f_%05d.png"))
@@ -165,7 +167,7 @@ Within 60–90 seconds of sustained 100% CPU utilization, the Linux kernel therm
 
 Classical optical flow operates on pixel intensity constancy assumptions that fail during non-rigid motion:
 - **Occlusions / Disocclusions:** When a foreground subject moves (e.g., a person walking or hands gesturing), background pixels that disappear or reappear have no mathematical match in the adjacent frame.
-- **Nearest-Frame Fallback:** In [`FrameSynthesizer.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/motion/FrameSynthesizer.kt#L177-L180):
+- **Nearest-Frame Fallback:** In [`FrameSynthesizer.kt`](../../android/app/src/main/java/com/veilframe/app/cv/motion/FrameSynthesizer.kt):
   ```kotlin
   val nearest = if (t < 0.5) frameA else frameB
   val out = Mat()
@@ -178,7 +180,7 @@ Classical optical flow operates on pixel intensity constancy assumptions that fa
 
 ### 4.5. Framerate Fluidity vs True Slow Motion
 
-In [`MotionLabController.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/media/MotionLabController.kt#L256-L268):
+In [`MotionLabController.kt`](../../android/app/src/main/java/com/veilframe/app/media/MotionLabController.kt):
 - Video is encoded with `-framerate ${fps * multiplier}` and original audio is copied (`-c:a copy`).
 - The resulting video plays at **normal 1.0× speed** with a higher frame rate (e.g., 30 fps $\to$ 60 fps / 120 fps).
 - It is **not slow motion**. If users expect half-speed (0.5×) or quarter-speed (0.25×) slow motion with preserved audio pitch, Motion Lab does not provide that.
@@ -197,6 +199,6 @@ In [`MotionLabController.kt`](file:///c:/Users/parve/Downloads/PrivacyVideoClean
    - Add a Slow Motion mode toggle that adjusts playback duration and applies audio time-stretching (`atempo`) instead of only increasing framerate.
 
 3. **Expose High-Value Dormant OpenCV Features:**
-   - Wire [`SmartAutoCrop`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/crop/SmartAutoCrop.kt) into Image Studio as an "Auto-Detect Saliency" crop button.
-   - Wire [`NoiseReducer`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt) into Image Studio as a Denoise filter with Fast / High-Quality sliders.
-   - Wire [`QrRecoveryEngine`](file:///c:/Users/parve/Downloads/PrivacyVideoCleaner_v1_source/android/app/src/main/java/com/veilframe/app/cv/qr/QrRecoveryEngine.kt) into QR Scanner as an automatic fallback tier when initial decode fails.
+   - Wire [`SmartAutoCrop`](../../android/app/src/main/java/com/veilframe/app/cv/crop/SmartAutoCrop.kt) into Image Studio as an "Auto-Detect Saliency" crop button.
+   - Wire [`NoiseReducer`](../../android/app/src/main/java/com/veilframe/app/cv/denoise/NoiseReducer.kt) into Image Studio as a Denoise filter with Fast / High-Quality sliders.
+   - Wire [`QrRecoveryEngine`](../../android/app/src/main/java/com/veilframe/app/cv/qr/QrRecoveryEngine.kt) into QR Scanner as an automatic fallback tier when initial decode fails.

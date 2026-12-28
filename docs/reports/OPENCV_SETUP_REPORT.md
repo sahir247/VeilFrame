@@ -1,5 +1,7 @@
 # VeilFrame Android — OpenCV & WeChatQRCode Integration Setup Report
 
+> This is the October integration record. The current app uses minimum API 33 and the OpenCV 5.1.0 build. See [Android configuration](../../android/app/build.gradle.kts) and the [SDK workflow](../../.github/workflows/build-opencv-sdk.yml) for current settings.
+
 **Date**: October 6, 2026  
 **Target Repository**: `PrivacyVideoCleaner_v1_source` (Authoritative Current Working Directory)  
 **Reference Source**: `mimoclaw_workspace_latest` (Audit Source for OpenCV work)  
@@ -143,13 +145,13 @@ Result                : BUILD SUCCESSFUL in 1m 56s (0 errors)
 
 ## 6. Deliverables & File Index
 
-- **Module**: `android/opencv-sdk/` ([build.gradle.kts](android/opencv-sdk/build.gradle.kts), [consumer-rules.pro](android/opencv-sdk/consumer-rules.pro), [AndroidManifest.xml](android/opencv-sdk/src/main/AndroidManifest.xml))
+- **Module**: `android/opencv-sdk/` ([build.gradle.kts](../../android/opencv-sdk/build.gradle.kts), [consumer-rules.pro](../../android/opencv-sdk/consumer-rules.pro), [AndroidManifest.xml](../../android/opencv-sdk/src/main/AndroidManifest.xml))
 - **Assets**: `android/app/src/main/assets/cv/wechat_qr/` (4 Caffe model files)
 - **Sources**: `android/app/src/main/java/com/veilframe/app/cv/` (33 files)
-- **Decoder**: [WeChatQrDecoder.kt](android/app/src/main/java/com/veilframe/app/qr/decoder/WeChatQrDecoder.kt)
+- **Decoder**: [WeChatQrDecoder.kt](../../android/app/src/main/java/com/veilframe/app/qr/decoder/WeChatQrDecoder.kt)
 - **App Integrations**:
-  - [VeilFrameApplication.kt](android/app/src/main/java/com/veilframe/app/VeilFrameApplication.kt)
-  - [ScanabilityValidator.kt](android/app/src/main/java/com/veilframe/app/qr/validation/ScanabilityValidator.kt)
-  - [QrScanner.kt](android/app/src/main/java/com/veilframe/app/qr/scanner/QrScanner.kt)
+  - [VeilFrameApplication.kt](../../android/app/src/main/java/com/veilframe/app/VeilFrameApplication.kt)
+  - [ScanabilityValidator.kt](../../android/app/src/main/java/com/veilframe/app/qr/validation/ScanabilityValidator.kt)
+  - [QrScanner.kt](../../android/app/src/main/java/com/veilframe/app/qr/scanner/QrScanner.kt)
 - **Tests**: `android/app/src/test/java/com/veilframe/app/cv/` (4 test suites) & `android/app/src/androidTest/java/com/veilframe/app/cv/`
-- **Documentation**: [docs/cv/VEILFRAME_CV_ENGINE.md](docs/cv/VEILFRAME_CV_ENGINE.md)
+- **Documentation**: [docs/cv/VEILFRAME_CV_ENGINE.md](../cv/VEILFRAME_CV_ENGINE.md)
