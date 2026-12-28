@@ -1072,7 +1072,10 @@
     <string name="vf_ds_import">Import</string>
     <string name="vf_ds_move_left_cd">Move left</string>
     <string name="vf_ds_move_right_cd">Move right</string>
-    <string name="vf_ds_rotate_cd">Rotate 90 degrees</string>
+    <string name="vf_ds_rotate_cd">Rotate 90 degrees right</string>
+    <string name="vf_ds_rotate_left_cd">Rotate 90 degrees left</string>
+    <string name="vf_ds_angle_deg">%1$d°</string>
+    <string name="vf_ds_hold_before">Hold for before</string>
     <string name="vf_ds_crop_corners_cd">Adjust crop corners</string>
     <string name="vf_ds_reset_crop_cd">Reset crop</string>
     <string name="vf_ds_dup_cd">Duplicate page</string>
@@ -1433,8 +1436,6 @@
     <string name="vf_pdf_to_img_saved_toast">Saved %1$d of %2$d images to %3$s</string>
     <string name="vf_cl_decrease_depth_cd">Decrease folder depth</string>
     <string name="vf_cl_increase_depth_cd">Increase folder depth</string>
-    <string name="vf_ds_compare_before">Show before</string>
-    <string name="vf_ds_compare_after">Show after</string>
     <string name="vf_pdf_inspecting_source">Inspecting document…</string>
     <string name="vf_md_toc_empty">No headings found in this document.</string>
 </resources>

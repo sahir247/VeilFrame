@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
@@ -90,8 +91,9 @@ internal fun showDocumentCropEditorComposeDialog(
     context: Context,
     sourceBitmap: Bitmap,
     initialCorners: List<PointF>?,
+    initialRotationDegrees: Int = 0,
     onAutoDetect: (InteractiveDocumentCropView) -> Unit,
-    onApply: (List<PointF>) -> Boolean,
+    onApply: (List<PointF>, Int) -> Boolean,
     onDismiss: () -> Unit,
 ): DocumentCropEditorHandle {
     val dialog = ComponentDialog(context).apply {
@@ -101,6 +103,7 @@ internal fun showDocumentCropEditorComposeDialog(
     var viewRef: InteractiveDocumentCropView? = null
     val detectingState = mutableStateOf(false)
     val initialCopy = initialCorners?.map { PointF(it.x, it.y) }
+    val normalizedInitRot = ((initialRotationDegrees % 360) + 360) % 360
 
     val composeView = ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -109,11 +112,13 @@ internal fun showDocumentCropEditorComposeDialog(
                 DocumentCropEditorScreen(
                     sourceBitmap = sourceBitmap,
                     initialCorners = initialCopy,
+                    initialRotationDegrees = normalizedInitRot,
                     isDetecting = detectingState.value,
                     onViewReady = { v -> viewRef = v },
                     onAutoDetect = { viewRef?.let(onAutoDetect) },
                     onRevert = {
                         viewRef?.let { v ->
+                            v.setDisplayRotation(normalizedInitRot)
                             if (initialCopy != null && initialCopy.size == 4) {
                                 v.setCorners(initialCopy.map { PointF(it.x, it.y) })
                             } else {
@@ -123,9 +128,9 @@ internal fun showDocumentCropEditorComposeDialog(
                     },
                     onFullImage = { viewRef?.resetToFullImage() },
                     onCancel = { dialog.dismiss() },
-                    onApply = {
+                    onApply = { rotationDegrees ->
                         val corners = viewRef?.getCornersInSource().orEmpty()
-                        if (onApply(corners)) {
+                        if (onApply(corners, rotationDegrees)) {
                             dialog.dismiss()
                         }
                     },
@@ -155,17 +160,26 @@ internal fun showDocumentCropEditorComposeDialog(
 private fun DocumentCropEditorScreen(
     sourceBitmap: Bitmap,
     initialCorners: List<PointF>?,
+    initialRotationDegrees: Int,
     isDetecting: Boolean,
     onViewReady: (InteractiveDocumentCropView) -> Unit,
     onAutoDetect: () -> Unit,
     onRevert: () -> Unit,
     onFullImage: () -> Unit,
     onCancel: () -> Unit,
-    onApply: () -> Unit,
+    onApply: (Int) -> Unit,
 ) {
     var selectedCorner by remember { mutableIntStateOf(0) }
+    var rotationDegrees by remember { mutableIntStateOf(initialRotationDegrees) }
     var lastAnnouncement by remember { mutableStateOf("") }
     var cropViewRef by remember { mutableStateOf<InteractiveDocumentCropView?>(null) }
+
+    fun rotateBy(delta: Int) {
+        val next = ((rotationDegrees + delta) % 360 + 360) % 360
+        rotationDegrees = next
+        cropViewRef?.setDisplayRotation(next)
+        lastAnnouncement = "Rotated to $next°"
+    }
 
     fun nudge(dx: Float, dy: Float, directionLabel: String) {
         if (cropViewRef?.nudgeCorner(selectedCorner, dx, dy) == true) {
@@ -203,7 +217,10 @@ private fun DocumentCropEditorScreen(
                     Text(stringResource(if (isDetecting) R.string.vf_ds_detecting else R.string.vf_ds_auto_bounds), maxLines = 1)
                 }
                 TextButton(
-                    onClick = onRevert,
+                    onClick = {
+                        rotationDegrees = initialRotationDegrees
+                        onRevert()
+                    },
                     enabled = !isDetecting,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
@@ -260,6 +277,7 @@ private fun DocumentCropEditorScreen(
                     factory = { ctx ->
                         InteractiveDocumentCropView(ctx).apply {
                             setSource(sourceBitmap, initialCorners)
+                            setDisplayRotation(rotationDegrees)
                             setSelectedCorner(selectedCorner)
                             onCornerTouched = { idx -> selectedCorner = idx }
                             cropViewRef = this
@@ -267,6 +285,7 @@ private fun DocumentCropEditorScreen(
                         }
                     },
                     update = { view ->
+                        view.setDisplayRotation(rotationDegrees)
                         view.setSelectedCorner(selectedCorner)
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -316,6 +335,22 @@ private fun DocumentCropEditorScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     FilledTonalIconButton(
+                        onClick = { rotateBy(-90) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_rotate),
+                            contentDescription = stringResource(R.string.vf_ds_rotate_left_cd),
+                            modifier = Modifier.graphicsLayer { scaleX = -1f },
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = { rotateBy(90) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_rotate), contentDescription = stringResource(R.string.vf_ds_rotate_cd))
+                    }
+                    FilledTonalIconButton(
                         onClick = { nudge(-NUDGE_STEP, 0f, "left") },
                         modifier = Modifier.size(48.dp),
                     ) {
@@ -361,7 +396,7 @@ private fun DocumentCropEditorScreen(
                     Text(stringResource(R.string.vf_common_cancel), maxLines = 1)
                 }
                 Button(
-                    onClick = onApply,
+                    onClick = { onApply(rotationDegrees) },
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .weight(1.3f)

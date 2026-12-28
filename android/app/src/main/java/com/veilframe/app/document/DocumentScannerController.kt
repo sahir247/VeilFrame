@@ -267,6 +267,10 @@ class DocumentScannerController(
                 session.rotatePage(session.activePageIndex, 90, activity)
                 renderCurrentPage()
             },
+            onRotateLeft = {
+                session.rotatePage(session.activePageIndex, -90, activity)
+                renderCurrentPage()
+            },
             onOpenCropEditor = { requestCrop(::showCropEditorDialog) },
             onResetCrop = ::resetCropOnCurrentPage,
             onDuplicatePage = {
@@ -1527,8 +1531,9 @@ class DocumentScannerController(
             context = activity,
             sourceBitmap = origBmp,
             initialCorners = initialCorners,
+            initialRotationDegrees = page.rotationDegrees,
             onAutoDetect = { cropView -> requestDetection(true, cropView) },
-            onApply = { sourceCorners ->
+            onApply = { sourceCorners, rotationDegrees ->
                 if (ownsDialog() && sourceCorners.size == 4) {
                     val cvCorners = sourceCorners.map { Point(it.x.toDouble(), it.y.toDouble()) }
                     if (!isValidDocumentCrop(cvCorners, origBmp.width, origBmp.height)) {
@@ -1536,6 +1541,7 @@ class DocumentScannerController(
                         return@showDocumentCropEditorComposeDialog false
                     }
                     page.corners = cvCorners
+                    page.rotationDegrees = ((rotationDegrees % 360) + 360) % 360
                     renderPage(page, cropOriginal = origBmp, onComplete = {
                         Toast.makeText(activity, "Crop adjusted", Toast.LENGTH_SHORT).show()
                     })
@@ -1730,6 +1736,7 @@ class DocumentScannerController(
             activePageIndex = session.activePageIndex,
             canMoveLeft = session.activePageIndex > 0,
             canMoveRight = session.activePageIndex < session.pageCount - 1,
+            rotationDegrees = currentPage?.rotationDegrees ?: 0,
             filterOption = currentPage?.let { scannerFilterFor(it.mode, it.filterPreset) }
                 ?: ScannerFilterOption.ENHANCED,
             exposureStops = currentPage?.exposureStops?.toFloat()?.coerceIn(-2f, 2f) ?: 0f,

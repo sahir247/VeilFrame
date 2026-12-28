@@ -26,6 +26,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private var sourceBitmap: Bitmap? = null
+    private var displayRotationDegrees: Int = 0
     // Corners in source bitmap pixel coordinates: [0: TL, 1: TR, 2: BR, 3: BL]
     private val corners = mutableListOf<PointF>()
     private var activeCornerIndex = -1
@@ -70,6 +71,35 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
 
     private val imageMatrixInverse = Matrix()
     private val displayMatrix = Matrix()
+    private val scratchPt = FloatArray(2)
+
+    fun setDisplayRotation(degrees: Int) {
+        val norm = ((degrees % 360) + 360) % 360
+        if (displayRotationDegrees == norm) return
+        displayRotationDegrees = norm
+        invalidate()
+    }
+
+    fun getDisplayRotation(): Int = displayRotationDegrees
+
+    private fun updateDisplayMatrix(viewW: Float, viewH: Float, bmp: Bitmap): Boolean {
+        if (viewW <= 0f || viewH <= 0f || bmp.width <= 0 || bmp.height <= 0) return false
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        val swap = displayRotationDegrees == 90 || displayRotationDegrees == 270
+        val rotW = if (swap) bh else bw
+        val rotH = if (swap) bw else bh
+        val scale = minOf(viewW / rotW, viewH / rotH)
+        displayMatrix.reset()
+        displayMatrix.postTranslate(-bw / 2f, -bh / 2f)
+        if (displayRotationDegrees != 0) {
+            displayMatrix.postRotate(displayRotationDegrees.toFloat())
+        }
+        displayMatrix.postScale(scale, scale)
+        displayMatrix.postTranslate(viewW / 2f, viewH / 2f)
+        displayMatrix.invert(imageMatrixInverse)
+        return true
+    }
 
     fun setSource(bitmap: Bitmap, initialCorners: List<PointF>?) {
         interactionRevision++
@@ -109,15 +139,21 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** Moves one corner by a normalized fraction of the source image (non-gesture `#15` support). */
+    /** Moves one corner by a normalized fraction in screen space (non-gesture `#15` support). */
     fun nudgeCorner(index: Int, dxFraction: Float, dyFraction: Float): Boolean {
         val bmp = sourceBitmap ?: return false
         if (index !in 0..3 || corners.size != 4) return false
         interactionRevision++
         selectedCornerIndex = index
+        val (srcDxFrac, srcDyFrac) = when (displayRotationDegrees) {
+            90 -> dyFraction to -dxFraction
+            180 -> -dxFraction to -dyFraction
+            270 -> -dyFraction to dxFraction
+            else -> dxFraction to dyFraction
+        }
         val c = corners[index]
-        c.x = (c.x + bmp.width * dxFraction).coerceIn(0f, bmp.width.toFloat())
-        c.y = (c.y + bmp.height * dyFraction).coerceIn(0f, bmp.height.toFloat())
+        c.x = (c.x + bmp.width * srcDxFrac).coerceIn(0f, bmp.width.toFloat())
+        c.y = (c.y + bmp.height * srcDyFrac).coerceIn(0f, bmp.height.toFloat())
         invalidate()
         return true
     }
@@ -142,18 +178,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
 
         val viewW = width.toFloat()
         val viewH = height.toFloat()
-        if (viewW <= 0f || viewH <= 0f) return
-
-        val scale = minOf(viewW / bmp.width, viewH / bmp.height)
-        val drawnW = bmp.width * scale
-        val drawnH = bmp.height * scale
-        val offsetX = (viewW - drawnW) / 2f
-        val offsetY = (viewH - drawnH) / 2f
-
-        displayMatrix.reset()
-        displayMatrix.postScale(scale, scale)
-        displayMatrix.postTranslate(offsetX, offsetY)
-        displayMatrix.invert(imageMatrixInverse)
+        if (!updateDisplayMatrix(viewW, viewH, bmp)) return
 
         // Draw image
         canvas.drawBitmap(bmp, displayMatrix, null)
@@ -163,7 +188,10 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         // Transform corners to view coordinates
         for (i in 0 until 4) {
             val c = corners[i]
-            viewCorners[i].set(c.x * scale + offsetX, c.y * scale + offsetY)
+            scratchPt[0] = c.x
+            scratchPt[1] = c.y
+            displayMatrix.mapPoints(scratchPt)
+            viewCorners[i].set(scratchPt[0], scratchPt[1])
         }
 
         // Draw dark mask outside quad
@@ -198,9 +226,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         val bmp = sourceBitmap ?: return super.onTouchEvent(event)
         val viewW = width.toFloat()
         val viewH = height.toFloat()
-        val scale = minOf(viewW / bmp.width, viewH / bmp.height)
-        val offsetX = (viewW - bmp.width * scale) / 2f
-        val offsetY = (viewH - bmp.height * scale) / 2f
+        if (!updateDisplayMatrix(viewW, viewH, bmp)) return super.onTouchEvent(event)
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -210,9 +236,10 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
                 var closestDist = Float.MAX_VALUE
                 var closestIdx = -1
                 for ((idx, corner) in corners.withIndex()) {
-                    val vx = corner.x * scale + offsetX
-                    val vy = corner.y * scale + offsetY
-                    val dist = hypot(touchX - vx, touchY - vy)
+                    scratchPt[0] = corner.x
+                    scratchPt[1] = corner.y
+                    displayMatrix.mapPoints(scratchPt)
+                    val dist = hypot(touchX - scratchPt[0], touchY - scratchPt[1])
                     if (dist < touchRadius && dist < closestDist) {
                         closestDist = dist
                         closestIdx = idx

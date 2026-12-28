@@ -21,6 +21,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,7 +86,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -380,6 +384,18 @@ private fun ScannerPageManager(
                         ScannerOpButton(R.drawable.ic_arrow_forward, stringResource(R.string.vf_ds_move_right_cd), state.canMoveRight, cb.onMoveRight)
                     }
                     item {
+                        IconButton(
+                            onClick = cb.onRotateLeft,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_rotate),
+                                contentDescription = stringResource(R.string.vf_ds_rotate_left_cd),
+                                modifier = Modifier.graphicsLayer { scaleX = -1f },
+                            )
+                        }
+                    }
+                    item {
                         ScannerOpButton(R.drawable.ic_rotate, stringResource(R.string.vf_ds_rotate_cd), true, cb.onRotate)
                     }
                     item {
@@ -602,24 +618,6 @@ private fun ScannerPreviewCard(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Accessible click-toggle alternative to hold-to-compare for TalkBack and switch access
-        FilledTonalButton(
-            onClick = { cb.onPreviewCompare(!state.showingBefore) },
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp)
-                .heightIn(min = 48.dp),
-        ) {
-            Text(
-                text = stringResource(
-                    if (state.showingBefore) R.string.vf_ds_compare_after else R.string.vf_ds_compare_before,
-                ),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-
         // Hold-to-compare "Before" pill badge
         AnimatedVisibility(
             visible = state.showingBefore,
@@ -642,8 +640,8 @@ private fun ScannerPreviewCard(
             }
         }
 
-        // Page indicator pill badge
-        if (state.pageIndicator.isNotBlank()) {
+        // Page indicator pill badge (plus rotation angle when rotated)
+        if (state.pageIndicator.isNotBlank() || state.rotationDegrees != 0) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
                 contentColor = MaterialTheme.colorScheme.onSurface,
@@ -652,10 +650,69 @@ private fun ScannerPreviewCard(
                     .align(Alignment.TopEnd)
                     .padding(12.dp),
             ) {
+                val badgeText = when {
+                    state.pageIndicator.isNotBlank() && state.rotationDegrees != 0 ->
+                        "${state.pageIndicator} · ${stringResource(R.string.vf_ds_angle_deg, state.rotationDegrees)}"
+                    state.rotationDegrees != 0 ->
+                        stringResource(R.string.vf_ds_angle_deg, state.rotationDegrees)
+                    else -> state.pageIndicator
+                }
                 Text(
-                    text = state.pageIndicator,
+                    text = badgeText,
                     style = MaterialTheme.typography.labelMediumEmphasized,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
+
+        // Press-and-hold pill to view original ("Before") only while held — a short tap never toggles.
+        val holdLabel = stringResource(R.string.vf_ds_hold_before)
+        Surface(
+            color = if (state.showingBefore) {
+                MaterialTheme.colorScheme.inverseSurface
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
+            },
+            contentColor = if (state.showingBefore) {
+                MaterialTheme.colorScheme.inverseOnSurface
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            shape = CircleShape,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            cb.onPreviewCompare(true)
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                cb.onPreviewCompare(false)
+                            }
+                        },
+                    )
+                }
+                .semantics {
+                    contentDescription = holdLabel
+                    customActions = listOf(
+                        CustomAccessibilityAction(holdLabel) {
+                            cb.onPreviewCompare(!state.showingBefore)
+                            true
+                        },
+                    )
+                },
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = holdLabel,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
                 )
             }
         }
