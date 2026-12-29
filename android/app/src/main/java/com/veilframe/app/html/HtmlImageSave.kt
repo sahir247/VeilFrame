@@ -44,8 +44,11 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
     val scope = rememberCoroutineScope()
     var pending by remember(document) { mutableStateOf<ByteArray?>(null) }
     var busy by remember(document) { mutableStateOf(false) }
-    // S04: Collision-free per-request UUID + disk-backed staged ticket survives rotation/recreation.
-    val requestId = rememberSaveable(document.stem) { UUID.randomUUID().toString() }
+    // S04 + A-P1-13: Key on document content identity (not just stem) so two "report.html" docs never collide.
+    val docKey = remember(document) {
+        "${document.stem}_${document.markupBytes.size}_${document.markupBytes.contentHashCode()}"
+    }
+    val requestId = rememberSaveable(docKey) { UUID.randomUUID().toString() }
     val ticketTool = remember(requestId) { "html_img_$requestId" }
     val key = remember(requestId) { "html-picture-$requestId" }
     var activeTicketId by rememberSaveable(requestId) { mutableStateOf<String?>(null) }
@@ -74,13 +77,18 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                             return@launch
                         }
                         val file = java.io.File(ticket.filePath)
-                        val result = withContext(Dispatchers.IO) {
-                            com.veilframe.app.pdf.PdfFileExport.writeAndVerify(
-                                file = file,
-                                contentResolver = context.contentResolver,
-                                destination = uri,
-                                deleteOnVerified = true,
-                            )
+                        com.veilframe.app.pdf.PdfPendingSaveStore.markInFlight(ticket.id)
+                        val result = try {
+                            withContext(Dispatchers.IO) {
+                                com.veilframe.app.pdf.PdfFileExport.writeAndVerify(
+                                    file = file,
+                                    contentResolver = context.contentResolver,
+                                    destination = uri,
+                                    deleteOnVerified = true,
+                                )
+                            }
+                        } finally {
+                            com.veilframe.app.pdf.PdfPendingSaveStore.releaseInFlight(ticket.id)
                         }
                         if (result is com.veilframe.app.pdf.PdfFileExport.VerifiedWriteResult.Verified) {
                             com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, ticket.id, deleteFile = false)
@@ -97,6 +105,8 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                             ).show()
                         }
                     } catch (cancelled: CancellationException) {
+                        activeTicketId = null
+                        busy = false
                         throw cancelled
                     } catch (_: Exception) {
                         message(R.string.vf_html_png_error)
@@ -114,6 +124,8 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                         }
                         message(R.string.vf_html_saved_png)
                     } catch (cancelled: CancellationException) {
+                        activeTicketId = null
+                        busy = false
                         throw cancelled
                     } catch (_: Exception) {
                         message(R.string.vf_html_png_error)
@@ -154,8 +166,14 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                                 )
                             }
                             activeTicketId = ticket.id
-                            checkNotNull(picker).launch(document.stem + ".png")
+                            val currentPicker = picker ?: throw IllegalStateException("Save picker unavailable")
+                            currentPicker.launch(document.stem + ".png")
                         } catch (cancelled: CancellationException) {
+                            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                                com.veilframe.app.pdf.PdfPendingSaveStore.removeByTool(context, ticketTool, deleteFile = true)
+                            }
+                            activeTicketId = null
+                            busy = false
                             throw cancelled
                         } catch (_: Exception) {
                             com.veilframe.app.pdf.PdfPendingSaveStore.removeByTool(context, ticketTool, deleteFile = true)

@@ -450,7 +450,12 @@ class DocumentScannerController(
     }
 
     private fun removeCurrentPage() {
-        session.currentPage?.let { pageJobs.cancel(it.id); attemptedRecoveryRenders.remove(it.id) }
+        session.currentPage?.let {
+            pageJobs.cancel(it.id)
+            attemptedRecoveryRenders.remove(it.id)
+            pendingCandidates.remove(it.id)
+            pendingEditTokens.remove(it.id)
+        }
         session.removePage(session.activePageIndex)
         if (session.isEmpty) {
             val retiredId = session.id
@@ -1379,59 +1384,76 @@ class DocumentScannerController(
             val produced = ScannerWorkerOutput<Bitmap> { bitmap ->
                 if (bitmap !== borrowed && !bitmap.isRecycled) bitmap.recycle()
             }
-            val job = com.veilframe.app.cv.core.CvRuntime.engine.submit(
-                name = "doc-render-page",
-                priority = com.veilframe.app.cv.core.CvPriority.INTERACTIVE,
-                memoryEstimate = estimate,
-                timeoutMs = 15_000L,
-            ) { ctx ->
-                com.veilframe.app.cv.core.CvRuntime.requireAvailable()
-                ctx.ensureActive()
-                try {
-                    requireNotNull(renderSnapshot.render(activity, ctx, updateCaches = false)) {
-                        "Original image unavailable"
-                    }.also(produced::record)
-                } finally {
-                    renderSnapshot.originalBitmapCache?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
-                    renderSnapshot.originalBitmapCache = null
+            val job = try {
+                com.veilframe.app.cv.core.CvRuntime.engine.submit(
+                    name = "doc-render-page",
+                    priority = com.veilframe.app.cv.core.CvPriority.INTERACTIVE,
+                    memoryEstimate = estimate,
+                    timeoutMs = 15_000L,
+                ) { ctx ->
+                    com.veilframe.app.cv.core.CvRuntime.requireAvailable()
+                    ctx.ensureActive()
+                    try {
+                        requireNotNull(renderSnapshot.render(activity, ctx, updateCaches = false)) {
+                            "Original image unavailable"
+                        }.also(produced::record)
+                    } finally {
+                        renderSnapshot.originalBitmapCache?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
+                        renderSnapshot.originalBitmapCache = null
+                    }
                 }
+            } catch (submitError: Exception) {
+                if (pendingEditTokens[pageId] == token) {
+                    pendingCandidates.remove(pageId)
+                    pendingEditTokens.remove(pageId)
+                }
+                Toast.makeText(activity, "Page edits not applied: ${submitError.message}", Toast.LENGTH_LONG).show()
+                updateUi()
+                return@replace
             }
 
-            job.awaitScannerResult(produced).fold(
-                onOk = { renderedBmp ->
-                    if (generation == sessionGeneration && session.pages.any { it === page } &&
-                        pendingEditTokens[pageId] == token && (hasCandidate || page.editVersion == targetVersion)) {
-                        pendingCandidates.remove(pageId)
-                        pendingEditTokens.remove(pageId)
-                        if (hasCandidate && candidate != null) {
-                            page.applyCommittedEditsFrom(candidate)
-                        } else if (tryUnblur) {
-                            page.deepUnblurApplied = true
-                            ++page.editVersion
+            try {
+                job.awaitScannerResult(produced).fold(
+                    onOk = { renderedBmp ->
+                        if (generation == sessionGeneration && session.pages.any { it === page } &&
+                            pendingEditTokens[pageId] == token && (hasCandidate || page.editVersion == targetVersion)) {
+                            pendingCandidates.remove(pageId)
+                            pendingEditTokens.remove(pageId)
+                            if (hasCandidate && candidate != null) {
+                                page.applyCommittedEditsFrom(candidate)
+                            } else if (tryUnblur) {
+                                page.deepUnblurApplied = true
+                                ++page.editVersion
+                            }
+                            page.updateCaches(renderedBmp)
+                            persistSession()
+                            updateUi()
+                            if (session.currentPage?.id == pageId) onComplete?.invoke()
+                        } else {
+                            renderedBmp.takeUnless { it === borrowed || it.isRecycled }?.recycle()
                         }
-                        page.updateCaches(renderedBmp)
-                        persistSession()
-                        updateUi()
-                        if (session.currentPage?.id == pageId) onComplete?.invoke()
-                    } else {
-                        renderedBmp.takeUnless { it === borrowed || it.isRecycled }?.recycle()
-                    }
-                },
-                onErr = { err ->
-                    android.util.Log.w("VeilFrame.DocScanner", "Render failed for page $pageId: ${err.message}")
-                    if (generation == sessionGeneration && session.pages.any { it === page } &&
-                        pendingEditTokens[pageId] == token) {
-                        pendingCandidates.remove(pageId)
-                        pendingEditTokens.remove(pageId)
-                        if (tryUnblur) {
-                            Toast.makeText(activity, activity.getString(R.string.vf_ds_deep_unblur_failed, err.message), Toast.LENGTH_LONG).show()
-                        } else if (session.currentPage === page) {
-                            Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
+                    },
+                    onErr = { err ->
+                        android.util.Log.w("VeilFrame.DocScanner", "Render failed for page $pageId: ${err.message}")
+                        if (generation == sessionGeneration && session.pages.any { it === page } &&
+                            pendingEditTokens[pageId] == token) {
+                            pendingCandidates.remove(pageId)
+                            pendingEditTokens.remove(pageId)
+                            if (tryUnblur) {
+                                Toast.makeText(activity, activity.getString(R.string.vf_ds_deep_unblur_failed, err.message), Toast.LENGTH_LONG).show()
+                            } else if (session.currentPage === page) {
+                                Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                            updateUi()
                         }
-                        updateUi()
                     }
+                )
+            } finally {
+                if (pendingEditTokens[pageId] == token) {
+                    pendingCandidates.remove(pageId)
+                    pendingEditTokens.remove(pageId)
                 }
-            )
+            }
         }
     }
 
@@ -1539,14 +1561,24 @@ class DocumentScannerController(
                 onOk = { result ->
                     if (session.pages.any { it === page } && page.editVersion == targetVersion) {
                         if (result != null) {
-                            page.corners = result.first
-                            if (page.mode == DocumentScanner.DocumentMode.AUTO) {
-                                page.mode = DocumentScanner.autoModeFor(result.second)
+                            // A-P1-14: Stage auto-crop corners/mode in candidate copy; commit only after render succeeds.
+                            val candidate = page.copy(
+                                corners = result.first.map { Point(it.x, it.y) },
+                                mode = if (page.mode == DocumentScanner.DocumentMode.AUTO) {
+                                    DocumentScanner.autoModeFor(result.second)
+                                } else page.mode,
+                                editVersion = page.editVersion + 1,
+                                originalBitmapCache = null,
+                                processedBitmapCache = null,
+                                thumbnailBitmapCache = null,
+                            )
+                            renderPage(page, cropOriginal = origBmp, candidate = candidate)
+                        } else {
+                            if (session.currentPage?.id == pageId) {
+                                Toast.makeText(activity, "No reliable automatic crop detected; existing crop retained", Toast.LENGTH_SHORT).show()
                             }
-                        } else if (session.currentPage?.id == pageId) {
-                            Toast.makeText(activity, "No reliable automatic crop detected; existing crop retained", Toast.LENGTH_SHORT).show()
+                            renderPage(page, cropOriginal = origBmp)
                         }
-                        renderPage(page, cropOriginal = origBmp)
                     }
                 },
                 onErr = { err ->
@@ -1871,6 +1903,8 @@ class DocumentScannerController(
         checkpointObserver?.cancel()
         cropLoader.cancel()
         pageJobs.cancelAll()
+        pendingCandidates.clear()
+        pendingEditTokens.clear()
         attemptedRecoveryRenders.clear()
         importJob?.cancel()
         restoreJob?.cancel()

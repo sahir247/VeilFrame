@@ -91,6 +91,8 @@ class OcrPackDownloadManager(
         val conn = activeConnections.remove(packId)
         cancelExecutor.execute {
             runCatching { conn?.disconnect() }
+            // A-P1-17: Never delete staging or reset status if a new transfer already started for packId.
+            if (inFlight.containsKey(packId) || cancelledFlags[packId] != true) return@execute
             runCatching { File(repository.stagingDir, packId.id).deleteRecursively() }
             updateStatus(
                 OcrPackTransferStatus(
@@ -129,8 +131,8 @@ class OcrPackDownloadManager(
         if (inFlight.putIfAbsent(packId, true) != null) {
             return@withContext OcrPackOperationResult.BusyInUse(packId, 1)
         }
-        pausedFlags[packId] = false
         cancelledFlags[packId] = false
+        pausedFlags[packId] = false
 
         val totalBytes = manifest.exactBytesTotal
         // Download staging (1x) + atomic generation copy (1x) + prior generation during switch (1x).

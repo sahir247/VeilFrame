@@ -82,20 +82,118 @@ class PdfQuickToolController(
         @param:StringRes val subtitleRes: Int,
         @param:StringRes val buttonTextRes: Int,
     ) {
-        MERGE("Merge PDF", "Combine multiple documents into one", "Merge & Export PDF", R.string.vf_pdf_mode_merge_title, R.string.vf_pdf_mode_merge_sub, R.string.vf_pdf_mode_merge_btn),
-        SPLIT("Split PDF", "Extract pages into separate documents", "Split & Export", R.string.vf_pdf_mode_split_title, R.string.vf_pdf_mode_split_sub, R.string.vf_pdf_mode_split_btn),
-        COMPRESS("Compress PDF", "Preserve document structure, or choose image-only output", "Compress & Export PDF", R.string.vf_pdf_mode_compress_title, R.string.vf_pdf_mode_compress_sub, R.string.vf_pdf_mode_compress_btn),
-        ROTATE("Rotate Pages", "Modulo 90°, 180°, 270° orientation fix", "Rotate & Export PDF", R.string.vf_pdf_mode_rotate_title, R.string.vf_pdf_mode_rotate_sub, R.string.vf_pdf_mode_rotate_btn),
-        REORDER("Reorder Pages", "Rearrange page sequence order", "Reorder & Export PDF", R.string.vf_pdf_mode_reorder_title, R.string.vf_pdf_mode_reorder_sub, R.string.vf_pdf_mode_reorder_btn),
-        DELETE("Delete Pages", "Purge unwanted sheets from document", "Delete Pages & Export", R.string.vf_pdf_mode_delete_title, R.string.vf_pdf_mode_delete_sub, R.string.vf_pdf_mode_delete_btn),
-        LOCK("Lock PDF", "256-bit AES encryption & permissions", "Encrypt & Save PDF", R.string.vf_pdf_mode_lock_title, R.string.vf_pdf_mode_lock_sub, R.string.vf_pdf_mode_lock_btn),
-        SIGN("Add Visual Signature", "Drawn signature overlay; not cryptographically signed", "Stamp Signature & Export", R.string.vf_pdf_mode_sign_title, R.string.vf_pdf_mode_sign_sub, R.string.vf_pdf_mode_sign_btn),
-        FILL_FORMS("Fill Forms", "Interactive AcroForm values editing", "Apply Form Values & Export", R.string.vf_pdf_mode_fill_forms_title, R.string.vf_pdf_mode_fill_forms_sub, R.string.vf_pdf_mode_fill_forms_btn),
-        HTML_TO_PDF("HTML to PDF", "Convert HTML code to PDF document", "Convert HTML to PDF", R.string.vf_pdf_mode_html_title, R.string.vf_pdf_mode_html_sub, R.string.vf_pdf_mode_html_btn),
-        DOC_TO_PDF("Office to PDF", "Offline DOCX, XLSX, PPTX & TXT conversion", "Convert Office to PDF", R.string.vf_pdf_mode_office_title, R.string.vf_pdf_mode_office_sub, R.string.vf_pdf_mode_office_btn),
-        PDF_TO_IMAGE("PDF to Image", "Batch export pages to WebP/PNG/JPG", "Export Page Images", R.string.vf_pdf_mode_pdf_to_img_title, R.string.vf_pdf_mode_pdf_to_img_sub, R.string.vf_pdf_mode_pdf_to_img_btn),
-        IMAGE_TO_PDF("Image to PDF", "Compile gallery photos into PDF", "Compile PDF", R.string.vf_pdf_mode_img_to_pdf_title, R.string.vf_pdf_mode_img_to_pdf_sub, R.string.vf_pdf_mode_img_to_pdf_btn),
-        METADATA("PDF Metadata", "Inspect, edit, or strip PDF metadata tags", "Save PDF Metadata", R.string.vf_pdf_mode_metadata_title, R.string.vf_pdf_mode_metadata_sub, R.string.vf_pdf_mode_metadata_btn),
+        MERGE(
+            "Merge PDF",
+            "Combine multiple documents into one",
+            "Merge & Export PDF",
+            R.string.vf_pdf_mode_merge_title,
+            R.string.vf_pdf_mode_merge_sub,
+            R.string.vf_pdf_mode_merge_btn
+        ),
+        SPLIT(
+            "Split PDF",
+            "Extract pages into separate documents",
+            "Split & Export",
+            R.string.vf_pdf_mode_split_title,
+            R.string.vf_pdf_mode_split_sub,
+            R.string.vf_pdf_mode_split_btn
+        ),
+        COMPRESS(
+            "Compress PDF",
+            "Preserve document structure, or choose image-only output",
+            "Compress & Export PDF",
+            R.string.vf_pdf_mode_compress_title,
+            R.string.vf_pdf_mode_compress_sub,
+            R.string.vf_pdf_mode_compress_btn
+        ),
+        ROTATE(
+            "Rotate Pages",
+            "Modulo 90°, 180°, 270° orientation fix",
+            "Rotate & Export PDF",
+            R.string.vf_pdf_mode_rotate_title,
+            R.string.vf_pdf_mode_rotate_sub,
+            R.string.vf_pdf_mode_rotate_btn
+        ),
+        REORDER(
+            "Reorder Pages",
+            "Rearrange page sequence order",
+            "Reorder & Export PDF",
+            R.string.vf_pdf_mode_reorder_title,
+            R.string.vf_pdf_mode_reorder_sub,
+            R.string.vf_pdf_mode_reorder_btn
+        ),
+        DELETE(
+            "Delete Pages",
+            "Purge unwanted sheets from document",
+            "Delete Pages & Export",
+            R.string.vf_pdf_mode_delete_title,
+            R.string.vf_pdf_mode_delete_sub,
+            R.string.vf_pdf_mode_delete_btn
+        ),
+        LOCK(
+            "Lock PDF",
+            "256-bit AES encryption & permissions",
+            "Encrypt & Save PDF",
+            R.string.vf_pdf_mode_lock_title,
+            R.string.vf_pdf_mode_lock_sub,
+            R.string.vf_pdf_mode_lock_btn
+        ),
+        SIGN(
+            "Add Visual Signature",
+            "Drawn signature overlay; not cryptographically signed",
+            "Stamp Signature & Export",
+            R.string.vf_pdf_mode_sign_title,
+            R.string.vf_pdf_mode_sign_sub,
+            R.string.vf_pdf_mode_sign_btn
+        ),
+        FILL_FORMS(
+            "Fill Forms",
+            "Interactive AcroForm values editing",
+            "Apply Form Values & Export",
+            R.string.vf_pdf_mode_fill_forms_title,
+            R.string.vf_pdf_mode_fill_forms_sub,
+            R.string.vf_pdf_mode_fill_forms_btn
+        ),
+        HTML_TO_PDF(
+            "HTML to PDF",
+            "Convert HTML code to PDF document",
+            "Convert HTML to PDF",
+            R.string.vf_pdf_mode_html_title,
+            R.string.vf_pdf_mode_html_sub,
+            R.string.vf_pdf_mode_html_btn
+        ),
+        DOC_TO_PDF(
+            "Office to PDF",
+            "Offline DOCX, XLSX, PPTX & TXT conversion",
+            "Convert Office to PDF",
+            R.string.vf_pdf_mode_office_title,
+            R.string.vf_pdf_mode_office_sub,
+            R.string.vf_pdf_mode_office_btn
+        ),
+        PDF_TO_IMAGE(
+            "PDF to Image",
+            "Batch export pages to WebP/PNG/JPG",
+            "Export Page Images",
+            R.string.vf_pdf_mode_pdf_to_img_title,
+            R.string.vf_pdf_mode_pdf_to_img_sub,
+            R.string.vf_pdf_mode_pdf_to_img_btn
+        ),
+        IMAGE_TO_PDF(
+            "Image to PDF",
+            "Compile gallery photos into PDF",
+            "Compile PDF",
+            R.string.vf_pdf_mode_img_to_pdf_title,
+            R.string.vf_pdf_mode_img_to_pdf_sub,
+            R.string.vf_pdf_mode_img_to_pdf_btn
+        ),
+        METADATA(
+            "PDF Metadata",
+            "Inspect, edit, or strip PDF metadata tags",
+            "Save PDF Metadata",
+            R.string.vf_pdf_mode_metadata_title,
+            R.string.vf_pdf_mode_metadata_sub,
+            R.string.vf_pdf_mode_metadata_btn
+        ),
     }
 
     private var uiState by mutableStateOf(PdfQuickToolUiState())
@@ -126,6 +224,7 @@ class PdfQuickToolController(
         editRevision++
         isSaved = false
     }
+
     private var officePreviewBitmap: Bitmap? = null
     private var officePreviewIdentity: OfficeSourceSnapshot.Identity? = null
     private var mergePageRequest = 0L
@@ -174,12 +273,21 @@ class PdfQuickToolController(
         pendingRestoredDraft?.let { return it }
         if (activeMode == QuickMode.MERGE && uiState.mergeMode == MergeArrangementMode.FILES && selectedUris.isNotEmpty()) {
             val admitted = mergeInspectedSources.takeIf { it.map { item -> item.uri } == selectedUris }
-            return PdfPageDraft(admitted?.size ?: 0, emptyList(), "FILES", sourceHashes = admitted?.mapNotNull { it.sourceSha256 }.orEmpty())
+            return PdfPageDraft(
+                admitted?.size ?: 0,
+                emptyList(),
+                "FILES",
+                sourceHashes = admitted?.mapNotNull { it.sourceSha256 }.orEmpty()
+            )
         }
         if (activeMode == QuickMode.MERGE && uiState.mergeMode == MergeArrangementMode.PAGES) {
             val items = uiState.mergePageItems
             val hashes = mergeSourceHashes(items)
-            if (mergePageReadySources != selectedUris.toList() || hashes == null) return PdfPageDraft(0, emptyList(), "PAGES")
+            if (mergePageReadySources != selectedUris.toList() || hashes == null) return PdfPageDraft(
+                0,
+                emptyList(),
+                "PAGES"
+            )
             return PdfPageDraft(items.size, items.map { it.overallPageNumber }, "PAGES", sourceHashes = hashes)
         }
         if (!isSourceReady || primaryDocPages !in 1..10_000) return null
@@ -196,11 +304,13 @@ class PdfQuickToolController(
                 SplitMode.RANGES -> "RANGES"
                 SplitMode.ALL -> "ALL"
             }
+
             QuickMode.ROTATE -> when (uiState.rotateAngle) {
                 RotationAngle.ROTATE_180 -> "180"
                 RotationAngle.ROTATE_270 -> "270"
                 RotationAngle.ROTATE_90 -> "90"
             }
+
             QuickMode.REORDER -> if (uiState.reorderMode == ReorderMode.MANUAL) "MANUAL" else "DRAG"
             else -> ""
         }
@@ -217,9 +327,13 @@ class PdfQuickToolController(
     internal fun restoreSources(uris: List<Uri>, draft: PdfPageDraft?) = handleFilesSelectedInternal(uris, draft)
 
     fun onSaveResult(success: Boolean, saveRevision: Long? = null) {
+        if (saveRevision != null && pendingSaveRevision != null && saveRevision != pendingSaveRevision) {
+            // Ignore stale save callback belonging to an earlier export (A-P1-8).
+            return
+        }
         val expectedRev = saveRevision ?: pendingSaveRevision
-        val matchesCurrent = pendingSaveGeneration == selectionGeneration &&
-            (expectedRev == null || expectedRev == editRevision)
+        val matchesCurrent = (pendingSaveGeneration == null || pendingSaveGeneration == selectionGeneration) &&
+                (expectedRev == null || expectedRev == editRevision)
         if (matchesCurrent && success) {
             isSaved = true
             savedHtml = pendingHtml
@@ -240,6 +354,7 @@ class PdfQuickToolController(
     override fun hasUnsavedWork(): Boolean = if (activeMode == QuickMode.HTML_TO_PDF) {
         uiState.hasHtml && uiState.currentHtml().markup != savedHtml
     } else selectedUris.isNotEmpty() && !isSaved
+
     override val isProcessing: Boolean get() = isExecuting || uiState.htmlLoading
 
     override fun discardAndReleaseAllResources() {
@@ -314,15 +429,28 @@ class PdfQuickToolController(
             onApplyCustomMergeOrder = { markOutputDirty(); applyCustomMergeOrderText() },
             onResetMergeOrder = { markOutputDirty(); refreshMergePageItems() },
             onImageToPdfPageSizeChange = { markOutputDirty(); uiState = uiState.copy(imageToPdfPageSize = it) },
-            onImageToPdfQualityChange = { markOutputDirty(); uiState = uiState.copy(imageToPdfQuality = it.coerceIn(10, 100)) },
-            onImageToPdfDpiChange = { markOutputDirty(); uiState = uiState.copy(imageToPdfDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
+            onImageToPdfQualityChange = {
+                markOutputDirty(); uiState = uiState.copy(imageToPdfQuality = it.coerceIn(10, 100))
+            },
+            onImageToPdfDpiChange = {
+                markOutputDirty(); uiState = uiState.copy(
+                imageToPdfDpi = it.coerceIn(
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI,
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI
+                )
+            )
+            },
             onSplitModeChange = { mode ->
                 if (mode != uiState.splitMode) markOutputDirty()
                 uiState = uiState.copy(splitMode = mode)
                 if (mode == SplitMode.ALL) uiState = uiState.copy(splitSelectedPages = (1..primaryDocPages).toSet())
             },
             onSplitRangesTextChange = { markOutputDirty(); uiState = uiState.copy(splitRangesText = it) },
-            onSplitTogglePage = { p -> markOutputDirty(); toggleInSet(uiState.splitSelectedPages, p) { uiState = uiState.copy(splitSelectedPages = it) } },
+            onSplitTogglePage = { p ->
+                markOutputDirty(); toggleInSet(uiState.splitSelectedPages, p) {
+                uiState = uiState.copy(splitSelectedPages = it)
+            }
+            },
             onSplitSelectPreset = { markOutputDirty(); uiState = uiState.copy(splitSelectedPages = it) },
             onSplitInvert = {
                 markOutputDirty()
@@ -334,7 +462,14 @@ class PdfQuickToolController(
             onCompressQualityChange = { markOutputDirty(); uiState = uiState.copy(compressQuality = it) },
             onCompressTargetMbChange = { markOutputDirty(); uiState = uiState.copy(compressTargetMbText = it) },
             onPdfToImageFormatChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageFormat = it) },
-            onPdfToImageDpiChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
+            onPdfToImageDpiChange = {
+                markOutputDirty(); uiState = uiState.copy(
+                pdfToImageDpi = it.coerceIn(
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI,
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI
+                )
+            )
+            },
             onPdfToImagePageScopeChange = { scope ->
                 markOutputDirty()
                 uiState = uiState.copy(
@@ -369,6 +504,7 @@ class PdfQuickToolController(
             },
             onPdfToImagePackagingChange = { markOutputDirty(); uiState = uiState.copy(pdfToImagePackaging = it) },
             onPdfToImageSizeModeChange = { mode ->
+                markOutputDirty()
                 val defaultDims = if (mode == PdfToImageSizeMode.CUSTOM_PX &&
                     uiState.pdfToImageWidthText.isBlank() && uiState.pdfToImageHeightText.isBlank() &&
                     uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f
@@ -386,15 +522,25 @@ class PdfQuickToolController(
                     pdfToImageHeightText = defaultDims?.second?.toString() ?: uiState.pdfToImageHeightText,
                 )
             },
-            onPdfToImageScalePercentChange = { uiState = uiState.copy(pdfToImageScalePercent = it.coerceIn(10, 400)) },
-            onPdfToImageMaxEdgeTextChange = { uiState = uiState.copy(pdfToImageMaxEdgeText = it) },
-            onPdfToImageWidthTextChange = { uiState = uiState.copy(pdfToImageWidthText = it) },
-            onPdfToImageHeightTextChange = { uiState = uiState.copy(pdfToImageHeightText = it) },
-            onPdfToImageKeepAspectChange = { uiState = uiState.copy(pdfToImageKeepAspect = it) },
+            onPdfToImageScalePercentChange = {
+                markOutputDirty(); uiState = uiState.copy(pdfToImageScalePercent = it.coerceIn(10, 400))
+            },
+            onPdfToImageMaxEdgeTextChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageMaxEdgeText = it) },
+            onPdfToImageWidthTextChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageWidthText = it) },
+            onPdfToImageHeightTextChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageHeightText = it) },
+            onPdfToImageKeepAspectChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageKeepAspect = it) },
             onRotateAngleChange = { markOutputDirty(); uiState = uiState.copy(rotateAngle = it) },
-            onRotateTogglePage = { p -> markOutputDirty(); toggleInSet(uiState.rotateSelectedPages, p) { uiState = uiState.copy(rotateSelectedPages = it) } },
+            onRotateTogglePage = { p ->
+                markOutputDirty(); toggleInSet(uiState.rotateSelectedPages, p) {
+                uiState = uiState.copy(rotateSelectedPages = it)
+            }
+            },
             onRotateSelectPreset = { markOutputDirty(); uiState = uiState.copy(rotateSelectedPages = it) },
-            onDeleteTogglePage = { p -> markOutputDirty(); toggleInSet(uiState.deletedPages, p) { uiState = uiState.copy(deletedPages = it) } },
+            onDeleteTogglePage = { p ->
+                markOutputDirty(); toggleInSet(uiState.deletedPages, p) {
+                uiState = uiState.copy(deletedPages = it)
+            }
+            },
             onDeleteSelectPreset = { markOutputDirty(); uiState = uiState.copy(deletedPages = it) },
             onReorderModeChange = change@{ mode ->
                 if (uiState.reorderMode == ReorderMode.MANUAL && !applyManualPageOrder()) return@change
@@ -463,15 +609,22 @@ class PdfQuickToolController(
                         else uiState.copy(htmlSetup = null, htmlFile = null)
                     } else {
                         invalidateHtmlExport()
-                        uiState = uiState.copy(htmlSetup = null, htmlFile = resolved,
-                            htmlAllowNetwork = network == true, htmlNetworkDecided = network != null)
+                        uiState = uiState.copy(
+                            htmlSetup = null, htmlFile = resolved,
+                            htmlAllowNetwork = network == true, htmlNetworkDecided = network != null
+                        )
                     }
                 }
             },
             onUseMarkup = {
                 if (!isExecuting && !uiState.htmlLoading) {
                     invalidateHtmlExport()
-                    uiState = uiState.copy(htmlFile = null, htmlAllowNetwork = false, htmlNetworkDecided = false, htmlSetup = null)
+                    uiState = uiState.copy(
+                        htmlFile = null,
+                        htmlAllowNetwork = false,
+                        htmlNetworkDecided = false,
+                        htmlSetup = null
+                    )
                 }
             },
             onHtmlPaper = { letter, landscape ->
@@ -525,25 +678,35 @@ class PdfQuickToolController(
                 ).show()
             },
             onSignOpacityChange = {
+                markOutputDirty()
                 uiState = uiState.copy(signOpacity = it)
                 updateMiniSignaturePreview()
             },
             onSignStrokeDpChange = {
+                markOutputDirty()
                 uiState = uiState.copy(signStrokeDp = it)
                 attachedSignPad?.setStrokeThicknessDp(it)
                 updateMiniSignaturePreview()
             },
-            onSignScaleChange = { uiState = uiState.copy(signScalePercent = it.coerceIn(50f, 250f)) },
-            onSignPositionChange = { x, y -> uiState = uiState.copy(signPosXPercent = x.coerceIn(0f, 100f), signPosYPercent = y.coerceIn(0f, 100f)) },
+            onSignScaleChange = {
+                markOutputDirty(); uiState = uiState.copy(signScalePercent = it.coerceIn(50f, 250f))
+            },
+            onSignPositionChange = { x, y ->
+                markOutputDirty(); uiState =
+                uiState.copy(signPosXPercent = x.coerceIn(0f, 100f), signPosYPercent = y.coerceIn(0f, 100f))
+            },
             onSignPageTargetChange = {
+                markOutputDirty()
                 uiState = uiState.copy(signPageTarget = it)
                 refreshSignPagePreview()
             },
             onSignCustomPageTextChange = {
+                markOutputDirty()
                 uiState = uiState.copy(signCustomPageText = it)
                 refreshSignPagePreview()
             },
             onClearSignaturePad = {
+                markOutputDirty()
                 attachedSignPad?.clear()
                 updateMiniSignaturePreview()
             },
@@ -574,8 +737,12 @@ class PdfQuickToolController(
                 canvas.onSaveSignatureClicked = { bmp -> signatureDialogs.save(bmp) }
                 val uri = selectedUris.firstOrNull()
                 if (uri != null) {
-                    val sigBmp = attachedSignPad?.getSignatureBitmap(uiState.signColor, (uiState.signOpacity / 100f).coerceIn(0.1f, 1f))
-                        ?: pdfSigner.getSavedSignatures().firstOrNull()?.bitmapPath?.let(pdfSigner::loadSavedSignatureBitmap)
+                    val sigBmp = attachedSignPad?.getSignatureBitmap(
+                        uiState.signColor,
+                        (uiState.signOpacity / 100f).coerceIn(0.1f, 1f)
+                    )
+                        ?: pdfSigner.getSavedSignatures()
+                            .firstOrNull()?.bitmapPath?.let(pdfSigner::loadSavedSignatureBitmap)
                     canvas.setDocument(uri, initialSignature = sigBmp)
                 }
             },
@@ -606,7 +773,8 @@ class PdfQuickToolController(
     }
 
     private fun updateMiniSignaturePreview() {
-        val bmp = attachedSignPad?.getSignatureBitmap(uiState.signColor, (uiState.signOpacity / 100f).coerceIn(0.1f, 1f))
+        val bmp =
+            attachedSignPad?.getSignatureBitmap(uiState.signColor, (uiState.signOpacity / 100f).coerceIn(0.1f, 1f))
         uiState = uiState.copy(signMiniPreview = bmp)
     }
 
@@ -719,13 +887,15 @@ class PdfQuickToolController(
         val source = uiState.htmlFile
         val snapshot = uiState.currentHtml()
         fun current() = generation == selectionGeneration && activeMode == QuickMode.HTML_TO_PDF &&
-            uiState.hasHtml && uiState.htmlFile === source && !isExecuting
+                uiState.hasHtml && uiState.htmlFile === source && !isExecuting
+
         fun decide(allow: Boolean) {
             if (!current()) return
             if (allow) invalidateHtmlExport()
             uiState = uiState.copy(htmlAllowNetwork = allow, htmlNetworkDecided = true)
             proceed(allow)
         }
+
         val info = snapshot.ensureNetworkInfo()
         if (!info.needed) {
             proceed(false)
@@ -765,9 +935,11 @@ class PdfQuickToolController(
                     if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
                     invalidateHtmlExport()
                     // Preserve pasted markup separately. Large file contents never enter a TextField or Bundle.
-                    uiState = uiState.copy(htmlLoading = false, htmlFile = document,
+                    uiState = uiState.copy(
+                        htmlLoading = false, htmlFile = document,
                         htmlSetup = if (needsSetup) HtmlSetupReason.OPEN else null,
-                        htmlAllowNetwork = false, htmlNetworkDecided = false)
+                        htmlAllowNetwork = false, htmlNetworkDecided = false
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -775,8 +947,10 @@ class PdfQuickToolController(
                 withContext(Dispatchers.Main) {
                     if (generation != selectionGeneration || activeMode != QuickMode.HTML_TO_PDF) return@withContext
                     uiState = uiState.copy(htmlLoading = false)
-                    Toast.makeText(activity, failure.message ?: activity.getString(R.string.vf_html_read_error),
-                        Toast.LENGTH_LONG).show()
+                    Toast.makeText(
+                        activity, failure.message ?: activity.getString(R.string.vf_html_read_error),
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }
@@ -901,7 +1075,13 @@ class PdfQuickToolController(
                                 metaDocInfoSummary = metadata?.let { m ->
                                     buildList {
                                         add("${m.pageCount} page${if (m.pageCount == 1) "" else "s"}")
-                                        if (m.fileSize >= 0L) add(String.format(java.util.Locale.US, "%.2f MB", m.fileSize / (1024.0 * 1024.0)))
+                                        if (m.fileSize >= 0L) add(
+                                            String.format(
+                                                java.util.Locale.US,
+                                                "%.2f MB",
+                                                m.fileSize / (1024.0 * 1024.0)
+                                            )
+                                        )
                                         m.pdfVersion?.takeIf { it.isNotBlank() }?.let { add("PDF $it") }
                                         if (m.isEncrypted) add("Encrypted")
                                         m.creationDate?.let { add("Created: $it") }
@@ -954,11 +1134,13 @@ class PdfQuickToolController(
                 splitRangesText = if (draft.option == "RANGES") draft.rangeText else uiState.splitRangesText,
                 splitSelectedPages = draft.pages.toSet(),
             )
+
             QuickMode.REORDER -> uiState = uiState.copy(
                 reorderMode = if (draft.option == "MANUAL") ReorderMode.MANUAL else ReorderMode.VISUAL,
                 pageOrder = draft.pages,
                 manualOrderText = draft.pages.joinToString(" > "),
             )
+
             QuickMode.DELETE -> uiState = uiState.copy(deletedPages = draft.pages.toSet())
             QuickMode.ROTATE -> uiState = uiState.copy(
                 rotateAngle = when (draft.option) {
@@ -968,6 +1150,7 @@ class PdfQuickToolController(
                 },
                 rotateSelectedPages = draft.pages.toSet(),
             )
+
             else -> Unit
         }
     }
@@ -1068,7 +1251,11 @@ class PdfQuickToolController(
             uiState = uiState.copy(pageOrder = order, manualOrderText = order.joinToString(" > "))
             return true
         } else {
-            Toast.makeText(activity, "Use valid, unique page numbers or ranges (max 10,000 entries)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                activity,
+                "Use valid, unique page numbers or ranges (max 10,000 entries)",
+                Toast.LENGTH_SHORT
+            ).show()
         }
         return false
     }
@@ -1090,7 +1277,11 @@ class PdfQuickToolController(
     private fun rejectRestoredDraft() {
         restoreReviewRequired = true
         isSourceReady = false
-        uiState = uiState.copy(isSourceReady = false, restoreReviewWarning = true, primaryDocMeta = activity.getString(R.string.pdf_restore_review_required))
+        uiState = uiState.copy(
+            isSourceReady = false,
+            restoreReviewWarning = true,
+            primaryDocMeta = activity.getString(R.string.pdf_restore_review_required)
+        )
         Toast.makeText(activity, R.string.pdf_restore_review_required, Toast.LENGTH_LONG).show()
     }
 
@@ -1108,8 +1299,9 @@ class PdfQuickToolController(
         val request = mergePageRequest
         val sourceUris = selectedUris.toList()
         fun isCurrent() = request == mergePageRequest && generation == selectionGeneration &&
-            activeMode == QuickMode.MERGE && pageMode == (uiState.mergeMode == MergeArrangementMode.PAGES) &&
-            sourceUris == selectedUris.toList()
+                activeMode == QuickMode.MERGE && pageMode == (uiState.mergeMode == MergeArrangementMode.PAGES) &&
+                sourceUris == selectedUris.toList()
+
         val previous = mergeInspectedSources
         mergePageLoadJob = launchTransient {
             try {
@@ -1126,14 +1318,20 @@ class PdfQuickToolController(
                         val restoredItems = if (draft != null) {
                             val hashes = inspected.mapNotNull { it.sourceSha256 }
                             val modeMatches = draft.option == if (pageMode) "PAGES" else "FILES"
-                            val countMatches = if (pageMode) draft.matches(pageItems.size, true) else draft.count == inspected.size && draft.pages.isEmpty()
+                            val countMatches = if (pageMode) draft.matches(
+                                pageItems.size,
+                                true
+                            ) else draft.count == inspected.size && draft.pages.isEmpty()
                             if (!modeMatches || !draft.hasValidOptions("MERGE") || !countMatches ||
                                 hashes.size != inspected.size || !draft.matchesSources(hashes)
                             ) {
                                 rejectRestoredDraft()
                                 return@withContext
                             }
-                            if (pageMode) PdfPageSequenceParser.reorderPrefix(pageItems, draft.pages) { it.overallPageNumber } else emptyList()
+                            if (pageMode) PdfPageSequenceParser.reorderPrefix(
+                                pageItems,
+                                draft.pages
+                            ) { it.overallPageNumber } else emptyList()
                         } else pageItems
                         if (restoredItems.size != pageItems.size) {
                             rejectRestoredDraft()
@@ -1159,7 +1357,11 @@ class PdfQuickToolController(
             } catch (failure: Exception) {
                 withContext(Dispatchers.Main) {
                     if (isCurrent()) {
-                        Toast.makeText(activity, "Cannot prepare complete page list: ${failure.message ?: "unreadable source"}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            activity,
+                            "Cannot prepare complete page list: ${failure.message ?: "unreadable source"}",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
@@ -1175,7 +1377,11 @@ class PdfQuickToolController(
         val requested = parsePageSequence(uiState.customMergeOrderText, currentItems.size)
         val reordered = PdfPageSequenceParser.reorderPrefix(currentItems, requested) { it.overallPageNumber }
         if (requested.isEmpty() || reordered.isEmpty()) {
-            Toast.makeText(activity, "Use valid, unique page numbers or ranges (max 10,000 entries)", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                activity,
+                "Use valid, unique page numbers or ranges (max 10,000 entries)",
+                Toast.LENGTH_SHORT
+            ).show()
             return false
         }
         uiState = uiState.copy(mergePageItems = reordered)
@@ -1238,8 +1444,10 @@ class PdfQuickToolController(
         val uri = selectedUris.firstOrNull() ?: return
         val generation = selectionGeneration
         val hash = primarySourceHash ?: return
-        if (!isSourceReady || restoreReviewRequired) return
+        if (isExecuting || !isSourceReady || restoreReviewRequired) return
         val exportName = "${primaryDocName.removeSuffix(".pdf")}_sanitized.pdf"
+        isExecuting = true
+        uiState = uiState.copy(isExecuting = true)
         launchTransient {
             try {
                 PdfQuickExportStage.generateOwnedResult(
@@ -1251,7 +1459,8 @@ class PdfQuickToolController(
                     },
                     successful = { it.isSuccess },
                 ) { _, complete, file, handoff ->
-                    val legacyBytes = if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
+                    val legacyBytes =
+                        if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
                     withContext(Dispatchers.Main) {
                         if (generation != selectionGeneration || selectedUris.firstOrNull() != uri || activeMode != QuickMode.METADATA) return@withContext
                         if (!complete) {
@@ -1259,8 +1468,9 @@ class PdfQuickToolController(
                             return@withContext
                         }
                         val diskSave = onSaveFileFromDiskRequest
-                        if (diskSave != null) { diskSave(file, exportName); handoff.claim() }
-                        else onSaveFileRequest(requireNotNull(legacyBytes), exportName)
+                        if (diskSave != null) {
+                            diskSave(file, exportName); handoff.claim()
+                        } else onSaveFileRequest(requireNotNull(legacyBytes), exportName)
                         markExportPending()
                     }
                 }
@@ -1270,6 +1480,13 @@ class PdfQuickToolController(
                 withContext(Dispatchers.Main) {
                     if (generation == selectionGeneration && selectedUris.firstOrNull() == uri && activeMode == QuickMode.METADATA) {
                         Toast.makeText(activity, "Metadata export failed: ${error.message}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            } finally {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (generation == selectionGeneration) {
+                        isExecuting = false
+                        uiState = uiState.copy(isExecuting = false)
                     }
                 }
             }
@@ -1301,7 +1518,8 @@ class PdfQuickToolController(
                         withContext(Dispatchers.Main) {
                             if (generation != selectionGeneration) return@withContext
                             if (result.success) uiState = uiState.copy(showSignCanvasOverlay = false)
-                            else Toast.makeText(activity, "Export failed: ${result.errorMessage}", Toast.LENGTH_LONG).show()
+                            else Toast.makeText(activity, "Export failed: ${result.errorMessage}", Toast.LENGTH_LONG)
+                                .show()
                         }
                         result.success
                     },
@@ -1415,7 +1633,8 @@ class PdfQuickToolController(
             return
         }
         if (activeMode == QuickMode.SIGN && attachedSignCanvas?.getAllPlacements().orEmpty().isEmpty() &&
-            uiState.signPageTarget == SignPageTarget.CUSTOM && (uiState.signCustomPageText.toIntOrNull() ?: 0) !in 1..primaryDocPages
+            uiState.signPageTarget == SignPageTarget.CUSTOM && (uiState.signCustomPageText.toIntOrNull()
+                ?: 0) !in 1..primaryDocPages
         ) {
             Toast.makeText(activity, "Enter a valid signature page number", Toast.LENGTH_SHORT).show()
             return
@@ -1432,6 +1651,7 @@ class PdfQuickToolController(
                     if (uiState.mergeMode == MergeArrangementMode.PAGES) uiState.mergePageItems.toList() else null,
                     mergeInspectedSources.toList(),
                 )
+
                 QuickMode.SPLIT -> {
                     val uri = selectedUris.first()
                     when (uiState.splitMode) {
@@ -1441,6 +1661,7 @@ class PdfQuickToolController(
                             require(pages.isNotEmpty()) { "Select at least one page to split" }
                             QuickPdfRequest.SplitSelected(uri, pages)
                         }
+
                         SplitMode.RANGES -> {
                             val ranges = PdfSplitRangeParser.parse(uiState.splitRangesText, primaryDocPages)
                             require(ranges.isNotEmpty()) { "Enter valid page ranges (e.g. 1-2, 3-5)" }
@@ -1448,20 +1669,28 @@ class PdfQuickToolController(
                         }
                     }
                 }
+
                 QuickMode.DELETE -> {
                     require(uiState.validDeletion) { "Select pages to delete and keep at least one page" }
                     QuickPdfRequest.Delete(selectedUris.first(), uiState.deletedPages.toSet())
                 }
+
                 QuickMode.ROTATE -> {
                     require(uiState.validRotation) { activity.getString(R.string.vf_pdf_rotate_select_pages) }
-                    QuickPdfRequest.Rotate(selectedUris.first(), uiState.rotateSelectedPages.toSet(), uiState.rotateAngle)
+                    QuickPdfRequest.Rotate(
+                        selectedUris.first(),
+                        uiState.rotateSelectedPages.toSet(),
+                        uiState.rotateAngle
+                    )
                 }
+
                 QuickMode.REORDER -> {
                     val order = currentPageOrder()
                     require(order.isNotEmpty()) { "Enter valid, unique page numbers or ranges before exporting" }
                     uiState = uiState.copy(pageOrder = order)
                     QuickPdfRequest.Reorder(selectedUris.first(), order)
                 }
+
                 QuickMode.IMAGE_TO_PDF -> QuickPdfRequest.Images(
                     uris = selectedUris.toList(),
                     pageSize = uiState.imageToPdfPageSize,
@@ -1469,6 +1698,7 @@ class PdfQuickToolController(
                     dpi = uiState.imageToPdfDpi,
                     previewedHashes = previewedImages.toMap(),
                 )
+
                 QuickMode.COMPRESS -> {
                     val rawTarget = uiState.compressTargetMbText.trim()
                     val targetBytes = if (!uiState.compressImageOnly && rawTarget.isNotEmpty()) {
@@ -1487,6 +1717,7 @@ class PdfQuickToolController(
                         targetSizeBytes = targetBytes,
                     )
                 }
+
                 QuickMode.LOCK -> {
                     require(uiState.lockPassword.isNotEmpty()) { "Enter an encryption password" }
                     QuickPdfRequest.Lock(
@@ -1503,6 +1734,7 @@ class PdfQuickToolController(
                         ),
                     )
                 }
+
                 QuickMode.METADATA -> QuickPdfRequest.Metadata(
                     uri = selectedUris.first(),
                     metadata = EditableMetadata(
@@ -1514,11 +1746,17 @@ class PdfQuickToolController(
                         producer = uiState.metaProducer,
                     ),
                 )
+
                 QuickMode.SIGN -> {
                     val items = attachedSignCanvas?.getAllPlacements().orEmpty()
                     if (items.isNotEmpty()) QuickPdfRequest.SignCanvas(selectedUris.first(), items)
                     else {
-                        val bmp = requireNotNull(attachedSignPad?.getSignatureBitmap(uiState.signColor, (uiState.signOpacity / 100f).coerceIn(0.1f, 1f))) {
+                        val bmp = requireNotNull(
+                            attachedSignPad?.getSignatureBitmap(
+                                uiState.signColor,
+                                (uiState.signOpacity / 100f).coerceIn(0.1f, 1f)
+                            )
+                        ) {
                             "Draw a signature first"
                         }
                         recycledBitmap = bmp
@@ -1539,6 +1777,7 @@ class PdfQuickToolController(
                         )
                     }
                 }
+
                 QuickMode.HTML_TO_PDF -> htmlRequest(htmlAllowNetworkOverride ?: uiState.htmlAllowNetwork)
                 QuickMode.DOC_TO_PDF -> QuickPdfRequest.Office(
                     selectedUris.first(),
@@ -1546,6 +1785,7 @@ class PdfQuickToolController(
                     requireNotNull(officePreviewIdentity) { "Inspect the Office document again before converting" },
                     xlsxPrintLayout == true,
                 )
+
                 QuickMode.PDF_TO_IMAGE -> {
                     val selectedPages = if (uiState.pdfToImagePageScope == PdfToImagePageScope.ALL) {
                         null
@@ -1571,6 +1811,7 @@ class PdfQuickToolController(
                             }
                             PdfImageOutputSize.MaxEdgePx(edge)
                         }
+
                         PdfToImageSizeMode.CUSTOM_PX -> {
                             val w = uiState.pdfToImageWidthText.trim().toIntOrNull()
                             val h = uiState.pdfToImageHeightText.trim().toIntOrNull()
@@ -1605,6 +1846,7 @@ class PdfQuickToolController(
                         saveIndividually = uiState.pdfToImagePackaging == PdfToImagePackaging.INDIVIDUAL_IMAGES,
                     )
                 }
+
                 else -> error("Unsupported quick export mode")
             }
         } catch (e: Exception) {
@@ -1638,13 +1880,24 @@ class PdfQuickToolController(
                             uiState = uiState.copy(isExecuting = false)
                             Toast.makeText(
                                 activity,
-                                activity.getString(R.string.vf_pdf_to_img_saved_toast, savedCount, totalCount, folderLabel),
+                                activity.getString(
+                                    R.string.vf_pdf_to_img_saved_toast,
+                                    savedCount,
+                                    totalCount,
+                                    folderLabel
+                                ),
                                 Toast.LENGTH_LONG,
                             ).show()
                         }
                     },
                 ) { success, file, name, handoff ->
-                    finishDiskExecution(success, file, name, handoff, (request as? QuickPdfRequest.Html)?.document?.markup)
+                    finishDiskExecution(
+                        success,
+                        file,
+                        name,
+                        handoff,
+                        (request as? QuickPdfRequest.Html)?.document?.markup
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1686,9 +1939,21 @@ class PdfQuickToolController(
                 isExecuting = false
                 uiState = uiState.copy(isExecuting = false)
                 when {
-                    analysis.errorMessage != null -> Toast.makeText(activity, analysis.errorMessage, Toast.LENGTH_LONG).show()
-                    !analysis.hasForm || analysis.fields.isEmpty() -> Toast.makeText(activity, "This PDF has no editable AcroForm fields.", Toast.LENGTH_LONG).show()
-                    analysis.fillableFields == 0 -> Toast.makeText(activity, "This PDF contains no editable form fields.", Toast.LENGTH_LONG).show()
+                    analysis.errorMessage != null -> Toast.makeText(activity, analysis.errorMessage, Toast.LENGTH_LONG)
+                        .show()
+
+                    !analysis.hasForm || analysis.fields.isEmpty() -> Toast.makeText(
+                        activity,
+                        "This PDF has no editable AcroForm fields.",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                    analysis.fillableFields == 0 -> Toast.makeText(
+                        activity,
+                        "This PDF contains no editable form fields.",
+                        Toast.LENGTH_LONG
+                    ).show()
+
                     else -> showAcroFormEditor(uri, generation, hash, analysis.fields)
                 }
             }
@@ -1701,7 +1966,9 @@ class PdfQuickToolController(
         hash: String,
         fields: List<com.veilframe.app.pdf.operations.FormField>,
     ) {
-        formEditor.show(fields, isCurrent = { generation == selectionGeneration && selectedUris.firstOrNull() == uri }) { values, shouldFlatten, closeEditor ->
+        formEditor.show(
+            fields,
+            isCurrent = { generation == selectionGeneration && selectedUris.firstOrNull() == uri }) { values, shouldFlatten, closeEditor ->
             if (isExecuting) return@show
             isExecuting = true
             uiState = uiState.copy(isExecuting = true)
@@ -1711,25 +1978,33 @@ class PdfQuickToolController(
                     PdfQuickExportStage.generateOwnedResult(
                         activity.cacheDir,
                         generate = { output ->
-                            PdfExecutionSource.open(activity, uri, hash).use { pdfFormFiller.fillFormToStream(activity, it.uri, output, values, shouldFlatten) }
+                            PdfExecutionSource.open(activity, uri, hash)
+                                .use { pdfFormFiller.fillFormToStream(activity, it.uri, output, values, shouldFlatten) }
                         },
                         successful = { it.success },
                     ) { result, complete, file, handoff ->
-                        val legacyBytes = if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
+                        val legacyBytes =
+                            if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
                         withContext(Dispatchers.Main) {
                             if (generation != selectionGeneration || selectedUris.firstOrNull() != uri || activeMode != QuickMode.FILL_FORMS) return@withContext
                             isExecuting = false
                             uiState = uiState.copy(isExecuting = false)
                             if (!complete) {
-                                Toast.makeText(activity, result.errorMessage ?: "Unable to fill this PDF form", Toast.LENGTH_LONG).show()
+                                Toast.makeText(
+                                    activity,
+                                    result.errorMessage ?: "Unable to fill this PDF form",
+                                    Toast.LENGTH_LONG
+                                ).show()
                                 return@withContext
                             }
                             val diskSave = onSaveFileFromDiskRequest
-                            if (diskSave != null) { diskSave(file, outputName); handoff.claim() }
-                            else onSaveFileRequest(requireNotNull(legacyBytes), outputName)
+                            if (diskSave != null) {
+                                diskSave(file, outputName); handoff.claim()
+                            } else onSaveFileRequest(requireNotNull(legacyBytes), outputName)
                             markExportPending()
                             closeEditor()
-                            Toast.makeText(activity, "${result.fieldsUpdated} field(s) filled", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, "${result.fieldsUpdated} field(s) filled", Toast.LENGTH_SHORT)
+                                .show()
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -1756,7 +2031,8 @@ class PdfQuickToolController(
     ) {
         val owner = requireNotNull(kotlin.coroutines.coroutineContext[ExecutionGeneration])
         val complete = success && file.isFile && file.length() > 0L
-        val legacyBytes = if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
+        val legacyBytes =
+            if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
         withContext(Dispatchers.Main) {
             if (owner.value != selectionGeneration) return@withContext
             isExecuting = false
@@ -1765,8 +2041,9 @@ class PdfQuickToolController(
                 Toast.makeText(activity, "Operation completed with errors or empty output", Toast.LENGTH_LONG).show()
             } else {
                 val diskSave = onSaveFileFromDiskRequest
-                if (diskSave != null) { diskSave(file, fileName); handoff.claim() }
-                else onSaveFileRequest(requireNotNull(legacyBytes), fileName)
+                if (diskSave != null) {
+                    diskSave(file, fileName); handoff.claim()
+                } else onSaveFileRequest(requireNotNull(legacyBytes), fileName)
                 markExportPending(html)
             }
         }
@@ -1775,11 +2052,13 @@ class PdfQuickToolController(
     private fun queryDocumentName(uri: Uri): String {
         var name = "document.pdf"
         try {
-            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx != -1 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
-            }
-        } catch (_: Exception) {}
+            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx != -1 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
+                }
+        } catch (_: Exception) {
+        }
         return name
     }
 

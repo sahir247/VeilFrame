@@ -104,16 +104,14 @@ class SettingsOverlayCoordinator(
                             }
                         },
                         onSelectAppIcon = { iconStyle ->
-                            if (iconStyle != uiState.appIcon) {
-                                val changed = AppIconManager.applyIcon(activity, iconStyle)
-                                uiState = uiState.copy(appIcon = iconStyle)
-                                if (changed) {
-                                    val label = activity.getString(iconStyle.labelRes)
-                                    VfFeedback.show(
-                                        settingsContainer,
-                                        activity.getString(R.string.vf_settings_app_icon_updated, label),
-                                    )
-                                }
+                            val changed = AppIconManager.applyIcon(activity, iconStyle)
+                            uiState = uiState.copy(appIcon = iconStyle)
+                            if (changed) {
+                                val label = activity.getString(iconStyle.labelRes)
+                                VfFeedback.show(
+                                    settingsContainer,
+                                    activity.getString(R.string.vf_settings_app_icon_updated, label),
+                                )
                             }
                         },
                         onSelectStorageLimit = { limitGb ->

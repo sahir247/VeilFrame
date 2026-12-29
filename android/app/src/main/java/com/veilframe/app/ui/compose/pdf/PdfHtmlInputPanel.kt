@@ -59,6 +59,11 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
         owner?.let { ViewModelProvider(it)[PdfHtmlSetupRetentionViewModel::class.java] }
             ?: PdfHtmlSetupRetentionViewModel()
     }
+    LaunchedEffect(file, state.htmlSetup) {
+        if (file == null || state.htmlSetup == null) {
+            setupSession.clear()
+        }
+    }
     if (file != null && state.htmlSetup != null) {
         val matchesOriginal = setupSession.original?.sourceUri == file.sourceUri && setupSession.original?.name == file.name
         HtmlFileSetup(

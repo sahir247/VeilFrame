@@ -15,6 +15,10 @@ internal object PdfPendingSaveStore {
     private const val DIR_NAME = "vf_pending_saves"
     private const val EXPIRY_MS = 24L * 60L * 60L * 1000L
     private val lock = Any()
+    private val inFlightIds = HashSet<String>()
+
+    fun markInFlight(id: String) = synchronized(lock) { inFlightIds.add(id) }
+    fun releaseInFlight(id: String) = synchronized(lock) { inFlightIds.remove(id) }
 
     internal data class Ticket(
         val id: String,
@@ -43,31 +47,34 @@ internal object PdfPendingSaveStore {
         }.getOrDefault(false)
     }
 
-    private fun loadMapLocked(context: Context): MutableMap<String, Ticket> {
+    private fun loadMapLocked(context: Context): Pair<MutableMap<String, Ticket>, Boolean> {
         val base = dir(context)
         val file = indexFile(context)
         val out = LinkedHashMap<String, Ticket>()
-        if (!file.exists()) return out
+        if (!file.exists()) return out to false
+        var dirty = false
         val now = System.currentTimeMillis()
         val raw = runCatching {
             AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.getOrNull() ?: return out
-        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return out
+        }.getOrNull() ?: return out to false
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return out to false
         val keys = root.keys()
         while (keys.hasNext()) {
             val key = keys.next()
-            val obj = root.optJSONObject(key) ?: continue
+            val obj = root.optJSONObject(key) ?: run { dirty = true; continue }
             val created = obj.optLong("createdAtMs", 0L)
             val path = obj.optString("filePath", "")
-            if (now - created > EXPIRY_MS || !isOwned(base, path)) {
+            val id = obj.optString("id", key)
+            if (id !in inFlightIds && (now - created > EXPIRY_MS || !isOwned(base, path))) {
                 runCatching {
                     val candidate = File(path)
                     if (candidate.canonicalFile.parentFile == base.canonicalFile) candidate.delete()
                 }
+                dirty = true
                 continue
             }
             out[key] = Ticket(
-                id = obj.optString("id", key),
+                id = id,
                 tool = obj.optString("tool", ""),
                 filePath = path,
                 displayName = obj.optString("displayName", "output.pdf"),
@@ -79,7 +86,7 @@ internal object PdfPendingSaveStore {
                 createdAtMs = created,
             )
         }
-        return out
+        return out to dirty
     }
 
     private fun saveMapLocked(context: Context, map: Map<String, Ticket>) {
@@ -113,8 +120,18 @@ internal object PdfPendingSaveStore {
     }
 
     fun pruneExpired(context: Context) = synchronized(lock) {
-        val map = loadMapLocked(context)
-        saveMapLocked(context, map)
+        val (map, dirty) = loadMapLocked(context)
+        if (dirty) saveMapLocked(context, map)
+        val referenced = map.values.mapNotNull { runCatching { File(it.filePath).canonicalPath }.getOrNull() }.toSet()
+        val base = dir(context)
+        val now = System.currentTimeMillis()
+        base.listFiles()?.forEach { f ->
+            if (f.name == "tickets.json" || f.name == "tickets.json.bak" || f.name == "tickets.json.new") return@forEach
+            val canon = runCatching { f.canonicalPath }.getOrNull() ?: return@forEach
+            if (canon !in referenced && now - f.lastModified() > 60_000L) {
+                runCatching { f.delete() }
+            }
+        }
     }
 
     fun stageFile(
@@ -145,9 +162,9 @@ internal object PdfPendingSaveStore {
             revision = revision,
             createdAtMs = System.currentTimeMillis(),
         )
-        val map = loadMapLocked(context)
-        // Replace prior ticket for the same tool slot so abandoned retries don't leak unbounded disk.
-        val previous = map.values.filter { it.tool == tool }.map { it.id }
+        val (map, _) = loadMapLocked(context)
+        // A-P1-8: Never delete an in-flight ticket's staged file while writeAndVerify is reading it.
+        val previous = map.values.filter { it.tool == tool && it.id !in inFlightIds }.map { it.id }
         for (oldId in previous) {
             map.remove(oldId)?.let { old -> runCatching { File(old.filePath).delete() } }
         }
@@ -166,19 +183,24 @@ internal object PdfPendingSaveStore {
         revision: Long = 0L,
     ): Ticket {
         val temp = File.createTempFile("vf_stage_", ".bin", dir(context))
-        temp.writeBytes(bytes)
-        return stageFile(context, tool, temp, displayName, mimeType, successMessage, revision)
+        try {
+            temp.writeBytes(bytes)
+            return stageFile(context, tool, temp, displayName, mimeType, successMessage, revision)
+        } catch (t: Throwable) {
+            temp.delete()
+            throw t
+        }
     }
 
     fun peek(context: Context, id: String): Ticket? = synchronized(lock) {
-        val map = loadMapLocked(context)
-        saveMapLocked(context, map)
+        val (map, dirty) = loadMapLocked(context)
+        if (dirty) saveMapLocked(context, map)
         map[id]
     }
 
     fun latestForTool(context: Context, tool: String): Ticket? = synchronized(lock) {
-        val map = loadMapLocked(context)
-        saveMapLocked(context, map)
+        val (map, dirty) = loadMapLocked(context)
+        if (dirty) saveMapLocked(context, map)
         map.values.lastOrNull { it.tool == tool }
     }
 
@@ -195,9 +217,9 @@ internal object PdfPendingSaveStore {
     }
 
     fun consume(context: Context, id: String, deleteFile: Boolean = false): Ticket? = synchronized(lock) {
-        val map = loadMapLocked(context)
+        val (map, dirty) = loadMapLocked(context)
         val ticket = map.remove(id)
-        saveMapLocked(context, map)
+        if (ticket != null || dirty) saveMapLocked(context, map)
         if (deleteFile && ticket != null) {
             runCatching { File(ticket.filePath).delete() }
         }
@@ -205,7 +227,7 @@ internal object PdfPendingSaveStore {
     }
 
     fun removeByTool(context: Context, tool: String, deleteFile: Boolean = true) = synchronized(lock) {
-        val map = loadMapLocked(context)
+        val (map, dirty) = loadMapLocked(context)
         val ids = map.values.filter { it.tool == tool }.map { it.id }
         for (id in ids) {
             val ticket = map.remove(id)
@@ -213,6 +235,6 @@ internal object PdfPendingSaveStore {
                 runCatching { File(ticket.filePath).delete() }
             }
         }
-        saveMapLocked(context, map)
+        if (ids.isNotEmpty() || dirty) saveMapLocked(context, map)
     }
 }

@@ -64,13 +64,32 @@ class PdfSuiteCoordinator(
     val isQuickToolControllerInitialized: Boolean
         get() = ::quickToolController.isInitialized
 
-    // Durable disk-backed save tickets survive Activity recreation (S04/S05).
-    private var pendingWatermarkTicketId: String? = null
-    private var pendingExtractTextTicketId: String? = null
-    private var pendingExtractPagesTicketId: String? = null
-    private var pendingFlattenTicketId: String? = null
-    private var pendingImpositionTicketId: String? = null
-    private var pendingQuickToolTicketId: String? = null
+    // Durable disk-backed save tickets survive Activity recreation (S04/S05 + A-P1-7).
+    private val ticketPrefs by lazy {
+        activity.getSharedPreferences("vf_pdf_pending_ticket_ids", android.content.Context.MODE_PRIVATE)
+    }
+    private fun loadTicketId(slot: String): String? = ticketPrefs.getString(slot, null)?.takeIf { it.isNotBlank() }
+    private fun saveTicketId(slot: String, id: String?) {
+        ticketPrefs.edit().apply { if (id.isNullOrBlank()) remove(slot) else putString(slot, id) }.apply()
+    }
+    private var pendingWatermarkTicketId: String?
+        get() = loadTicketId("watermark")
+        set(value) = saveTicketId("watermark", value)
+    private var pendingExtractTextTicketId: String?
+        get() = loadTicketId("extract_text")
+        set(value) = saveTicketId("extract_text", value)
+    private var pendingExtractPagesTicketId: String?
+        get() = loadTicketId("extract_pages")
+        set(value) = saveTicketId("extract_pages", value)
+    private var pendingFlattenTicketId: String?
+        get() = loadTicketId("flatten")
+        set(value) = saveTicketId("flatten", value)
+    private var pendingImpositionTicketId: String?
+        get() = loadTicketId("imposition")
+        set(value) = saveTicketId("imposition", value)
+    private var pendingQuickToolTicketId: String?
+        get() = loadTicketId("quick_tool")
+        set(value) = saveTicketId("quick_tool", value)
 
     private fun stageAndLaunch(
         tool: String,
@@ -106,11 +125,11 @@ class PdfSuiteCoordinator(
         onCompleteWithRevision: ((Boolean, Long?) -> Unit)? = null,
         onComplete: ((Boolean) -> Unit)? = null,
     ) {
-        // S03/S04: Only match the exact request ID when provided; never fall back to a newer ticket.
+        // A-P1-7: Never fall back to latestForTool across unrelated modes; require the exact ticket ID.
         val ticket = if (!ticketId.isNullOrBlank()) {
             PdfPendingSaveStore.peek(activity, ticketId)
         } else {
-            PdfPendingSaveStore.latestForTool(activity, tool)
+            null
         }
         if (ticket == null) {
             if (destination != null) {
@@ -148,6 +167,7 @@ class PdfSuiteCoordinator(
         }
         scope.launch(Dispatchers.IO) {
             var verified = false
+            PdfPendingSaveStore.markInFlight(ticket.id)
             try {
                 if (!PdfPendingSaveStore.verifyStagedFile(ticket)) {
                     PdfPendingSaveStore.consume(activity, ticket.id, deleteFile = true)
@@ -187,6 +207,7 @@ class PdfSuiteCoordinator(
                     ).show()
                 }
             } finally {
+                PdfPendingSaveStore.releaseInFlight(ticket.id)
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                     onComplete?.invoke(verified)
                 }

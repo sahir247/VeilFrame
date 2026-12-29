@@ -818,53 +818,108 @@ class PdfOcrProcessor(
                     var bestOcria = ocria
                     var bestBmp: Bitmap? = null
                     var bestSkew = 0f
+                    var shortUprightDeg = 0
+                    var shortUprightScore = 0f
+                    var shortUprightOcria: com.veilframe.app.ocr.OcriaPageResult? = null
+                    var shortUprightBmp: Bitmap? = null
+                    var shortUprightSkew = 0f
                     try {
                         for (deg in candidates) {
                             kotlin.coroutines.coroutineContext.ensureActive()
                             val rotRaw = TableGridExtractor.rotateBitmap(source, deg)
                             val (candBmp, candOwns, candSkew) = maybeDeskew(rotRaw, rotRaw !== source)
-                            val candRes = ocrEngine.recognizeOcriaPage(candBmp, pageNumber, dpi, runLayout = false)
-                            val candScore = ocriaScore(candRes)
-                            val candFragmented = candRes.sideways || isFragmentedLines(candRes.lines)
-                            val clearlyBetter =
-                                com.veilframe.app.ocr.OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
-                                    origWords = origWords,
-                                    origScore = origScore,
-                                    origAvgCharsPerLine = origAvgChars,
-                                    origSidewaysOrFragmented = origFragmented,
-                                    candWords = candRes.words.size,
-                                    candScore = candScore,
-                                    candAvgCharsPerLine = avgCharsPerLine(candRes),
-                                    candSidewaysOrFragmented = candFragmented,
-                                    isFlipped180Only = ocria.flipped180 && deg == 180 && !origFragmented,
-                                    origWasAbortedPrecheck = abortedSidewaysPrecheck,
-                                    candLines = candRes.lines.size,
-                                    candMeanConfidence = candRes.meanConfidence ?: 0f,
-                                )
-                            if (clearlyBetter && candScore > bestScore) {
-                                bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
-                                bestDeg = deg
-                                bestScore = candScore
-                                bestOcria = candRes
-                                bestBmp = candBmp
-                                bestSkew = candSkew
-                                if (candRes.lines.size >= 10 && (candRes.meanConfidence ?: 0f) >= 0.72f) {
-                                    break
+                            var candAdopted = false
+                            try {
+                                val candRes = ocrEngine.recognizeOcriaPage(candBmp, pageNumber, dpi, runLayout = false)
+                                val candScore = ocriaScore(candRes)
+                                val candFragmented = candRes.sideways || isFragmentedLines(candRes.lines)
+                                val clearlyBetter =
+                                    com.veilframe.app.ocr.OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                                        origWords = origWords,
+                                        origScore = origScore,
+                                        origAvgCharsPerLine = origAvgChars,
+                                        origSidewaysOrFragmented = origFragmented,
+                                        candWords = candRes.words.size,
+                                        candScore = candScore,
+                                        candAvgCharsPerLine = avgCharsPerLine(candRes),
+                                        candSidewaysOrFragmented = candFragmented,
+                                        isFlipped180Only = ocria.flipped180 && deg == 180 && !origFragmented,
+                                        origWasAbortedPrecheck = abortedSidewaysPrecheck,
+                                        candLines = candRes.lines.size,
+                                        candMeanConfidence = candRes.meanConfidence ?: 0f,
+                                    )
+                                if (clearlyBetter && candScore > bestScore) {
+                                    bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
+                                    bestDeg = deg
+                                    bestScore = candScore
+                                    bestOcria = candRes
+                                    bestBmp = candBmp
+                                    bestSkew = candSkew
+                                    candAdopted = true
+                                    // A-P1-15: Do not break early on an upside-down 180° flip before testing 90°.
+                                    if (!candRes.flipped180 && candRes.lines.size >= 10 && (candRes.meanConfidence ?: 0f) >= 0.72f) {
+                                        break
+                                    }
+                                } else if (abortedSidewaysPrecheck && !candFragmented && !candRes.flipped180 &&
+                                    candRes.words.size >= 3 && candScore > shortUprightScore
+                                ) {
+                                    // A-P1-16: Retain best coherent upright candidate for comparison after full 0° OCR.
+                                    shortUprightBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
+                                    shortUprightDeg = deg
+                                    shortUprightScore = candScore
+                                    shortUprightOcria = candRes
+                                    shortUprightBmp = candBmp
+                                    shortUprightSkew = candSkew
+                                    candAdopted = true
                                 }
-                            } else if (candOwns && candBmp !== source && !candBmp.isRecycled) {
-                                candBmp.recycle()
+                            } finally {
+                                if (!candAdopted && candOwns && candBmp !== source && !candBmp.isRecycled) {
+                                    candBmp.recycle()
+                                }
                             }
                         }
                         if (abortedSidewaysPrecheck && bestDeg == 0) {
                             // Neither 270° nor 90° produced strong coherent horizontal prose: run full 0° OCR
                             // so upright pages with vertical margins/tables never get replaced by sparse rotated text.
-                            ocria = ocrEngine.recognizeOcriaPage(
+                            val full0 = ocrEngine.recognizeOcriaPage(
                                 working,
                                 pageNumber,
                                 dpi,
                                 runLayout = runLayout,
                                 skipRecognitionIfSideways = false
                             )
+                            val savedShort = shortUprightOcria
+                            val savedBmp = shortUprightBmp
+                            if (savedShort != null && savedBmp != null &&
+                                com.veilframe.app.ocr.OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                                    origWords = full0.words.size,
+                                    origScore = ocriaScore(full0),
+                                    origAvgCharsPerLine = avgCharsPerLine(full0),
+                                    origSidewaysOrFragmented = full0.sideways || isFragmentedLines(full0.lines),
+                                    candWords = savedShort.words.size,
+                                    candScore = shortUprightScore,
+                                    candAvgCharsPerLine = avgCharsPerLine(savedShort),
+                                    candSidewaysOrFragmented = false,
+                                    isFlipped180Only = false,
+                                    origWasAbortedPrecheck = false,
+                                    candLines = savedShort.lines.size,
+                                    candMeanConfidence = savedShort.meanConfidence ?: 0f,
+                                )
+                            ) {
+                                if (ownsWorking && !working.isRecycled && working !== source) working.recycle()
+                                working = savedBmp
+                                ownsWorking = savedBmp !== source
+                                shortUprightBmp = null
+                                rotationApplied = shortUprightDeg
+                                deskewApplied = shortUprightSkew
+                                ocria = if (runLayout && savedShort.lines.size >= 2) {
+                                    ocrEngine.attachOcriaLayout(working, savedShort, pageNumber, dpi)
+                                } else {
+                                    savedShort
+                                }
+                            } else {
+                                ocria = full0
+                            }
                         } else if (bestDeg != 0 && bestBmp != null) {
                             if (ownsWorking && !working.isRecycled && working !== source) working.recycle()
                             working = bestBmp
@@ -885,6 +940,7 @@ class PdfOcrProcessor(
                         }
                     } finally {
                         bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
+                        shortUprightBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
                     }
                 } else if (chosenCorrection != 0) {
                     val rotRaw = TableGridExtractor.rotateBitmap(source, chosenCorrection)

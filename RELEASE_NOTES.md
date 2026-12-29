@@ -7,7 +7,7 @@
 ## v2.3.2 — Android 13 and later
 
 > [!IMPORTANT]
-> **Compatibility change:** Android now requires **Android 13 (API 33+)** on **ARM64-v8a**. Android 8–12L cannot install this upgrade. Version `2.3.2` uses build number `232`, targets API `36`, and compiles against API `37`.
+> **Compatibility change:** Android now requires **Android 13 (API 33+)** on **ARM64-v8a**. Android 8–12L cannot install this upgrade. Version `2.3.2` uses build number `232`, targets API `36`, and compiles against API `37`. Switching to selectable launcher icons moves `MAIN/LAUNCHER` onto an `<activity-alias>`, so existing `v2.3.1` home-screen shortcuts may need to be re-pinned once after upgrading.
 
 ### Highlights
 
