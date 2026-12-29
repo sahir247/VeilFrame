@@ -1160,6 +1160,7 @@ class BackgroundRemoverController(
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             var success = false
+            var errorDetail: String? = null
             var savedUri: Uri? = null
             try {
                 val target = resolver.insert(collection, values) ?: throw java.io.IOException("MediaStore insert failed")
@@ -1178,6 +1179,7 @@ class BackgroundRemoverController(
                 throw cancelled
             } catch (e: Exception) {
                 savedUri?.let { runCatching { resolver.delete(it, null, null) } }
+                errorDetail = e.message ?: e.javaClass.simpleName
                 Log.e(TAG, "Save sticker failed", e)
             } finally {
                 if (trimmed !== bmp) trimmed.recycle()
@@ -1185,8 +1187,12 @@ class BackgroundRemoverController(
             withContext(Dispatchers.Main) {
                 Toast.makeText(
                     activity,
-                    if (success) "Saved as sticker to Gallery (Pictures/VeilFrame/Stickers)" else "Failed to save sticker",
-                    Toast.LENGTH_SHORT,
+                    if (success) {
+                        "Saved as sticker to Gallery (Pictures/VeilFrame/Stickers)"
+                    } else {
+                        "Failed to save sticker: ${errorDetail ?: "Unknown error"}"
+                    },
+                    if (success) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
                 ).show()
             }
         }
@@ -1367,7 +1373,7 @@ class BackgroundRemoverController(
                             syncUiState()
                         }
                     } else {
-                        retained = onExportPngRequest(outFile, false)
+                        retained = onExportPngRequest(outFile, true)
                         if (!retained) {
                             Toast.makeText(activity, "Save destination unavailable", Toast.LENGTH_SHORT).show()
                         }

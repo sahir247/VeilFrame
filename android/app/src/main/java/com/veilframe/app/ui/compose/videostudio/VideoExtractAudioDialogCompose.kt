@@ -122,8 +122,8 @@ internal fun VideoExtractAudioDialogContent(
     val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
 
-    val durMs = videoDurationMs.coerceAtLeast(1000L)
-    val durSec = durMs / 1000f
+    val durMs = videoDurationMs.coerceAtLeast(1L)
+    val durSec = (durMs / 1000f).coerceAtLeast(0.001f)
     val hasTrim = videoTrimStartMs > 0L || (videoTrimEndMs in 1 until durMs)
     val initStart = if (hasTrim) videoTrimStartMs.coerceIn(0L, durMs) else 0L
     val initEnd = if (hasTrim) videoTrimEndMs.coerceIn(initStart, durMs) else durMs
@@ -132,6 +132,8 @@ internal fun VideoExtractAudioDialogContent(
     var endMs by remember { mutableLongStateOf(initEnd) }
     var startText by remember { mutableStateOf(formatSecondsInput(initStart)) }
     var endText by remember { mutableStateOf(formatSecondsInput(initEnd)) }
+    var startTextInvalid by remember { mutableStateOf(false) }
+    var endTextInvalid by remember { mutableStateOf(false) }
     var format by remember { mutableStateOf(AudioExtractFormat.M4A) }
     var stemText by remember { mutableStateOf("${defaultStem}_audio") }
 
@@ -148,8 +150,12 @@ internal fun VideoExtractAudioDialogContent(
         )
     }
 
-    val validationError = remember(startMs, endMs, durMs) {
-        VideoAudioExtractor.validateRange(startMs, endMs, durMs).exceptionOrNull()?.message
+    val validationError = remember(startMs, endMs, durMs, startTextInvalid, endTextInvalid) {
+        when {
+            startTextInvalid -> "Enter a valid non-negative start time."
+            endTextInvalid -> "Enter a valid non-negative end time."
+            else -> VideoAudioExtractor.validateRange(startMs, endMs, durMs).exceptionOrNull()?.message
+        }
     }
 
     DisposableEffect(player) {
@@ -333,7 +339,9 @@ internal fun VideoExtractAudioDialogContent(
                                 value = startText,
                                 onValueChange = { raw ->
                                     startText = raw
-                                    parseSecondsInputToMs(raw)?.let { parsed ->
+                                    val parsed = parseSecondsInputToMs(raw)
+                                    startTextInvalid = parsed == null
+                                    if (parsed != null) {
                                         startMs = parsed
                                         if (parsed in 0L..durMs && parsed <= endMs) {
                                             rangeState.startValue = parsed / 1000f
@@ -373,7 +381,9 @@ internal fun VideoExtractAudioDialogContent(
                                 value = endText,
                                 onValueChange = { raw ->
                                     endText = raw
-                                    parseSecondsInputToMs(raw)?.let { parsed ->
+                                    val parsed = parseSecondsInputToMs(raw)
+                                    endTextInvalid = parsed == null
+                                    if (parsed != null) {
                                         endMs = parsed
                                         if (parsed in 0L..durMs && parsed >= startMs) {
                                             rangeState.endValue = parsed / 1000f

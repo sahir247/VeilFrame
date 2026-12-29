@@ -931,6 +931,7 @@ class ImageStudioController(
                     pushUndoSnapshot()
                 }
                 editState.piiDetections = emptyList()
+                currentItem?.piiCoverageNote = null
                 refreshPreview()
                 Toast.makeText(activity, "AI PII redactions cleared", Toast.LENGTH_SHORT).show()
             },
@@ -1094,6 +1095,11 @@ class ImageStudioController(
                     onReady(archive)
                 }
             } catch (cancelled: CancellationException) {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!released && generation == activeGeneration) {
+                        uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    }
+                }
                 throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
@@ -1170,6 +1176,11 @@ class ImageStudioController(
                     ).show()
                 }
             } catch (cancelled: CancellationException) {
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (!released && generation == activeGeneration) {
+                        uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    }
+                }
                 throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

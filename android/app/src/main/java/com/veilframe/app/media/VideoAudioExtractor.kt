@@ -225,6 +225,7 @@ object VideoAudioExtractor {
                 sourceAudio = sourceAudio,
             )
         } catch (e: Exception) {
+            if (outputDir.list().isNullOrEmpty()) outputDir.delete()
             return AudioExtractResult.Failure(e.message ?: "Invalid audio extraction range.")
         }
 
@@ -232,19 +233,23 @@ object VideoAudioExtractor {
             executeOwnedFfmpeg(plan.args.toTypedArray())
         } catch (e: kotlinx.coroutines.CancellationException) {
             outFile.delete()
+            if (outputDir.list().isNullOrEmpty()) outputDir.delete()
             throw e
         } catch (e: Exception) {
             outFile.delete()
+            if (outputDir.list().isNullOrEmpty()) outputDir.delete()
             return AudioExtractResult.Failure(e.message ?: "Audio extraction failed.")
         }
 
         val rc = session.returnCode
         if (ReturnCode.isCancel(rc)) {
             outFile.delete()
+            if (outputDir.list().isNullOrEmpty()) outputDir.delete()
             return AudioExtractResult.Failure("Audio extraction cancelled.", cancelled = true)
         }
         if (!ReturnCode.isSuccess(rc) || !outFile.isFile || outFile.length() <= 0L) {
             outFile.delete()
+            if (outputDir.list().isNullOrEmpty()) outputDir.delete()
             val tail = session.allLogsAsString?.lines()?.takeLast(6)?.joinToString("\n").orEmpty()
             return AudioExtractResult.Failure("Could not extract audio (code $rc). $tail".trim())
         }
@@ -252,14 +257,22 @@ object VideoAudioExtractor {
         val verified = probeAudio(outFile)
         if (!verified.hasAudio) {
             outFile.delete()
+            if (outputDir.list().isNullOrEmpty()) outputDir.delete()
             return AudioExtractResult.Failure("Extracted file did not contain a playable audio track.")
         }
         if (verified.durationMs > 0L) {
-            val tolerance = maxOf(600L, plan.durationMs / 10L)
-            if (abs(verified.durationMs - plan.durationMs) > tolerance && format != AudioExtractFormat.COPY) {
+            // Allow shorter audio stream when source audio itself ends before the video container end.
+            val expectedDurMs = if (sourceAudio.durationMs > 0L) {
+                minOf(plan.durationMs, (sourceAudio.durationMs - plan.startMs).coerceAtLeast(100L))
+            } else {
+                plan.durationMs
+            }
+            val tolerance = maxOf(600L, expectedDurMs / 10L)
+            if (abs(verified.durationMs - expectedDurMs) > tolerance && format != AudioExtractFormat.COPY) {
                 outFile.delete()
+                if (outputDir.list().isNullOrEmpty()) outputDir.delete()
                 return AudioExtractResult.Failure(
-                    "Extracted duration (${verified.durationMs} ms) differed from requested range (${plan.durationMs} ms)."
+                    "Extracted duration (${verified.durationMs} ms) differed from requested range ($expectedDurMs ms)."
                 )
             }
         }

@@ -364,8 +364,12 @@ class VideoStudioController(
         playerController.onErrorListener = { what, extra ->
             uiState = uiState.copy(isBuffering = false)
             Log.w(TAG, "MediaPlayer error: what=$what extra=$extra")
+            android.widget.Toast.makeText(activity, "Playback error ($what/$extra)", android.widget.Toast.LENGTH_SHORT).show()
         }
         playerController.setDataSource(Uri.fromFile(item.file))
+        playerController.setSpeed(editState.speed)
+        playerController.setMute(editState.audioMode == AudioMode.MUTE)
+        playerController.setTrimBounds(editState.trimStartMs, editState.trimEndMs)
 
         applyAspectRatioPreview()
         applyColorProfile(editState.colorProfile)

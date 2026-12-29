@@ -144,7 +144,7 @@ internal fun VideoAudioMixDialogContent(
     val haptics = LocalHapticFeedback.current
 
     val effectiveTimelineMs = remember(videoTimelineMs, videoSpeed) {
-        VideoAudioMixPlanner.effectiveOutputDurationMs(videoTimelineMs, videoSpeed).coerceAtLeast(1000L)
+        VideoAudioMixPlanner.effectiveOutputDurationMs(videoTimelineMs, videoSpeed).coerceAtLeast(100L)
     }
 
     var origMode by remember { mutableStateOf(initialMode) }
@@ -897,7 +897,7 @@ private fun AddedAudioTrackInspector(
         if (abs(volState.value - volPct) > 1f) volState.value = volPct.toFloat()
     }
 
-    val clipDurSec = (track.durationMs / 1000f).coerceAtLeast(0.5f)
+    val clipDurSec = (track.durationMs / 1000f).coerceAtLeast(0.1f)
     val clipTrimState = remember(track.id, clipDurSec) {
         RangeSliderState(
             startValue = (track.clipStartMs / 1000f).coerceIn(0f, clipDurSec),

@@ -87,6 +87,7 @@ class RembgModelDownloadManager(
     private val _state = MutableStateFlow(RembgDownloadState())
     val state: StateFlow<RembgDownloadState> = _state.asStateFlow()
 
+    @Volatile
     private var activeConnection: HttpURLConnection? = null
 
     suspend fun downloadModel(
@@ -247,16 +248,26 @@ class RembgModelDownloadManager(
             }
             partFile.delete()
             Log.w(TAG, "Primary model mirror failed (${primaryErr.message}); trying release fallback: $fallbackUrl")
-            downloadArtifactInternal(
-                urlStr = fallbackUrl,
-                expectedSha256 = expectedSha256,
-                minBytes = minBytes,
-                maxAllowedBytes = maxAllowedBytes,
-                partFile = partFile,
-                totalProgressBytes = totalProgressBytes,
-                progressOffset = progressOffset,
-                listener = listener
-            )
+            try {
+                downloadArtifactInternal(
+                    urlStr = fallbackUrl,
+                    expectedSha256 = expectedSha256,
+                    minBytes = minBytes,
+                    maxAllowedBytes = maxAllowedBytes,
+                    partFile = partFile,
+                    totalProgressBytes = totalProgressBytes,
+                    progressOffset = progressOffset,
+                    listener = listener
+                )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (fallbackErr: Exception) {
+                fallbackErr.addSuppressed(primaryErr)
+                throw IllegalStateException(
+                    "Primary mirror failed (${primaryErr.message}); fallback also failed (${fallbackErr.message})",
+                    fallbackErr,
+                )
+            }
         }
     }
 
@@ -325,6 +336,7 @@ class RembgModelDownloadManager(
             }
 
             if (status != HttpURLConnection.HTTP_OK && status != HttpURLConnection.HTTP_PARTIAL) {
+                val msg = runCatching { conn.responseMessage }.getOrNull().orEmpty()
                 conn.disconnect()
                 activeConnection = null
                 if (existingBytes > 0 && (status == 416 || status == 400)) {
@@ -332,7 +344,7 @@ class RembgModelDownloadManager(
                     existingBytes = 0L
                     continue
                 }
-                throw IllegalStateException("Server returned HTTP $status: ${conn.responseMessage}")
+                throw IllegalStateException("Server returned HTTP $status${if (msg.isNotBlank()) ": $msg" else ""}")
             }
             break
         }

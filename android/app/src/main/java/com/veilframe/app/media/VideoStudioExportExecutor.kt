@@ -213,15 +213,17 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                 Toast.makeText(activity, "Saved $exportedCount file(s) separately to $destName", Toast.LENGTH_SHORT).show()
             }
         } catch (cancelled: CancellationException) {
-            if (savedItems.isNotEmpty()) {
-                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
-                    if (!released && generation == activeGeneration) {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                if (!released && generation == activeGeneration) {
+                    uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    if (savedItems.isNotEmpty()) {
                         val savedSet = savedItems.mapTo(mutableSetOf()) { it.first }
                         lastResultFiles = files.filterNot { it in savedSet }
                         lastResultZipFile = null
+                        lastResultFile = null
                         actualStatsCache = "Cancelled after saving ${savedItems.size} of ${files.size} file(s) to $destName. Remaining: ${lastResultFiles.size}"
-                        syncUiState()
                     }
+                    syncUiState()
                 }
             }
             throw cancelled
@@ -235,6 +237,7 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                     // S02: Retain only unsaved files for retry and invalidate any stale batch ZIP.
                     lastResultFiles = remaining
                     lastResultZipFile = null
+                    lastResultFile = null
                     val summary = "Saved ${savedItems.size} of ${files.size} file(s) to $destName; ${remaining.size} remaining (tap Save to retry remaining)."
                     actualStatsCache = summary
                     syncUiState()
@@ -266,9 +269,9 @@ internal fun VideoStudioController.executeCompression() {
     val rawName = uiState.outputFilename.trim()
     val base = VideoStudioIntake.safeStem(rawName.substringBeforeLast('.', rawName))
 
-    if (outputConfig.codec.equals("copy", ignoreCase = true) && editState.hasVideoTransforms()) {
+    if (outputConfig.codec.contains("copy", ignoreCase = true) && editState.hasVideoTransforms()) {
         Toast.makeText(activity, "Notice: Active transforms require re-encoding. Stream copy promoted to H.264.", Toast.LENGTH_SHORT).show()
-    } else if (outputConfig.codec.equals("copy", ignoreCase = true) && editState.addedAudioTracks.any { !it.muted }) {
+    } else if (outputConfig.codec.contains("copy", ignoreCase = true) && editState.addedAudioTracks.any { !it.muted }) {
         Toast.makeText(activity, "Video stream will be copied while added audio is mixed to AAC.", Toast.LENGTH_SHORT).show()
     }
 
