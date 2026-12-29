@@ -78,6 +78,15 @@
     <string name="vf_settings_font_sans">Sans</string>
     <string name="vf_settings_font_mono">Mono</string>
     <string name="vf_settings_font_serif">Serif</string>
+    <string name="vf_settings_app_icon">App icon</string>
+    <string name="vf_settings_app_icon_hint">Launcher may take a moment to refresh</string>
+    <string name="vf_settings_app_icon_updated">App icon set to %1$s</string>
+    <string name="vf_settings_icon_obsidian">Obsidian</string>
+    <string name="vf_settings_icon_bone">Bone</string>
+    <string name="vf_settings_icon_floating">Floating</string>
+    <string name="vf_settings_icon_capsule">Capsule</string>
+    <string name="vf_settings_icon_leica">Leica</string>
+    <string name="vf_settings_icon_mono">Mono</string>
     <string name="vf_settings_section_storage">Storage</string>
     <string name="vf_settings_cache_limit">Cache limit</string>
     <string name="vf_settings_limit_1gb">1 GB</string>

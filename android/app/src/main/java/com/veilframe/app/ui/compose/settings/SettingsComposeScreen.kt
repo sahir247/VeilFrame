@@ -3,6 +3,7 @@
 package com.veilframe.app.ui.compose.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
@@ -58,6 +62,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.painterResource
@@ -70,6 +76,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.settings.AppIconManager
 import com.veilframe.app.settings.ThemeSettingsManager
 import com.veilframe.app.storage.StorageGovernor
 import com.veilframe.app.ui.compose.theme.veilFrameFontFamily
@@ -79,6 +86,7 @@ data class SettingsUiState(
     val dynamicColor: Boolean = false,
     val accentPalette: ThemeSettingsManager.AccentPalette = ThemeSettingsManager.AccentPalette.MONOCHROME,
     val typographyStyle: ThemeSettingsManager.TypographyStyle = ThemeSettingsManager.TypographyStyle.SYSTEM,
+    val appIcon: AppIconManager.AppIconStyle = AppIconManager.DEFAULT_STYLE,
     val storageLimitGb: Long = StorageGovernor.DEFAULT_LIMIT_GB,
     val cacheBytes: Long = 0L,
     val cacheSizeLabel: String = "0 B",
@@ -118,6 +126,7 @@ fun SettingsScreen(
     onToggleDynamicColor: (Boolean) -> Unit,
     onSelectPalette: (ThemeSettingsManager.AccentPalette) -> Unit,
     onSelectTypography: (ThemeSettingsManager.TypographyStyle) -> Unit,
+    onSelectAppIcon: (AppIconManager.AppIconStyle) -> Unit = {},
     onSelectStorageLimit: (Long) -> Unit,
     onClearCache: () -> Unit,
     onOpenDiagnostics: () -> Unit,
@@ -208,7 +217,7 @@ fun SettingsScreen(
                     SegmentedListItem(
                         checked = state.dynamicColor,
                         onCheckedChange = onToggleDynamicColor,
-                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
+                        shapes = ListItemDefaults.segmentedShapes(index = 0, count = 4),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -228,7 +237,7 @@ fun SettingsScreen(
                     }
 
                     SegmentedListItem(
-                        shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
+                        shapes = ListItemDefaults.segmentedShapes(index = 1, count = 4),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -300,7 +309,7 @@ fun SettingsScreen(
                     }
 
                     SegmentedListItem(
-                        shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
+                        shapes = ListItemDefaults.segmentedShapes(index = 2, count = 4),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                             selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -332,6 +341,37 @@ fun SettingsScreen(
                         },
                     ) {
                         Text(stringResource(R.string.vf_settings_font), style = MaterialTheme.typography.bodyLarge)
+                    }
+
+                    SegmentedListItem(
+                        shapes = ListItemDefaults.segmentedShapes(index = 3, count = 4),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        supportingContent = {
+                            AppIconPickerGrid(
+                                selected = state.appIcon,
+                                onSelect = onSelectAppIcon,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        },
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.vf_settings_app_icon), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = stringResource(R.string.vf_settings_app_icon_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -700,6 +740,126 @@ private fun <T> ResponsiveConnectedToggleGroup(
                         Text(
                             text = label,
                             style = if (fontFamilyOf != null) labelTextStyle.copy(fontFamily = fontFamilyOf(value)) else labelTextStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIconPickerGrid(
+    selected: AppIconManager.AppIconStyle,
+    onSelect: (AppIconManager.AppIconStyle) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rows = remember { AppIconManager.AppIconStyle.entries.chunked(3) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                rowItems.forEach { style ->
+                    val label = stringResource(style.labelRes)
+                    val isSelected = selected == style
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(style) },
+                            )
+                            .padding(vertical = 4.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(64.dp)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 2.5.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = RoundedCornerShape(18.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(if (isSelected) 4.dp else 2.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(
+                                        width = 0.75.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp),
+                                    ),
+                            ) {
+                                Image(
+                                    painter = painterResource(style.backgroundRes),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Image(
+                                    painter = painterResource(style.foregroundRes),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            scaleX = 1.32f
+                                            scaleY = 1.32f
+                                        },
+                                )
+                            }
+                            if (isSelected) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(1.5.dp, MaterialTheme.colorScheme.surfaceContainerLow, CircleShape),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_done),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = label,
+                            style = if (isSelected) {
+                                MaterialTheme.typography.labelMediumEmphasized
+                            } else {
+                                MaterialTheme.typography.labelMedium
+                            },
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

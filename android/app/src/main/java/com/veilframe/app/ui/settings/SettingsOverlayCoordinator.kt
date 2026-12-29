@@ -8,6 +8,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
+import com.veilframe.app.R
+import com.veilframe.app.settings.AppIconManager
 import com.veilframe.app.settings.ThemeSettingsManager
 import com.veilframe.app.storage.StorageGovernor
 import com.veilframe.app.ui.compose.settings.SettingsScreen
@@ -101,6 +103,19 @@ class SettingsOverlayCoordinator(
                                 uiState = uiState.copy(typographyStyle = style)
                             }
                         },
+                        onSelectAppIcon = { iconStyle ->
+                            if (iconStyle != uiState.appIcon) {
+                                val changed = AppIconManager.applyIcon(activity, iconStyle)
+                                uiState = uiState.copy(appIcon = iconStyle)
+                                if (changed) {
+                                    val label = activity.getString(iconStyle.labelRes)
+                                    VfFeedback.show(
+                                        settingsContainer,
+                                        activity.getString(R.string.vf_settings_app_icon_updated, label),
+                                    )
+                                }
+                            }
+                        },
                         onSelectStorageLimit = { limitGb ->
                             StorageGovernor.setMaxStorageGb(activity, limitGb)
                             uiState = uiState.copy(storageLimitGb = limitGb)
@@ -181,6 +196,7 @@ class SettingsOverlayCoordinator(
             dynamicColor = ThemeSettingsManager.isDynamicColorEnabled(activity),
             accentPalette = ThemeSettingsManager.getAccentPalette(activity),
             typographyStyle = activeTypo,
+            appIcon = AppIconManager.getCurrentIcon(activity),
             storageLimitGb = StorageGovernor.getMaxStorageGb(activity),
             versionLabel = "VeilFrame $version",
             whatsNewHeader = whatsNewHeader,

@@ -2,21 +2,20 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="36dp"
     android:height="36dp"
-    android:viewportWidth="36"
-    android:viewportHeight="36">
-
-    <!-- Outer rounded frame (squircle badge) -->
+    android:viewportWidth="108"
+    android:viewportHeight="108">
     <path
         android:fillColor="@color/vf_brand_shield"
-        android:pathData="M11,3 H25 C29.42,3 33,6.58 33,11 V25 C33,29.42 29.42,33 25,33 H11 C6.58,33 3,29.42 3,25 V11 C3,6.58 6.58,3 11,3 Z" />
-
-    <!-- Framing corner brackets cutout forming the VeilFrame aperture -->
+        android:strokeColor="@color/vf_brand_stroke"
+        android:strokeWidth="3"
+        android:pathData="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z" />
     <path
         android:fillColor="@color/vf_brand_inner"
-        android:pathData="M11.5,9 H15.5 V11.6 H12.1 C11.82,11.6 11.6,11.82 11.6,12.1 V15.5 H9 V11.5 C9,10.12 10.12,9 11.5,9 Z M20.5,9 H24.5 C25.88,9 27,10.12 27,11.5 V15.5 H24.4 V12.1 C24.4,11.82 24.18,11.6 23.9,11.6 H20.5 V9 Z M9,20.5 H11.6 V23.9 C11.6,24.18 11.82,24.4 12.1,24.4 H15.5 V27 H11.5 C10.12,27 9,25.88 9,24.5 V20.5 Z M24.4,20.5 H27 V24.5 C27,25.88 25.88,27 24.5,27 H20.5 V24.4 H23.9 C24.18,24.4 24.4,24.18 24.4,23.9 V20.5 Z" />
-
-    <!-- Clean geometric veil chevron / lens core -->
+        android:pathData="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
     <path
         android:fillColor="@color/vf_brand_inner"
-        android:pathData="M13.2,14.3 L18,22.2 L22.8,14.3 H19.9 L18,17.8 L16.1,14.3 Z" />
+        android:pathData="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+    <path
+        android:fillColor="@color/vf_brand_accent"
+        android:pathData="M55,30 H78 V37.5 H55 Z" />
 </vector>
