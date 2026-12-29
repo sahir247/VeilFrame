@@ -104,7 +104,7 @@ flowchart TD
     style Tools fill:#101014,stroke:#27272A,color:#E4E4E7
 ```
 
-Deep dive into forensic policy presets (`5%`, `10%`, `Privacy Clean`) and manifest caveats in [Privacy & Architecture](docs/guides/PRIVACY_AND_ARCHITECTURE.md).
+Full system design, threat model, HTML/QR/playback contracts, and CI/CD release gate: [ARCHITECTURE.md](ARCHITECTURE.md). Policy presets (`5%`, `10%`, `Privacy Clean`) and manifest caveats: [Privacy & Architecture](docs/guides/PRIVACY_AND_ARCHITECTURE.md).
 
 ---
 
@@ -141,6 +141,7 @@ veilframe gui
 
 | Guide | What You'll Find |
 |---|---|
+| [Architecture](ARCHITECTURE.md) | Authoritative system design: platform topology, invariants, HTML/QR/playback contracts, CI/CD release gate |
 | [Android Workspaces](docs/guides/ANDROID_WORKSPACES.md) | All 17 routes, 24 PDF tools, HTML viewer guide, QR styles, Audio Extractor/Mixer, 6 launcher icons |
 | [Downloads, Models & Build](docs/guides/MODELS_AND_DOWNLOADS.md) | Release asset table, live-verified model URLs, build/test commands |
 | [Desktop GUI & CLI](docs/guides/DESKTOP_AND_CLI.md) | PySide6 GUI, complete CLI reference, Folder Forensics, `.aibundle` v1, Markdown Studio |
