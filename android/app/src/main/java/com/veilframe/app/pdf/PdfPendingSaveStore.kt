@@ -170,10 +170,28 @@ internal object PdfPendingSaveStore {
         return stageFile(context, tool, temp, displayName, mimeType, successMessage, revision)
     }
 
+    fun peek(context: Context, id: String): Ticket? = synchronized(lock) {
+        val map = loadMapLocked(context)
+        saveMapLocked(context, map)
+        map[id]
+    }
+
     fun latestForTool(context: Context, tool: String): Ticket? = synchronized(lock) {
         val map = loadMapLocked(context)
         saveMapLocked(context, map)
         map.values.lastOrNull { it.tool == tool }
+    }
+
+    fun verifyStagedFile(ticket: Ticket): Boolean {
+        val file = File(ticket.filePath)
+        if (!file.isFile || file.length() <= 0L) return false
+        if (ticket.expectedBytes > 0L && file.length() != ticket.expectedBytes) return false
+        if (ticket.expectedSha256Hex.isNotBlank()) {
+            val (_, digest) = runCatching { PdfFileExport.digestFile(file) }.getOrNull() ?: return false
+            val hex = digest.joinToString("") { "%02x".format(it) }
+            if (!hex.equals(ticket.expectedSha256Hex, ignoreCase = true)) return false
+        }
+        return true
     }
 
     fun consume(context: Context, id: String, deleteFile: Boolean = false): Ticket? = synchronized(lock) {

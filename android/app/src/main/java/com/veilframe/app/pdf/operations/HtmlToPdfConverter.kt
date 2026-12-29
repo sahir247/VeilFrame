@@ -209,12 +209,19 @@ class HtmlToPdfConverter {
                             "UTF-8",
                             ByteArrayInputStream(ByteArray(0))
                         )
-                        val ok = runCatching { validatePublicWebUrl(reqUrl); true }.getOrDefault(false)
-                        return if (ok) null else WebResourceResponse(
+                        // H05: Enforce GET-only + hop-by-hop redirect validation identically to OfflineHtml.
+                        val isGet = request.method.equals("GET", ignoreCase = true)
+                        val isHttps = request.url?.scheme.equals("https", ignoreCase = true)
+                        if (isGet && isHttps) {
+                            val mediated = com.veilframe.app.html.OfflineHtml
+                                .fetchPublicHttpsFollowingSafeRedirects(reqUrl, request.requestHeaders)
+                            if (mediated != null) return mediated
+                        }
+                        return WebResourceResponse(
                             "text/plain",
                             "UTF-8",
                             403,
-                            "Blocked",
+                            if (isGet) "Blocked" else "Method blocked",
                             emptyMap(),
                             ByteArrayInputStream(ByteArray(0))
                         )

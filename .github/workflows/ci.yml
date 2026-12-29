@@ -1272,7 +1272,7 @@ jobs:
           VERIFY_OUTPUT=$("$APKSIGNER" verify \
             --verbose \
             --print-certs \
-            --min-sdk-version 26 \
+            --min-sdk-version 33 \
             "$APK")
           printf '%s\n' "$VERIFY_OUTPUT"
 
@@ -1347,7 +1347,7 @@ jobs:
     name: Aggregate & Publish Release
     runs-on: ubuntu-24.04
     concurrency:
-      group: veilframe-release-${{ inputs.release_tag || github.event.release.tag_name || github.ref_name }}
+      group: veilframe-release-publish
       cancel-in-progress: false
     needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes, build-windows, build-linux, build-macos, build-python, build-android]
     # Require Android always; require desktop/mac/python only when desktop-changes enables them (otherwise skipped).
@@ -1473,7 +1473,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.param" -o "$MODEL_STAGE/modnet.ncnn.param"
           echo "6748834c44f53dce16a19f19bfcb55c21c823a49d0640e0ce0db5acf041c98d0  $MODEL_STAGE/modnet.ncnn.param" | sha256sum -c -
           ASSEMBLE_ARGS+=(--extra-asset "$MODEL_STAGE/modnet.ncnn.param")
-          python3 scripts/assemble_release_assets.py "${ASSEMBLE_ARGS[@]}"
+          python3 -m scripts.assemble_release_assets "${ASSEMBLE_ARGS[@]}"
           (cd final_release && sha256sum -c SHA256SUMS.txt)
           ls -lah final_release
 
@@ -1491,7 +1491,6 @@ jobs:
         if: >
           github.event_name == 'release' ||
           startsWith(github.ref, 'refs/tags/v') ||
-          (github.ref == 'refs/heads/main' && github.event_name == 'push') ||
           (github.event_name == 'workflow_dispatch' &&
            (inputs.publish_release == true || inputs.publish_release == 'true'))
         shell: bash
@@ -1547,9 +1546,14 @@ jobs:
             echo "Release notes for ${RELEASE_TITLE}" > RELEASE_NOTES.md
           fi
 
-          # R05: Stage as draft bound to the exact commit SHA, upload & verify every asset, then publish once.
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Staging existing release ${TAG} as draft for atomic update..."
+          # R05: Never demote an already-published release back into draft or overwrite immutable assets.
+          if gh release view "$TAG" --json isDraft >/tmp/existing_release.json 2>/dev/null; then
+            IS_DRAFT=$(jq -r '.isDraft' /tmp/existing_release.json)
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "::error::Release ${TAG} is already published; refusing to turn it back into a draft or overwrite assets."
+              exit 1
+            fi
+            echo "Updating existing draft release ${TAG}..."
             gh release edit "$TAG" \
               --draft \
               --target "$GITHUB_SHA" \
@@ -1567,146 +1571,26 @@ jobs:
             --clobber \
             "${assets[@]}"
 
-          # Verify every uploaded asset digest matches final_release/SHA256SUMS.txt before publishing.
+          # Verify exact asset inventory and every uploaded SHA-256 digest before promotion.
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > /tmp/staged_release.json
           python3 - /tmp/staged_release.json final_release/SHA256SUMS.txt <<'PY'
           import json, sys
           from pathlib import Path
           data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
           assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
+          expected_entries = {}
           for line in Path(sys.argv[2]).read_text(encoding="utf-8").splitlines():
               digest, name = line.split("  ", 1)
-              expected = f"sha256:{digest}"
+              expected_entries[name] = f"sha256:{digest}"
+          expected_names = set(expected_entries) | {"SHA256SUMS.txt"}
+          if set(assets.keys()) != expected_names:
+              extra = sorted(set(assets.keys()) - expected_names)
+              missing = sorted(expected_names - set(assets.keys()))
+              raise SystemExit(f"Uploaded asset inventory mismatch: extra={extra}, missing={missing}")
+          for name, expected in expected_entries.items():
               actual = assets.get(name, "")
               if actual != expected:
                   raise SystemExit(f"Uploaded asset {name} digest mismatch: expected {expected}, got {actual!r}")
           PY
           gh release edit "$TAG" --draft=false
           echo "Release ${TAG} verified and published atomically."
-
-  release-asset-hygiene:
-    name: Clean leaked debug release asset and repair updater hash
-    runs-on: ubuntu-24.04
-    concurrency:
-      group: veilframe-release-${{ github.ref_name }}
-      cancel-in-progress: false
-    # Independent of the long test/release matrix: clean an already-tainted
-    # release promptly, even when production packaging is still running.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout metadata
-        uses: actions/checkout@v7
-
-      - name: Remove debug APK and match updater to published release APK
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
-        run: |
-          set -Eeuo pipefail
-          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          TAG="v$VERSION"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG not present; no existing assets to reconcile."
-            exit 0
-          fi
-
-          TMP_DIR=$(mktemp -d)
-          trap 'rm -rf "$TMP_DIR"' EXIT
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$TMP_DIR/release.json"
-          # Purge debug APKs and stale Python distributions from this release.
-          while IFS=$'\t' read -r ASSET_ID ASSET_NAME; do
-            if [ -n "$ASSET_ID" ]; then
-              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" >/dev/null
-              echo "::notice::Removed invalid release asset $ASSET_NAME from $TAG."
-            fi
-          done < <(jq -r --arg version "$VERSION" '
-            .assets[] |
-            select(.name == "app-debug.apk" or
-              ((.name | startswith("veilframe-")) and
-               .name != ("veilframe-" + $version + "-py3-none-any.whl") and
-               .name != ("veilframe-" + $version + ".tar.gz"))) |
-            [.id, .name] | @tsv
-          ' "$TMP_DIR/release.json")
-
-          APK_DIGEST=$(jq -r '[.assets[] | select(.name == "VeilFrame-android-arm64-v8a.apk") | .digest] | first // empty' "$TMP_DIR/release.json")
-          UPDATE_ID=$(jq -r '[.assets[] | select(.name == "update.json") | .id] | first // empty' "$TMP_DIR/release.json")
-          if [[ ! "$APK_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || [ -z "$UPDATE_ID" ]; then
-            echo "::warning::No release APK digest or updater; cannot reconcile checksum."
-            exit 0
-          fi
-
-          APK_SHA=$(printf '%s' "$APK_DIGEST" | cut -d: -f2)
-          gh release download "$TAG" --pattern update.json --dir "$TMP_DIR"
-          RESULT=$(python3 - "$TMP_DIR/update.json" "$APK_SHA" "$VERSION" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-          path = Path(sys.argv[1])
-          digest, version = sys.argv[2:]
-          data = json.loads(path.read_text(encoding="utf-8"))
-          if data.get("versionName") != version or data.get("tag") != "v" + version:
-              raise SystemExit("Published updater version does not match release; refusing repair")
-          if data.get("apk") != "VeilFrame-android-arm64-v8a.apk":
-              raise SystemExit("Published updater references an unexpected APK")
-          if data.get("sha256") == digest:
-              print("unchanged")
-          else:
-              data["sha256"] = digest
-              data.pop("signature", None)
-              path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-              print("repaired")
-          PY
-          )
-          if [ "$RESULT" = "repaired" ]; then
-            if [ -z "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ]; then
-              echo "::error::Updater checksum changed but UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 is unavailable; refusing to upload unsigned update.json."
-              exit 1
-            fi
-            python3 -m pip install "cryptography>=42.0.0,<51.0.0"
-            printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/update_signing.pem"
-            python3 scripts/sign_update_manifest.py sign --manifest "$TMP_DIR/update.json" --private-pem "$TMP_DIR/update_signing.pem" --out "$TMP_DIR/update.json"
-            rm -f "$TMP_DIR/update_signing.pem"
-            gh release upload "$TAG" --clobber "$TMP_DIR/update.json"
-            echo "::warning::Corrected and re-signed updater checksum to match published production APK."
-          fi
-
-          # Rebuild the checksum manifest from GitHub's verified asset digests
-          # without downloading the existing production installers.
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$TMP_DIR/current.json"
-          python3 - "$TMP_DIR/current.json" "$TMP_DIR/SHA256SUMS.txt" "$VERSION" <<'PY'
-          import json
-          import re
-          import sys
-          from pathlib import Path
-          data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          out = Path(sys.argv[2])
-          version = sys.argv[3]
-          required = {
-              "VeilFrame-android-arm64-v8a.apk",
-              "update.json",
-          }
-          assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
-          optional_desktop = {
-              "VeilFrame-windows-x86_64.exe",
-              "VeilFrame-linux-x86_64.deb",
-              "VeilFrame-linux-x86_64.tar.gz",
-              "VeilFrame-macos-arm64.dmg",
-              "VeilFrame-macos-arm64.tar.gz",
-              f"veilframe-{version}-py3-none-any.whl",
-              f"veilframe-{version}.tar.gz",
-          }
-          required |= (optional_desktop & assets.keys())
-          if not required <= assets.keys():
-              raise SystemExit(f"Release missing required files: {required - assets.keys()}")
-          for name in required:
-              if not re.fullmatch(r"sha256:[a-f0-9]{64}", assets[name] or ""):
-                  raise SystemExit(f"Missing verified SHA-256 for {name}")
-          out.write_text("".join(
-              f"{assets[name].split(':', 1)[1]}  {name}\n" for name in sorted(required)
-          ), encoding="utf-8")
-          PY
-          gh release upload "$TAG" --clobber "$TMP_DIR/SHA256SUMS.txt"
-          echo "Published SHA256SUMS.txt from actual release asset digests."

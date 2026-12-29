@@ -492,12 +492,13 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun updateMaxAnimationFrames(maxFrames: Int) {
         val clamped = maxFrames.coerceIn(12, 360)
         if (_state.value.maxAnimationFrames == clamped) return
-        // Q01: Immediately cap in-memory animated lists so a slow/failed reimport cannot export stale frames.
+        // Q01: Immediately cap in-memory animated lists AND delays so reimport/export cannot drift.
         editDraft { current ->
             current.copy(
                 maxAnimationFrames = clamped,
                 animatedFrames = current.animatedFrames.take(clamped),
                 logoAnimatedFrames = current.logoAnimatedFrames.take(clamped),
+                logoFrameDelaysMs = current.logoFrameDelaysMs.take(clamped),
             )
         }
         if (isStyleAnimationActive(_state.value)) {
@@ -1703,17 +1704,20 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateLogoAnimatedFrames(frames: List<Bitmap>, delays: List<Int> = emptyList()) {
         val previous = _state.value
+        val cap = previous.maxAnimationFrames.coerceIn(12, 360)
+        val cappedFrames = frames.take(cap)
+        val cappedDelays = delays.take(cappedFrames.size)
         editDraft {
             previous.copy(
-                logo = frames.firstOrNull(),
-                logoAnimatedFrames = frames,
-                logoFrameDelaysMs = delays,
+                logo = cappedFrames.firstOrNull(),
+                logoAnimatedFrames = cappedFrames,
+                logoFrameDelaysMs = cappedDelays,
                 repairNotice = null
             )
         }
         val generation = renderGeneration.get()
         (listOfNotNull(previous.logo) + previous.logoAnimatedFrames).distinct().forEach { old ->
-            if (frames.none { it === old }) retireBitmap(old, generation, BitmapOwnership.USER_SUPPLIED)
+            if (cappedFrames.none { it === old }) retireBitmap(old, generation, BitmapOwnership.USER_SUPPLIED)
         }
         regenerate(debounceMs = 0)
     }

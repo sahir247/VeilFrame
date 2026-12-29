@@ -115,9 +115,17 @@ class PdfQuickToolController(
     private var isSourceReady: Boolean = false
     private var activeJob: Job? = null
     private var selectionGeneration: Long = 0L
+    private var editRevision: Long = 0L
+    val currentEditRevision: Long get() = editRevision
     private var pendingSaveGeneration: Long? = null
+    private var pendingSaveRevision: Long? = null
     private var pendingHtml: String? = null
     private var savedHtml: String? = null
+
+    private fun markOutputDirty() {
+        editRevision++
+        isSaved = false
+    }
     private var officePreviewBitmap: Bitmap? = null
     private var officePreviewIdentity: OfficeSourceSnapshot.Identity? = null
     private var mergePageRequest = 0L
@@ -208,17 +216,22 @@ class PdfQuickToolController(
 
     internal fun restoreSources(uris: List<Uri>, draft: PdfPageDraft?) = handleFilesSelectedInternal(uris, draft)
 
-    fun onSaveResult(success: Boolean) {
-        if (pendingSaveGeneration == selectionGeneration && success) {
+    fun onSaveResult(success: Boolean, saveRevision: Long? = null) {
+        val expectedRev = saveRevision ?: pendingSaveRevision
+        val matchesCurrent = pendingSaveGeneration == selectionGeneration &&
+            (expectedRev == null || expectedRev == editRevision)
+        if (matchesCurrent && success) {
             isSaved = true
             savedHtml = pendingHtml
         }
         pendingHtml = null
         pendingSaveGeneration = null
+        pendingSaveRevision = null
     }
 
     private fun markExportPending(html: String? = null) {
         pendingSaveGeneration = selectionGeneration
+        pendingSaveRevision = editRevision
         pendingHtml = html
         isSaved = false
     }
@@ -287,39 +300,43 @@ class PdfQuickToolController(
                 }
             },
             onMergeModeChange = { mode ->
+                if (mode != uiState.mergeMode) markOutputDirty()
                 uiState = uiState.copy(mergeMode = mode)
                 if (activeMode == QuickMode.MERGE) refreshMergePageItems()
             },
-            onMoveFile = ::moveMergeFile,
-            onRemoveFile = ::removeMergeFile,
-            onReverseFiles = ::reverseMergeFiles,
-            onSortFilesByName = ::sortMergeFilesByName,
-            onClearFiles = ::clearMergeFiles,
-            onMoveMergePage = ::moveMergePage,
+            onMoveFile = { from, to -> markOutputDirty(); moveMergeFile(from, to) },
+            onRemoveFile = { idx -> markOutputDirty(); removeMergeFile(idx) },
+            onReverseFiles = { markOutputDirty(); reverseMergeFiles() },
+            onSortFilesByName = { markOutputDirty(); sortMergeFilesByName() },
+            onClearFiles = { markOutputDirty(); clearMergeFiles() },
+            onMoveMergePage = { from, to -> markOutputDirty(); moveMergePage(from, to) },
             onCustomMergeOrderTextChange = { uiState = uiState.copy(customMergeOrderText = it) },
-            onApplyCustomMergeOrder = { applyCustomMergeOrderText() },
-            onResetMergeOrder = { refreshMergePageItems() },
-            onImageToPdfPageSizeChange = { uiState = uiState.copy(imageToPdfPageSize = it) },
-            onImageToPdfQualityChange = { uiState = uiState.copy(imageToPdfQuality = it.coerceIn(10, 100)) },
-            onImageToPdfDpiChange = { uiState = uiState.copy(imageToPdfDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
+            onApplyCustomMergeOrder = { markOutputDirty(); applyCustomMergeOrderText() },
+            onResetMergeOrder = { markOutputDirty(); refreshMergePageItems() },
+            onImageToPdfPageSizeChange = { markOutputDirty(); uiState = uiState.copy(imageToPdfPageSize = it) },
+            onImageToPdfQualityChange = { markOutputDirty(); uiState = uiState.copy(imageToPdfQuality = it.coerceIn(10, 100)) },
+            onImageToPdfDpiChange = { markOutputDirty(); uiState = uiState.copy(imageToPdfDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
             onSplitModeChange = { mode ->
+                if (mode != uiState.splitMode) markOutputDirty()
                 uiState = uiState.copy(splitMode = mode)
                 if (mode == SplitMode.ALL) uiState = uiState.copy(splitSelectedPages = (1..primaryDocPages).toSet())
             },
-            onSplitRangesTextChange = { uiState = uiState.copy(splitRangesText = it) },
-            onSplitTogglePage = { p -> toggleInSet(uiState.splitSelectedPages, p) { uiState = uiState.copy(splitSelectedPages = it) } },
-            onSplitSelectPreset = { uiState = uiState.copy(splitSelectedPages = it) },
+            onSplitRangesTextChange = { markOutputDirty(); uiState = uiState.copy(splitRangesText = it) },
+            onSplitTogglePage = { p -> markOutputDirty(); toggleInSet(uiState.splitSelectedPages, p) { uiState = uiState.copy(splitSelectedPages = it) } },
+            onSplitSelectPreset = { markOutputDirty(); uiState = uiState.copy(splitSelectedPages = it) },
             onSplitInvert = {
+                markOutputDirty()
                 val all = (1..primaryDocPages).toSet()
                 uiState = uiState.copy(splitSelectedPages = all - uiState.splitSelectedPages)
             },
             onCompareCompression = { executeActiveOperation(previewCompression = true) },
-            onCompressImageOnlyChange = { uiState = uiState.copy(compressImageOnly = it) },
-            onCompressQualityChange = { uiState = uiState.copy(compressQuality = it) },
-            onCompressTargetMbChange = { uiState = uiState.copy(compressTargetMbText = it) },
-            onPdfToImageFormatChange = { uiState = uiState.copy(pdfToImageFormat = it) },
-            onPdfToImageDpiChange = { uiState = uiState.copy(pdfToImageDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
+            onCompressImageOnlyChange = { markOutputDirty(); uiState = uiState.copy(compressImageOnly = it) },
+            onCompressQualityChange = { markOutputDirty(); uiState = uiState.copy(compressQuality = it) },
+            onCompressTargetMbChange = { markOutputDirty(); uiState = uiState.copy(compressTargetMbText = it) },
+            onPdfToImageFormatChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageFormat = it) },
+            onPdfToImageDpiChange = { markOutputDirty(); uiState = uiState.copy(pdfToImageDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
             onPdfToImagePageScopeChange = { scope ->
+                markOutputDirty()
                 uiState = uiState.copy(
                     pdfToImagePageScope = scope,
                     pdfToImageSelectedPages = if (scope == PdfToImagePageScope.MANUAL && uiState.pdfToImageSelectedPages.isEmpty()) {
@@ -328,6 +345,7 @@ class PdfQuickToolController(
                 )
             },
             onPdfToImagePageRangesTextChange = { raw ->
+                markOutputDirty()
                 val parsed = PdfPageSequenceParser.parse(raw, primaryDocPages)
                 uiState = uiState.copy(
                     pdfToImagePageRangesText = raw,
@@ -335,6 +353,7 @@ class PdfQuickToolController(
                 )
             },
             onPdfToImageTogglePage = { p ->
+                markOutputDirty()
                 val next = uiState.pdfToImageSelectedPages.toMutableSet().apply { if (!add(p)) remove(p) }
                 uiState = uiState.copy(
                     pdfToImageSelectedPages = next,
@@ -342,12 +361,13 @@ class PdfQuickToolController(
                 )
             },
             onPdfToImageSelectPreset = { next ->
+                markOutputDirty()
                 uiState = uiState.copy(
                     pdfToImageSelectedPages = next,
                     pdfToImagePageRangesText = next.sorted().joinToString(", "),
                 )
             },
-            onPdfToImagePackagingChange = { uiState = uiState.copy(pdfToImagePackaging = it) },
+            onPdfToImagePackagingChange = { markOutputDirty(); uiState = uiState.copy(pdfToImagePackaging = it) },
             onPdfToImageSizeModeChange = { mode ->
                 val defaultDims = if (mode == PdfToImageSizeMode.CUSTOM_PX &&
                     uiState.pdfToImageWidthText.isBlank() && uiState.pdfToImageHeightText.isBlank() &&
@@ -371,13 +391,14 @@ class PdfQuickToolController(
             onPdfToImageWidthTextChange = { uiState = uiState.copy(pdfToImageWidthText = it) },
             onPdfToImageHeightTextChange = { uiState = uiState.copy(pdfToImageHeightText = it) },
             onPdfToImageKeepAspectChange = { uiState = uiState.copy(pdfToImageKeepAspect = it) },
-            onRotateAngleChange = { uiState = uiState.copy(rotateAngle = it) },
-            onRotateTogglePage = { p -> toggleInSet(uiState.rotateSelectedPages, p) { uiState = uiState.copy(rotateSelectedPages = it) } },
-            onRotateSelectPreset = { uiState = uiState.copy(rotateSelectedPages = it) },
-            onDeleteTogglePage = { p -> toggleInSet(uiState.deletedPages, p) { uiState = uiState.copy(deletedPages = it) } },
-            onDeleteSelectPreset = { uiState = uiState.copy(deletedPages = it) },
+            onRotateAngleChange = { markOutputDirty(); uiState = uiState.copy(rotateAngle = it) },
+            onRotateTogglePage = { p -> markOutputDirty(); toggleInSet(uiState.rotateSelectedPages, p) { uiState = uiState.copy(rotateSelectedPages = it) } },
+            onRotateSelectPreset = { markOutputDirty(); uiState = uiState.copy(rotateSelectedPages = it) },
+            onDeleteTogglePage = { p -> markOutputDirty(); toggleInSet(uiState.deletedPages, p) { uiState = uiState.copy(deletedPages = it) } },
+            onDeleteSelectPreset = { markOutputDirty(); uiState = uiState.copy(deletedPages = it) },
             onReorderModeChange = change@{ mode ->
                 if (uiState.reorderMode == ReorderMode.MANUAL && !applyManualPageOrder()) return@change
+                markOutputDirty()
                 uiState = uiState.copy(
                     reorderMode = mode,
                     manualOrderText = if (mode == ReorderMode.MANUAL && uiState.manualOrderText.isBlank()) {
@@ -385,40 +406,44 @@ class PdfQuickToolController(
                     } else uiState.manualOrderText,
                 )
             },
-            onMovePageOrder = ::movePageOrder,
+            onMovePageOrder = { from, to -> markOutputDirty(); movePageOrder(from, to) },
             onManualOrderTextChange = { uiState = uiState.copy(manualOrderText = it) },
-            onApplyManualOrder = { applyManualPageOrder() },
+            onApplyManualOrder = { markOutputDirty(); applyManualPageOrder() },
             onReversePageOrder = {
+                markOutputDirty()
                 val rev = currentPageOrder().reversed()
                 uiState = uiState.copy(pageOrder = rev, manualOrderText = rev.joinToString(" > "))
             },
             onResetPageOrder = {
+                markOutputDirty()
                 val base = (1..primaryDocPages).toList()
                 uiState = uiState.copy(pageOrder = base, manualOrderText = base.joinToString(" > "))
             },
             onReorderPresetOdd = {
+                markOutputDirty()
                 val odd = PdfPagePreset.ODD.first(primaryDocPages)
                 uiState = uiState.copy(pageOrder = odd, manualOrderText = odd.joinToString(" > "))
             },
             onReorderPresetEven = {
+                markOutputDirty()
                 val even = PdfPagePreset.EVEN.first(primaryDocPages)
                 uiState = uiState.copy(pageOrder = even, manualOrderText = even.joinToString(" > "))
             },
-            onLockPasswordChange = { uiState = uiState.copy(lockPassword = it) },
-            onLockOwnerPasswordChange = { uiState = uiState.copy(lockOwnerPassword = it) },
-            onLockAllowPrintChange = { uiState = uiState.copy(lockAllowPrint = it) },
-            onLockAllowCopyChange = { uiState = uiState.copy(lockAllowCopy = it) },
-            onLockAllowFillFormsChange = { uiState = uiState.copy(lockAllowFillForms = it) },
-            onLockAllowModifyChange = { uiState = uiState.copy(lockAllowModify = it) },
-            onLockAllowAnnotateChange = { uiState = uiState.copy(lockAllowAnnotate = it) },
-            onLockKeyLengthChange = { uiState = uiState.copy(lockKeyLength = it) },
-            onMetaTitleChange = { uiState = uiState.copy(metaTitle = it) },
-            onMetaAuthorChange = { uiState = uiState.copy(metaAuthor = it) },
-            onMetaSubjectChange = { uiState = uiState.copy(metaSubject = it) },
-            onMetaKeywordsChange = { uiState = uiState.copy(metaKeywords = it) },
-            onMetaCreatorChange = { uiState = uiState.copy(metaCreator = it) },
-            onMetaProducerChange = { uiState = uiState.copy(metaProducer = it) },
-            onStripAllMetadata = ::stripAllMetadata,
+            onLockPasswordChange = { markOutputDirty(); uiState = uiState.copy(lockPassword = it) },
+            onLockOwnerPasswordChange = { markOutputDirty(); uiState = uiState.copy(lockOwnerPassword = it) },
+            onLockAllowPrintChange = { markOutputDirty(); uiState = uiState.copy(lockAllowPrint = it) },
+            onLockAllowCopyChange = { markOutputDirty(); uiState = uiState.copy(lockAllowCopy = it) },
+            onLockAllowFillFormsChange = { markOutputDirty(); uiState = uiState.copy(lockAllowFillForms = it) },
+            onLockAllowModifyChange = { markOutputDirty(); uiState = uiState.copy(lockAllowModify = it) },
+            onLockAllowAnnotateChange = { markOutputDirty(); uiState = uiState.copy(lockAllowAnnotate = it) },
+            onLockKeyLengthChange = { markOutputDirty(); uiState = uiState.copy(lockKeyLength = it) },
+            onMetaTitleChange = { markOutputDirty(); uiState = uiState.copy(metaTitle = it) },
+            onMetaAuthorChange = { markOutputDirty(); uiState = uiState.copy(metaAuthor = it) },
+            onMetaSubjectChange = { markOutputDirty(); uiState = uiState.copy(metaSubject = it) },
+            onMetaKeywordsChange = { markOutputDirty(); uiState = uiState.copy(metaKeywords = it) },
+            onMetaCreatorChange = { markOutputDirty(); uiState = uiState.copy(metaCreator = it) },
+            onMetaProducerChange = { markOutputDirty(); uiState = uiState.copy(metaProducer = it) },
+            onStripAllMetadata = { markOutputDirty(); stripAllMetadata() },
             onHtmlInputChange = {
                 if (it != uiState.htmlInput) {
                     invalidateHtmlExport()

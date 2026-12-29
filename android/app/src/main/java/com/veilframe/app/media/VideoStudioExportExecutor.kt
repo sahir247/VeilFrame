@@ -117,11 +117,20 @@ internal fun VideoStudioController.handleShareResult() {
 private fun VideoStudioController.prepareVideoBatchZip(onReady: (File) -> Unit) {
     val files = lastResultFiles.filter { it.isFile && it.length() > 0L }
     val dir = lastResultDir ?: return
-    val existingZip = lastResultZipFile?.takeIf { it.isFile && it.length() > 0L }
+    val expectedNames = files.map { it.name }.toSet()
+    val existingZip = lastResultZipFile?.takeIf { zip ->
+        zip.isFile && zip.length() > 0L && runCatching {
+            java.util.zip.ZipFile(zip).use { zf ->
+                zf.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toSet() == expectedNames
+            }
+        }.getOrDefault(false)
+    }
     if (existingZip != null) {
         onReady(existingZip)
         return
     }
+    // Invalidate stale cached ZIP when remaining file membership changed (S02).
+    lastResultZipFile = null
     if (files.size < 2) return
     val generation = activeGeneration
     uiState = uiState.copy(isProcessing = true, processingStatus = "Creating verified ZIP archive…")
@@ -201,6 +210,7 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                     if (!released && generation == activeGeneration) {
                         val savedSet = savedItems.mapTo(mutableSetOf()) { it.first }
                         lastResultFiles = files.filterNot { it in savedSet }
+                        lastResultZipFile = null
                         actualStatsCache = "Cancelled after saving ${savedItems.size} of ${files.size} file(s) to $destName. Remaining: ${lastResultFiles.size}"
                         syncUiState()
                     }
@@ -214,8 +224,9 @@ private fun VideoStudioController.saveVideoBatchSeparately(files: List<File>, de
                 if (released || generation != activeGeneration) return@withContext
                 uiState = uiState.copy(isProcessing = false, processingStatus = "")
                 if (savedItems.isNotEmpty()) {
-                    // S02: Retain only unsaved files for retry and visibly report partial success.
+                    // S02: Retain only unsaved files for retry and invalidate any stale batch ZIP.
                     lastResultFiles = remaining
+                    lastResultZipFile = null
                     val summary = "Saved ${savedItems.size} of ${files.size} file(s) to $destName; ${remaining.size} remaining (tap Save to retry remaining)."
                     actualStatsCache = summary
                     syncUiState()

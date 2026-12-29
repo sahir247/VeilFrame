@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from verify_pr47_artifacts import require, verify_pdf, verify_bundle, read_pdf
+from verify_pr47_artifacts import require, verify_pdf, verify_pdf_appearance, verify_bundle, read_pdf
 
 
 def verify(directory):
@@ -15,6 +15,7 @@ def verify(directory):
     require(root["/Names"]["/Custom"]["/Names"][1].get_object()["/S"] == "/JavaScript",
             "script fixture absent")
     pdf = verify_pdf(result, source, metadata=True, scripts=True, attachments=True, flattened=True)
+    appearance = verify_pdf_appearance(result, source)
     saved = read_pdf(result)
     require("Public annotation" in saved.pages[0].extract_text(), "flattened public text missing")
     pairs = saved.trailer["/Root"]["/Names"]["/Custom"]["/Names"]
@@ -34,7 +35,7 @@ def verify(directory):
         require("お誕生日おめでとう বাংলা 😀" in content, "public Unicode content changed")
         require("VF_SYNTHETIC_TOKEN_47" not in content and "[REDACTED_SECRET]" in content,
                 "synthetic credential not masked")
-    return {"pdf": pdf, "bundles": bundles, "scope": "synthetic JVM production-engine outputs only"}
+    return {"pdf": pdf, "pdf_appearance": appearance, "bundles": bundles, "scope": "synthetic JVM production-engine outputs only"}
 
 
 if __name__ == "__main__":

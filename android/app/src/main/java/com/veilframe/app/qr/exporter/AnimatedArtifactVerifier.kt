@@ -52,7 +52,10 @@ internal object AnimatedArtifactVerifier {
                 require(limit > 0 && artifact.isFile && artifact.length() > 0) { "Invalid encoded animation" }
                 val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "qr_verify_").toFile()
                 directory = scratch
-                val required = (limit + 1L) * (design.outputSize.toLong() * design.outputSize * 5 + 64 * 1024)
+                // Q02: Match preflight frame budget (plus retained encoded artifact bytes) instead of always reserving max limit.
+                val budgetFrames = expectedFrameCount?.coerceIn(1, limit) ?: limit
+                val required = artifact.length() +
+                    (budgetFrames + 1L) * (design.outputSize.toLong() * design.outputSize * 5L + 64L * 1024L)
                 require(scratch.usableSpace >= required) { "Not enough temporary storage for full animation verification" }
                 currentCoroutineContext().ensureActive()
                 // Preserve native frame rate, dimensions and order. Decode one

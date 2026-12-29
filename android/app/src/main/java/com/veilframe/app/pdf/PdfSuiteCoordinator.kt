@@ -103,12 +103,15 @@ class PdfSuiteCoordinator(
         ticketId: String?,
         destination: Uri?,
         fallbackSuccessMessage: String,
+        onCompleteWithRevision: ((Boolean, Long?) -> Unit)? = null,
         onComplete: ((Boolean) -> Unit)? = null,
     ) {
-        val ticket = ticketId?.let { PdfPendingSaveStore.consume(activity, it, deleteFile = false) }
-            ?: PdfPendingSaveStore.latestForTool(activity, tool)?.also {
-                PdfPendingSaveStore.consume(activity, it.id, deleteFile = false)
-            }
+        // S03/S04: Only match the exact request ID when provided; never fall back to a newer ticket.
+        val ticket = if (!ticketId.isNullOrBlank()) {
+            PdfPendingSaveStore.peek(activity, ticketId)
+        } else {
+            PdfPendingSaveStore.latestForTool(activity, tool)
+        }
         if (ticket == null) {
             if (destination != null) {
                 Toast.makeText(
@@ -117,49 +120,57 @@ class PdfSuiteCoordinator(
                     Toast.LENGTH_LONG,
                 ).show()
             }
+            onCompleteWithRevision?.invoke(false, null)
             onComplete?.invoke(false)
             return
         }
-        val file = File(ticket.filePath)
         val message = ticket.successMessage.ifBlank { fallbackSuccessMessage }
-        savePendingFile(file, destination, message, onComplete)
+        savePendingTicket(ticket, destination, message) { verified ->
+            onCompleteWithRevision?.invoke(verified, ticket.revision)
+            onComplete?.invoke(verified)
+        }
     }
 
     /**
      * Stream staged output to destination, verify length and SHA-256 readback where supported,
-     * and keep a retryable staged copy if writing or verification fails (S03).
+     * and keep the indexed retry ticket until verified success, explicit cancel, or expiry (S03/S04).
      */
-    private fun savePendingFile(
-        file: File,
+    private fun savePendingTicket(
+        ticket: PdfPendingSaveStore.Ticket,
         destination: Uri?,
         successMessage: String,
         onComplete: ((Boolean) -> Unit)? = null,
     ) {
         if (destination == null) {
-            file.delete()
+            PdfPendingSaveStore.consume(activity, ticket.id, deleteFile = true)
             onComplete?.invoke(false)
             return
         }
         scope.launch(Dispatchers.IO) {
-            var successful = false
             var verified = false
             try {
+                if (!PdfPendingSaveStore.verifyStagedFile(ticket)) {
+                    PdfPendingSaveStore.consume(activity, ticket.id, deleteFile = true)
+                    throw java.io.IOException("Staged export failed integrity check; please export again.")
+                }
+                val file = File(ticket.filePath)
                 val result = PdfFileExport.writeAndVerify(
                     file = file,
                     contentResolver = activity.contentResolver,
                     destination = destination,
                     deleteOnVerified = true,
                 )
-                successful = true
-                verified = result is PdfFileExport.VerifiedWriteResult.Verified
                 val toastText = when (result) {
-                    is PdfFileExport.VerifiedWriteResult.Verified -> successMessage
-                    is PdfFileExport.VerifiedWriteResult.Unverified ->
-                        "$successMessage (unverified: ${result.reason}). Please verify the saved file."
-                }
-                if (!verified) {
-                    // Keep retryable stage for bounded expiry when provider denied readback.
-                    PdfPendingSaveStore.pruneExpired(activity)
+                    is PdfFileExport.VerifiedWriteResult.Verified -> {
+                        verified = true
+                        PdfPendingSaveStore.consume(activity, ticket.id, deleteFile = false)
+                        successMessage
+                    }
+                    is PdfFileExport.VerifiedWriteResult.Unverified -> {
+                        // Keep ticket indexed in tickets.json until verified or expired.
+                        PdfPendingSaveStore.pruneExpired(activity)
+                        "$successMessage — unverified (${result.reason}). A retry copy was retained."
+                    }
                 }
                 withContext(Dispatchers.Main) {
                     Toast.makeText(activity, toastText, Toast.LENGTH_LONG).show()
@@ -167,7 +178,7 @@ class PdfSuiteCoordinator(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                // Keep retryable staged copy on write/verification failure instead of deleting it.
+                // Keep ticket indexed and staged copy on disk for retry.
                 withContext(Dispatchers.Main) {
                     Toast.makeText(
                         activity,
@@ -177,7 +188,7 @@ class PdfSuiteCoordinator(
                 }
             } finally {
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
-                    onComplete?.invoke(successful)
+                    onComplete?.invoke(verified)
                 }
             }
         }
@@ -310,9 +321,15 @@ class PdfSuiteCoordinator(
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
             val id = pendingQuickToolTicketId
             pendingQuickToolTicketId = null
-            completeTicketSave("quick_tool", id, destUri, "Processed PDF saved") { success ->
-                if (::quickToolController.isInitialized) quickToolController.onSaveResult(success)
-            }
+            completeTicketSave(
+                tool = "quick_tool",
+                ticketId = id,
+                destination = destUri,
+                fallbackSuccessMessage = "Processed PDF saved",
+                onCompleteWithRevision = { success, rev ->
+                    if (::quickToolController.isInitialized) quickToolController.onSaveResult(success, rev)
+                },
+            )
         }
 
     fun initPdfStudio(composeView: ComposeView) {
@@ -519,6 +536,7 @@ class PdfSuiteCoordinator(
                     successMessage = "Processed PDF saved",
                     launcher = quickToolSaveLauncher,
                     onTicketId = { pendingQuickToolTicketId = it },
+                    revision = quickToolController.currentEditRevision,
                 )
             },
             onSaveFileFromDiskRequest = { file, fileName ->
@@ -535,6 +553,7 @@ class PdfSuiteCoordinator(
                     successMessage = "Processed PDF saved",
                     launcher = quickToolSaveLauncher,
                     onTicketId = { pendingQuickToolTicketId = it },
+                    revision = quickToolController.currentEditRevision,
                 )
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }

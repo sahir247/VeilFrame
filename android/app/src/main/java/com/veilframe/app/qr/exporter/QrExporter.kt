@@ -133,9 +133,17 @@ object QrExporter {
 
     private suspend fun validateEncodedAnimation(
         context: Context, file: File, matrix: QrMatrix,
-        design: QrDesign, content: String
+        design: QrDesign, content: String,
+        expectedFrameCount: Int? = null,
     ): QrError? {
-        val report = AnimatedArtifactVerifier.verify(context, file, matrix, design, content)
+        val report = AnimatedArtifactVerifier.verify(
+            context = context,
+            artifact = file,
+            matrix = matrix,
+            design = design,
+            expectedContent = content,
+            expectedFrameCount = expectedFrameCount,
+        )
         if (report.isAllFramesScanReady) return null
         val reason = report.failureReasons.firstOrNull() ?: "Encoded animation failed strict verification"
         // A missing decoder, corrupt stream or full scratch volume cannot be fixed by changing
@@ -424,6 +432,12 @@ object QrExporter {
                 return QrError.Rendering.SvgRenderFailed(t.message ?: "SVG generation failed", t)
             }
             return validateSvgScanability(staticSvg, design, matrix, expectedContent)
+        }
+        // Q04: Reject dual-track animations whose full LCM cycle exceeds the verified sequence budget.
+        if (!AnimatedQrGenerator.isAnimationCycleFullyCovered(design)) {
+            return QrError.Animation.InvalidTimeline(
+                "Combined image and logo animation cycle exceeds verification limit; match durations or reduce frames."
+            )
         }
 
         // Q04: Validate every composed (image + logo) state across the reconciled timeline.
@@ -1218,7 +1232,7 @@ object QrExporter {
                 val artifact = File.createTempFile("qr_verify_gif_", ".gif", context.cacheDir)
                 try {
                     artifact.writeBytes(gifBytes)
-                    val error = validateEncodedAnimation(context, artifact, matrix, effectiveDesign, content)
+                    val error = validateEncodedAnimation(context, artifact, matrix, effectiveDesign, content, frames.size)
                     if (error != null) QrOutputResult.Failure(error) else saveGifTyped(context, gifBytes)
                 } finally {
                     artifact.delete()
@@ -1244,7 +1258,7 @@ object QrExporter {
                     if (apngResult is QrOutputResult.Failure) {
                         return QrOutputResult.Failure(apngResult.error)
                     }
-                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content)
+                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size)
                     if (error != null) QrOutputResult.Failure(error) else saveApngTyped(context, tempFile)
                 } finally {
                     tempFile.delete()
@@ -1270,7 +1284,7 @@ object QrExporter {
                     if (vidResult is QrOutputResult.Failure) {
                         return QrOutputResult.Failure(vidResult.error)
                     }
-                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content)
+                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size)
                     if (error != null) QrOutputResult.Failure(error) else saveVideoTyped(context, tempFile)
                 } finally {
                     tempFile.delete()

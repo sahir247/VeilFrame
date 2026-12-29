@@ -307,16 +307,16 @@ class Step5AnimatedSvgApiSanitizationTest {
         val outputFile = java.io.File(tempDir, "out.png")
         try {
             val cmd = AnimatedQrGenerator.buildApngFfmpegCommand(frames, tempDir, outputFile, fps = 15, loops = 0)
-            assertTrue("Variable-duration APNG command must use concat demuxer", cmd.contains("-f concat"))
-            assertTrue("Variable-duration APNG command must set -safe 0", cmd.contains("-safe 0"))
-            assertTrue("Variable-duration APNG command must reference input.txt", cmd.contains("input.txt"))
+            assertTrue("Variable-duration APNG command must use -framerate 1000", cmd.contains("-framerate 1000"))
+            assertTrue("Variable-duration APNG command must use -filter_script:v", cmd.contains("-filter_script:v"))
+            assertFalse("Variable-duration APNG command must NOT use legacy concat demuxer", cmd.contains("-f concat"))
             assertTrue("Variable-duration APNG command must output apng format", cmd.contains("-f apng"))
             assertTrue("Variable-duration APNG command must set -plays 0", cmd.contains("-plays 0"))
-            val concatFile = java.io.File(tempDir, "input.txt")
-            assertTrue("ffconcat file must exist for variable timing", concatFile.exists())
-            val concatContent = concatFile.readText()
-            assertTrue("ffconcat must contain duration 0.1000 for 100ms frame", concatContent.contains("duration 0.1000"))
-            assertTrue("ffconcat must contain duration 0.9000 for 900ms frame", concatContent.contains("duration 0.9000"))
+            val scriptFile = java.io.File(tempDir, "apng_pts.txt")
+            assertTrue("apng_pts.txt must exist for variable timing", scriptFile.exists())
+            val scriptContent = scriptFile.readText()
+            assertTrue("Filter script must preserve exact ms timestamps",
+                scriptContent.contains("if(eq(N,0),0,if(eq(N,1),100,1000))"))
         } finally {
             tempDir.deleteRecursively()
         }
@@ -340,7 +340,7 @@ class Step5AnimatedSvgApiSanitizationTest {
             val cmd = AnimatedQrGenerator.buildApngFfmpegCommand(frames, tempDir, outputFile, fps = 15, loops = 0)
             assertFalse("Uniform-duration APNG command must NOT use concat demuxer", cmd.contains("-f concat"))
             assertTrue("Uniform-duration APNG command must use -framerate flag", cmd.contains("-framerate"))
-            assertTrue("Uniform-duration APNG must derive effective framerate 2 from 500ms", cmd.contains("-framerate 2"))
+            assertTrue("Uniform-duration APNG must derive exact rational framerate 1000/500", cmd.contains("-framerate 1000/500"))
             assertTrue("Uniform-duration APNG command must output apng format", cmd.contains("-f apng"))
             assertTrue("Uniform-duration APNG command must use frame%04d pattern", cmd.contains("frame_%04d.png"))
         } finally {

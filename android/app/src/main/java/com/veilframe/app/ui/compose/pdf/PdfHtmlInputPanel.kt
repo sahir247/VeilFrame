@@ -7,15 +7,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import com.veilframe.app.R
 import com.veilframe.app.html.HtmlDocument
 import com.veilframe.app.html.HtmlFileSetup
+import com.veilframe.app.html.HtmlSetupStep
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.veilframe.app.html.HtmlViewerPane
+
+/** Retains provisional HTML setup state across configuration changes in PDF Studio (H03). */
+internal class PdfHtmlSetupRetentionViewModel : ViewModel() {
+    var original: HtmlDocument? = null
+    var provisionalDoc: HtmlDocument? = null
+    var provisionalStep: HtmlSetupStep? = null
+
+    fun retain(orig: HtmlDocument, doc: HtmlDocument, step: HtmlSetupStep) {
+        original = orig
+        provisionalDoc = doc
+        provisionalStep = step
+    }
+
+    fun clear() {
+        original = null
+        provisionalDoc = null
+        provisionalStep = null
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -23,10 +49,33 @@ internal fun PdfHtmlInputPanel(state: PdfQuickToolUiState, cb: PdfQuickToolCallb
     val file = state.htmlFile
     val editable = !state.isExecuting && !state.htmlLoading && state.htmlSetup == null
     var viewer by remember(file) { mutableStateOf<HtmlDocument?>(null) }
+    val context = LocalContext.current
+    val owner = remember(context) {
+        generateSequence<Context>(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<ViewModelStoreOwner>()
+            .firstOrNull()
+    }
+    val setupSession = remember(owner) {
+        owner?.let { ViewModelProvider(it)[PdfHtmlSetupRetentionViewModel::class.java] }
+            ?: PdfHtmlSetupRetentionViewModel()
+    }
     if (file != null && state.htmlSetup != null) {
-        HtmlFileSetup(file, forceFiles = state.htmlSetup == HtmlSetupReason.MANAGE,
-            onCancel = { cb.onHtmlSetupDone(file, null, null) },
-            onReady = { page, network -> cb.onHtmlSetupDone(file, page, network) })
+        val matchesOriginal = setupSession.original?.sourceUri == file.sourceUri && setupSession.original?.name == file.name
+        HtmlFileSetup(
+            original = file,
+            forceFiles = state.htmlSetup == HtmlSetupReason.MANAGE,
+            retainedDocument = if (matchesOriginal) setupSession.provisionalDoc else null,
+            retainedStep = if (matchesOriginal) setupSession.provisionalStep else null,
+            onRetainState = { doc, step -> setupSession.retain(file, doc, step) },
+            onCancel = {
+                setupSession.clear()
+                cb.onHtmlSetupDone(file, null, null)
+            },
+            onReady = { page, network ->
+                setupSession.clear()
+                cb.onHtmlSetupDone(file, page, network)
+            },
+        )
     }
     val networkNeeded by produceState(false, file, state.htmlInput) {
         value = file?.cachedNetworkInfo?.needed == true

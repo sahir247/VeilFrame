@@ -77,6 +77,7 @@ object WhatsappStatusCommandBuilder {
         preset: String? = null,
         x264Params: String? = null,
         isMuted: Boolean = false,
+        audioOutputMap: String? = null,
         trimStartSec: Double = 0.0,
         trimDurationSec: Double = 0.0,
         threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
@@ -123,7 +124,7 @@ object WhatsappStatusCommandBuilder {
             args.add("-an")
         } else {
             args.add("-map")
-            args.add("0:a?")
+            args.add(audioOutputMap ?: "0:a?")
             args.add("-c:a")
             args.add("aac")
             args.add("-ar")

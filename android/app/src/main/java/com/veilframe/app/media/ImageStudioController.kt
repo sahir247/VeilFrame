@@ -60,6 +60,7 @@ data class StudioImageItem(
     val origWidth: Int,
     val origHeight: Int,
     var previewBitmap: Bitmap? = null,
+    var piiCoverageNote: String? = null,
     val editState: ImageEditState = ImageEditState(),
 )
 
@@ -761,7 +762,8 @@ class ImageStudioController(
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
                     if (!current()) return@withContext
-                    // S08: Retain coverage/truncation notice per image rather than only a transient toast.
+                    // S08: Retain coverage/truncation notice per image item rather than a shared transient field.
+                    item.piiCoverageNote = summary.coverageNote
                     summary.coverageNote?.let { note ->
                         uiState = uiState.copy(actualStatsText = note)
                     }
@@ -872,33 +874,56 @@ class ImageStudioController(
                     Toast.makeText(activity, "No targets selected for redaction", Toast.LENGTH_SHORT).show()
                     return@showItemSelectionDialog
                 }
-                pushUndoSnapshot()
-                // S07: Preserve existing redactions by default; only replace when user explicitly checks Replace.
-                val finalDetections = if (replaceExisting || editState.piiDetections.isEmpty()) {
-                    selectedDetections
-                } else {
-                    ImagePiiRegionScanner.mergeRegionDetections(editState.piiDetections + selectedDetections)
+                val applySelection = { styleToApply: PiiRedactionStyle ->
+                    pushUndoSnapshot()
+                    // S07: Preserve existing redactions by default; only replace when user explicitly checks Replace.
+                    val finalDetections = if (replaceExisting || editState.piiDetections.isEmpty()) {
+                        selectedDetections
+                    } else {
+                        ImagePiiRegionScanner.mergeRegionDetections(editState.piiDetections + selectedDetections)
+                    }
+                    editState.piiDetections = finalDetections
+                    editState.piiRedactionStyle = styleToApply
+                    refreshPreview()
+                    val modeDesc = if (replaceExisting && priorCount > 0) {
+                        "Replaced $priorCount prior mask(s) with ${selectedDetections.size} selected target(s)."
+                    } else if (priorCount > 0) {
+                        "Preserved existing masks; ${finalDetections.size} total active redaction target(s)."
+                    } else {
+                        "Selected ${selectedDetections.size} redaction targets."
+                    }
+                    val statusSuffix = if (styleToApply.isForensicLayerC) {
+                        "Solid redaction applied; inspect the exported image. Detection is not a privacy guarantee."
+                    } else {
+                        "Visual obfuscation (${styleToApply.label}); original details may remain recoverable."
+                    }
+                    Toast.makeText(
+                        activity,
+                        "$modeDesc\n$statusSuffix",
+                        Toast.LENGTH_LONG,
+                    ).show()
                 }
-                editState.piiDetections = finalDetections
-                editState.piiRedactionStyle = chosenStyle
-                refreshPreview()
-                val modeDesc = if (replaceExisting && priorCount > 0) {
-                    "Replaced $priorCount prior mask(s) with ${selectedDetections.size} selected target(s)."
-                } else if (priorCount > 0) {
-                    "Preserved existing masks; ${finalDetections.size} total active redaction target(s)."
+                val wouldDowngradeSolid = priorCount > 0 &&
+                    !replaceExisting &&
+                    editState.piiRedactionStyle.isForensicLayerC &&
+                    !chosenStyle.isForensicLayerC
+                if (wouldDowngradeSolid) {
+                    showVfConfirmDialog(
+                        activity = activity,
+                        title = "Downgrade solid redaction masks?",
+                        message = "Existing $priorCount mask(s) use solid redaction. Switching to ${chosenStyle.label} applies visual obfuscation to ALL masks, and details may remain recoverable.",
+                        confirmLabel = "Downgrade all to ${chosenStyle.label}",
+                        cancelLabel = "Keep solid masks",
+                        onConfirm = {
+                            if (isCurrent()) applySelection(chosenStyle)
+                        },
+                        onCancel = {
+                            if (isCurrent()) applySelection(editState.piiRedactionStyle)
+                        },
+                    )
                 } else {
-                    "Selected ${selectedDetections.size} redaction targets."
+                    applySelection(chosenStyle)
                 }
-                val statusSuffix = if (chosenStyle.isForensicLayerC) {
-                    "Solid redaction applied; inspect the exported image. Detection is not a privacy guarantee."
-                } else {
-                    "Visual obfuscation (${chosenStyle.label}); original details may remain recoverable."
-                }
-                Toast.makeText(
-                    activity,
-                    "$modeDesc\n$statusSuffix",
-                    Toast.LENGTH_LONG,
-                ).show()
             },
             onClear = {
                 if (!isCurrent()) return@showItemSelectionDialog
@@ -1331,10 +1356,17 @@ class ImageStudioController(
                         } else {
                             "${formatBytes(totalCompressedBytes)} ($total compressed • last preview)"
                         }
-                        val stats = if (total > 1) {
+                        val baseStats = if (total > 1) {
                             "Compressed $successCount of $total images • $delta • Tap Save or Share"
                         } else {
                             "Processed $successCount of $total • Exported $exportedCount • $delta"
+                        }
+                        // S08: Preserve per-item PII coverage/incomplete-scan warnings across export completion.
+                        val coverageWarnings = itemsToProcess.mapNotNull { it.piiCoverageNote }.distinct()
+                        val stats = if (coverageWarnings.isNotEmpty()) {
+                            "$baseStats\n${coverageWarnings.joinToString(" • ")}"
+                        } else {
+                            baseStats
                         }
                         uiState = uiState.copy(
                             isProcessing = false,

@@ -10,6 +10,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.veilframe.app.R
@@ -43,9 +44,11 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
     val scope = rememberCoroutineScope()
     var pending by remember(document) { mutableStateOf<ByteArray?>(null) }
     var busy by remember(document) { mutableStateOf(false) }
-    // S04: Stable registry key + disk-backed staged ticket survives rotation/recreation.
-    val ticketTool = remember(document) { "html_img_${document.stem.hashCode()}" }
-    val key = remember(document) { "html-picture-$ticketTool" }
+    // S04: Collision-free per-request UUID + disk-backed staged ticket survives rotation/recreation.
+    val requestId = rememberSaveable(document.stem) { UUID.randomUUID().toString() }
+    val ticketTool = remember(requestId) { "html_img_$requestId" }
+    val key = remember(requestId) { "html-picture-$requestId" }
+    var activeTicketId by rememberSaveable(requestId) { mutableStateOf<String?>(null) }
     var picker by remember(key) { mutableStateOf<ActivityResultLauncher<String>?>(null) }
     fun message(id: Int) = Toast.makeText(context, id, Toast.LENGTH_SHORT).show()
 
@@ -54,12 +57,22 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
             .filterIsInstance<ActivityResultRegistryOwner>().firstOrNull()
         val launcher = owner?.activityResultRegistry?.register(key,
             ActivityResultContracts.CreateDocument("image/png")) { uri ->
-            val ticket = com.veilframe.app.pdf.PdfPendingSaveStore.latestForTool(context, ticketTool)
+            val ticket = activeTicketId?.let { com.veilframe.app.pdf.PdfPendingSaveStore.peek(context, it) }
+                ?: com.veilframe.app.pdf.PdfPendingSaveStore.latestForTool(context, ticketTool)
             val data = pending
             pending = null
             if (uri != null && ticket != null) {
                 scope.launch {
                     try {
+                        val validStage = withContext(Dispatchers.IO) {
+                            com.veilframe.app.pdf.PdfPendingSaveStore.verifyStagedFile(ticket)
+                        }
+                        if (!validStage) {
+                            com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, ticket.id, deleteFile = true)
+                            activeTicketId = null
+                            message(R.string.vf_html_png_error)
+                            return@launch
+                        }
                         val file = java.io.File(ticket.filePath)
                         val result = withContext(Dispatchers.IO) {
                             com.veilframe.app.pdf.PdfFileExport.writeAndVerify(
@@ -71,10 +84,17 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                         }
                         if (result is com.veilframe.app.pdf.PdfFileExport.VerifiedWriteResult.Verified) {
                             com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, ticket.id, deleteFile = false)
+                            activeTicketId = null
                             message(R.string.vf_html_saved_png)
                         } else {
-                            com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, ticket.id, deleteFile = true)
-                            message(R.string.vf_html_saved_png)
+                            // S03: Keep ticket indexed and report unverified outcome honestly.
+                            val reason = (result as? com.veilframe.app.pdf.PdfFileExport.VerifiedWriteResult.Unverified)?.reason
+                                ?: "readback unavailable"
+                            Toast.makeText(
+                                context,
+                                "Saved without verification ($reason). Retry copy retained.",
+                                Toast.LENGTH_LONG,
+                            ).show()
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -103,6 +123,8 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                 if (uri != null) {
                     Toast.makeText(context, "Pending image expired; please save again.", Toast.LENGTH_LONG).show()
                 }
+                activeTicketId?.let { com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, it, deleteFile = true) }
+                activeTicketId = null
                 com.veilframe.app.pdf.PdfPendingSaveStore.removeByTool(context, ticketTool, deleteFile = true)
                 busy = false
             }
@@ -118,22 +140,30 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
             confirmButton = {
                 TextButton(onClick = {
                     val data = pending ?: return@TextButton
-                    try {
-                        busy = true
-                        com.veilframe.app.pdf.PdfPendingSaveStore.stageBytes(
-                            context = context,
-                            tool = ticketTool,
-                            bytes = data,
-                            displayName = document.stem + ".png",
-                            mimeType = "image/png",
-                            successMessage = "Saved",
-                        )
-                        checkNotNull(picker).launch(document.stem + ".png")
-                    } catch (_: Exception) {
-                        com.veilframe.app.pdf.PdfPendingSaveStore.removeByTool(context, ticketTool, deleteFile = true)
-                        pending = null
-                        busy = false
-                        message(R.string.vf_html_png_error)
+                    busy = true
+                    scope.launch {
+                        try {
+                            val ticket = withContext(Dispatchers.IO) {
+                                com.veilframe.app.pdf.PdfPendingSaveStore.stageBytes(
+                                    context = context,
+                                    tool = ticketTool,
+                                    bytes = data,
+                                    displayName = document.stem + ".png",
+                                    mimeType = "image/png",
+                                    successMessage = "Saved",
+                                )
+                            }
+                            activeTicketId = ticket.id
+                            checkNotNull(picker).launch(document.stem + ".png")
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            com.veilframe.app.pdf.PdfPendingSaveStore.removeByTool(context, ticketTool, deleteFile = true)
+                            activeTicketId = null
+                            pending = null
+                            busy = false
+                            message(R.string.vf_html_png_error)
+                        }
                     }
                 }) { Text(stringResource(R.string.vf_html_save_png)) }
             },

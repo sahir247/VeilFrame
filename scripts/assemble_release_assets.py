@@ -52,8 +52,27 @@ def read_repo_versions(repo: Path) -> tuple[str, int]:
 def extract_notes_bullets(notes_path: Path | None, version: str) -> list[str]:
     if notes_path is None or not notes_path.is_file():
         return [f"VeilFrame {version} release"]
+    lines = notes_path.read_text(encoding="utf-8").splitlines()
+    heading_re = re.compile(
+        rf"^\s*#{{1,4}}\s+(?:VeilFrame\s+)?(?:v\.?\s*)?\[?{re.escape(version)}\]?(?:\b|\s|-|\)|$)",
+        re.IGNORECASE,
+    )
+    any_version_heading_re = re.compile(r"^\s*#{1,3}\s+(?:VeilFrame\s+)?v?\.?\s*\[?\d+\.\d+\.\d+")
+    start_idx = next((i for i, line in enumerate(lines) if heading_re.match(line)), None)
+    if start_idx is not None:
+        scoped: list[str] = []
+        for line in lines[start_idx + 1:]:
+            if re.match(r"^\s*#{1,2}\s+", line) and (
+                any_version_heading_re.match(line) or heading_re.match(line)
+            ):
+                break
+            scoped.append(line)
+        lines = scoped
+    elif any(any_version_heading_re.match(line) for line in lines):
+        return [f"VeilFrame {version} release"]
+
     bullets: list[str] = []
-    for raw_line in notes_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in lines:
         line = raw_line.strip()
         if line.startswith(("- ", "* ")):
             text = line[2:].strip()
@@ -223,6 +242,13 @@ def assemble(
 
 
 if __name__ == "__main__":
+    import sys
+
+    if __package__ in (None, ""):
+        repo_parent = str(Path(__file__).resolve().parent.parent)
+        if repo_parent not in sys.path:
+            sys.path.insert(0, repo_parent)
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-root", type=Path, required=True)
     parser.add_argument("--download-root", type=Path, required=True)

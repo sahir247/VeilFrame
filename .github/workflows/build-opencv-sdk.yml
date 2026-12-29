@@ -381,7 +381,7 @@ jobs:
             adb -s emulator-5554 shell head -n 3 /proc/meminfo
             adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r' | grep -qx x86_64 || ( echo "::error::Expected a native x86_64 Android guest"; exit 1 )
             ./gradlew :app:connectedDebugAndroidTest -PcvEmulatorX86=true -Pandroid.testInstrumentationRunnerArguments.package=com.veilframe.app.cv,com.veilframe.app.document,com.veilframe.app.ocr,com.veilframe.app.media.dialogs,com.veilframe.app.media.compression,com.veilframe.app.pdf,com.veilframe.app.pdf.operations,com.veilframe.app.navigation,com.veilframe.app.markdown,com.veilframe.app.ui,com.veilframe.app.service || ( status=$?; echo "=== Dumping native CV/preview instrumentation logcat ==="; timeout 20s adb -s emulator-5554 logcat -d -b crash || true; timeout 20s adb -s emulator-5554 logcat -d -s AndroidRuntime:E DEBUG:E libc:F lowmemorykiller:I VeilFrame.VeilNetJni:I | tail -n 100 || true; exit "$status" )
-            python3 scripts/android_test_inventory.py --root app/src/androidTest/java --verify-xml-dir app/build/outputs/androidTest-results/connected
+            python3 scripts/android_test_inventory.py --root app/src/androidTest/java --verify-xml-dir app/build/outputs/androidTest-results/connected --expected-tier emulator
 
       - name: Upload Connected Android Test Reports
         if: always()

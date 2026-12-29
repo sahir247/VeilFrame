@@ -340,7 +340,15 @@ class AppUpdateManager(
             var releaseAssetSha256 = ""
             var sha256SumsUrl = ""
 
-            if (assets != null) {
+            val tagMatches = identity == null ||
+                identity.tagName.isBlank() ||
+                releaseTagName.isBlank() ||
+                identity.tagName.equals(releaseTagName, ignoreCase = true)
+            if (!tagMatches) {
+                onLog?.invoke("[SEC] Refusing release assets from $releaseTagName: signed manifest targets ${identity?.tagName}.")
+            }
+
+            if (assets != null && tagMatches) {
                 for (i in 0 until assets.length()) {
                     val asset = assets.getJSONObject(i)
                     val name = asset.optString("name", "")

@@ -106,6 +106,26 @@ object WhatsappStatusFilterGraphBuilder {
     }
 
     /**
+     * Appends an audio speed-matching chain (`[0:a:0]<atempo>[aout]`) when audio is present
+     * and playback speed differs from 1.0x, keeping source audio and video duration locked.
+     */
+    fun appendAudioSpeedChain(
+        videoFilterGraph: String,
+        speed: Float,
+        includeAudioSpeed: Boolean,
+    ): Pair<String, String?> {
+        if (!includeAudioSpeed || kotlin.math.abs(speed - 1.0f) <= 0.01f || speed <= 0.1f) {
+            return videoFilterGraph to null
+        }
+        val tempoChain = com.veilframe.app.media.VideoProcessor.buildAtempoChain(speed)
+        if (tempoChain.isBlank()) {
+            return videoFilterGraph to null
+        }
+        val audioGraph = "[0:a:0]$tempoChain,asetpts=PTS-STARTPTS[aout]"
+        return "$videoFilterGraph;$audioGraph" to "[aout]"
+    }
+
+    /**
      * Builds the filter graph for Photo-to-Status (5-second 29.97 fps video).
      */
     fun buildPhotoStatusFilterGraph(resolution: WhatsappStatusResolution): String {

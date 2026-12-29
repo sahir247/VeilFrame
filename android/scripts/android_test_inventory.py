@@ -84,49 +84,119 @@ def verify_inventory(root: Path) -> dict[str, list[str]]:
     return tiers
 
 
-def _count_tests_in_xml(xml_path: Path) -> int:
+def _parse_junit_xml(xml_path: Path) -> tuple[int, int, int, int, set[str]]:
     raw = xml_path.read_bytes()
-    total = 0
+    executed = 0
+    skipped = 0
+    failures = 0
+    errors = 0
+    observed_classes: set[str] = set()
+    in_testcase = False
+    current_class = ""
+    current_skipped = False
+    current_failed = False
+    current_error = False
 
     def _start_element(name: str, attrs: dict[str, str]) -> None:
-        nonlocal total
-        if name == "testsuite":
-            total += int(attrs.get("tests", "0"))
+        nonlocal in_testcase, current_class, current_skipped, current_failed, current_error
+        if name == "testcase":
+            in_testcase = True
+            current_class = attrs.get("classname", "")
+            current_skipped = False
+            current_failed = False
+            current_error = False
+        elif in_testcase and name == "skipped":
+            current_skipped = True
+        elif in_testcase and name == "failure":
+            current_failed = True
+        elif in_testcase and name == "error":
+            current_error = True
+
+    def _end_element(name: str) -> None:
+        nonlocal in_testcase, executed, skipped, failures, errors
+        if name == "testcase" and in_testcase:
+            in_testcase = False
+            if current_skipped:
+                skipped += 1
+            else:
+                executed += 1
+                if current_class:
+                    observed_classes.add(current_class)
+            if current_failed:
+                failures += 1
+            if current_error:
+                errors += 1
 
     def _reject_dtd(*_args: object) -> None:
         raise SystemExit(f"Unsafe XML DTD/entity declaration rejected in {xml_path}")
 
     parser = xml.parsers.expat.ParserCreate()
     parser.StartElementHandler = _start_element
+    parser.EndElementHandler = _end_element
     parser.StartDoctypeDeclHandler = _reject_dtd
     parser.EntityDeclHandler = _reject_dtd
     parser.ExternalEntityRefHandler = _reject_dtd
     parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
     parser.Parse(raw, True)
-    return total
+    return executed, skipped, failures, errors, observed_classes
 
 
-def verify_xml_dir(xml_dir: Path) -> int:
+def _expected_classes_for_tier(root: Path, tier: str) -> set[str]:
+    expected: set[str] = set()
+    for rel, rel_tier in CLASSIFICATION.items():
+        if rel_tier == tier and (root / rel).is_file():
+            expected.add(rel.removesuffix(".kt").replace("/", "."))
+    return expected
+
+
+def verify_xml_dir(xml_dir: Path, expected_tier: str | None = None, root: Path | None = None) -> int:
     xml_files = sorted(xml_dir.rglob("*.xml"))
-    total_tests = 0
+    total_executed = 0
+    total_skipped = 0
+    total_failures = 0
+    total_errors = 0
+    observed_classes: set[str] = set()
     for xml_path in xml_files:
-        total_tests += _count_tests_in_xml(xml_path)
-    if total_tests <= 0:
-        raise SystemExit(f"Connected instrumentation produced 0 executed tests in {xml_dir}")
-    print(f"Verified {total_tests} executed connected instrumentation tests across {len(xml_files)} XML files.")
-    return total_tests
+        ex, sk, fa, er, classes = _parse_junit_xml(xml_path)
+        total_executed += ex
+        total_skipped += sk
+        total_failures += fa
+        total_errors += er
+        observed_classes |= classes
+    if total_failures > 0 or total_errors > 0:
+        raise SystemExit(
+            f"Connected instrumentation reported failures={total_failures}, errors={total_errors} in {xml_dir}"
+        )
+    if total_executed <= 0:
+        raise SystemExit(
+            f"Connected instrumentation produced 0 executed tests (skipped={total_skipped}) in {xml_dir}"
+        )
+    if expected_tier and root is not None:
+        expected_classes = _expected_classes_for_tier(root, expected_tier)
+        missing = sorted(expected_classes - observed_classes)
+        if missing:
+            raise SystemExit(
+                f"Connected instrumentation missed expected {expected_tier} test classes: {missing}"
+            )
+    print(
+        f"Verified {total_executed} executed ({total_skipped} skipped, {total_failures} failed, "
+        f"{total_errors} errors) connected instrumentation tests across {len(xml_files)} XML files "
+        f"({len(observed_classes)} classes)."
+    )
+    return total_executed
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ANDROID_TEST_ROOT)
     parser.add_argument("--verify-xml-dir", type=Path)
+    parser.add_argument("--expected-tier")
     args = parser.parse_args()
     tiers = verify_inventory(args.root)
     for tier in sorted(tiers):
         print(f"{tier}: {len(tiers[tier])}")
     if args.verify_xml_dir is not None:
-        verify_xml_dir(args.verify_xml_dir)
+        verify_xml_dir(args.verify_xml_dir, expected_tier=args.expected_tier, root=args.root)
     return 0
 
 

@@ -88,4 +88,5 @@ The figures below were recorded before the later QR, viewer, runtime and scanner
 
 - [ ] Review [checks for the current PR revision](https://github.com/sahir247/VeilFrame/pull/47/checks). Check the Android ARM64 job, custom OpenCV SDK build and connected tests, dependency compatibility, the release pipeline and aggregate CodeQL separately. Skipped or superseded work supplies no passing result.
 - [ ] Exercise the hardware checks above and record the build revision, device, API and test results. The emulator cannot establish physical focus, Vulkan throughput or thermal behaviour.
+- [ ] Verify audio extraction and multi-track mixing across 0.5×, 1× and 2× playback speeds, general vs neural unblur behavior, and unverified/denied save retry recovery on hardware.
 - [ ] Verify the signed ARM64 package, optional downloads, upgrade from the last release, signed manifest and checksums. The checked-in [update manifest](../../android/update.json) remains on signed 2.3.1 until release automation publishes the successor.

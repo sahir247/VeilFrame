@@ -24,8 +24,10 @@
 ### Document Scanner, video and image tools
 
 - A stable camera submits the shot immediately. Otherwise focus and exposure can settle for up to 250 ms. If the camera still reports a problem, refocus and tap again. The shutter animates during capture and processing. The time limit covers the metering decision only.
-- Rotate pages left or right and hold to compare a scan with its original. Deep Unblur is optional per page and loads the bundled model on demand. The scanner commits the change after a successful render.
+- Rotate pages left or right and hold to compare a scan with its original. General-purpose deblur runs first; Deep Unblur is an optional secondary per-page pass that loads the bundled model on demand. The scanner commits the change after a successful render and waits for all pending page edits before exporting.
 - Video Studio pauses the main preview when a tool opens. Trim owns playback until dismissed. Use the timeline to seek, including to the beginning.
+- Video Studio adds range-based audio extraction and multi-track audio mixing with independent video/added-track volume controls and drag placement on the exported timeline. When playback speed differs from 1×, speed is applied to both source video and source audio before mixing added tracks on the final timeline.
+- Document and HTML image exports retain an indexed retry ticket until destination readback is verified (or explicitly discarded). Unverified saves stay marked unsaved and report the reason rather than falsely claiming verified completion.
 - Motion Lab inspects video off the UI thread and offers source and result playback. Streaming timing and a storage check based on the planned encode dimensions reduce failures on long clips.
 - VeilNet limits CPU tile size, avoids a redundant retry when Vulkan falls back to CPU and reports a skipped neural pass. Other changes reduce memory pressure during blur edits, photo metadata updates and Office rendering.
 

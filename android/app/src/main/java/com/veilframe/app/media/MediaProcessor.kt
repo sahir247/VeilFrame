@@ -202,6 +202,9 @@ object VideoProcessor {
             val tmpParent = outFile.parentFile ?: srcFile.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: ".")
             val prePassFile = File.createTempFile("vf_status_pre_", ".mp4", tmpParent)
             val preHasMixedAudio = hasAudioOverlays
+            // Apply playback speed before mixing added tracks so added audio stays on the final timeline.
+            val applySpeedInPrePass = preHasMixedAudio && kotlin.math.abs(editState.speed - 1.0f) > 0.01f
+            val encodeVideoInPrePass = needsVideoPrePass || applySpeedInPrePass
             return try {
                 val preRes = executeNativeFFmpeg(
                     srcFile = srcFile,
@@ -215,7 +218,7 @@ object VideoProcessor {
                     stabilizationMarginPercent = editState.stabilizationMarginPercent,
                     eisConfig = editState.eisConfig,
                     piiRedactionFilter = editState.piiRedactionFilter,
-                    speed = 1.0f,
+                    speed = if (preHasMixedAudio) editState.speed else 1.0f,
                     colorProfile = "Original",
                     audioAction = if (isMuted) "mute" else "keep",
                     audioVolume = if (preHasMixedAudio) editState.audioVolume else 1.0f,
@@ -223,7 +226,7 @@ object VideoProcessor {
                     audioCodec = if (preHasMixedAudio) "aac" else if (isMuted) "mute" else "copy",
                     sourceHasAudio = editState.sourceHasAudio,
                     addedAudioTracks = editState.addedAudioTracks,
-                    codec = if (needsVideoPrePass) "libx264" else "copy",
+                    codec = if (encodeVideoInPrePass) "libx264" else "copy",
                     crf = 16,
                     compressionPreset = "fast",
                     flipH = false,
@@ -254,7 +257,7 @@ object VideoProcessor {
                         flipH = editState.flipH,
                         flipV = editState.flipV,
                         rotate = editState.rotationAngle,
-                        speed = editState.speed,
+                        speed = if (preHasMixedAudio) 1.0f else editState.speed,
                         colorProfile = editState.colorProfile,
                         isMuted = isMuted && !preHasMixedAudio,
                         strictPassthrough = true,

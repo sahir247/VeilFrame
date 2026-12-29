@@ -102,20 +102,98 @@ def verify_pdf(path, source, metadata=False, scripts=False, attachments=False,
             "attachments": attachments, "flattened": flattened}, "scope": "reachable PDF structure only"}
 
 
+def _raster_min_pixel(path, page_index):
+    """Best-effort independent page rasterizer returning (min_channel, max_channel) or None."""
+    import shutil
+    try:
+        import pypdfium2 as pdfium  # type: ignore
+        doc = pdfium.PdfDocument(str(path))
+        try:
+            page = doc[page_index]
+            bitmap = page.render(scale=1.0).to_pil().convert("RGB")
+            extrema = bitmap.getextrema()
+            return min(lo for lo, _ in extrema), max(hi for _, hi in extrema)
+        finally:
+            doc.close()
+    except Exception:
+        pass
+    try:
+        import fitz  # type: ignore
+        doc = fitz.open(str(path))
+        try:
+            pix = doc[page_index].get_pixmap(dpi=72, colorspace=fitz.csRGB, alpha=False)
+            samples = pix.samples
+            return (min(samples), max(samples)) if samples else (255, 255)
+        finally:
+            doc.close()
+    except Exception:
+        pass
+    if shutil.which("pdftoppm"):
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp) / "page"
+            subprocess.run(
+                ["pdftoppm", "-f", str(page_index + 1), "-l", str(page_index + 1),
+                 "-r", "72", "-ppm", "-singlefile", str(path), str(prefix)],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=30,
+            )
+            ppm = prefix.with_suffix(".ppm").read_bytes()
+            # Binary P6 header: P6\n<w> <h>\n<maxval>\n<rgb bytes>
+            parts = ppm.split(b"\n", 3)
+            if len(parts) == 4 and parts[0].strip() == b"P6":
+                rgb = parts[3]
+                return (min(rgb), max(rgb)) if rgb else (255, 255)
+    return None
+
+
+def _stream_has_non_white_paint_ops(page) -> bool:
+    """Fallback operator check rejecting white-only rectangles when no rasterizer is installed."""
+    contents = page.get_contents()
+    if contents is None:
+        return False
+    raw = contents.get_data()
+    if not raw:
+        return False
+    if page.get("/Resources") and page["/Resources"].get_object().get("/XObject"):
+        return True
+    text = raw.decode("latin-1", errors="ignore")
+    # Text drawing operators always render foreground glyphs.
+    if any(tok in text for tok in (" Tj", " TJ", "\nTj", "\nTJ")):
+        return True
+    # Reject streams that only set white color (1 1 1 rg/RG or 1 g/G) and paint rectangles.
+    import re
+    non_white = False
+    for m in re.finditer(r"(\d*\.?\d+)\s+(\d*\.?\d+)\s+(\d*\.?\d+)\s+(?:rg|RG)\b", text):
+        if any(float(g) < 0.98 for g in m.groups()):
+            non_white = True
+    for m in re.finditer(r"(?<![\d.])(\d*\.?\d+)\s+(?:g|G)\b", text):
+        if float(m.group(1)) < 0.98:
+            non_white = True
+    for m in re.finditer(r"(\d*\.?\d+)\s+(\d*\.?\d+)\s+(\d*\.?\d+)\s+(\d*\.?\d+)\s+(?:k|K)\b", text):
+        if any(float(g) > 0.02 for g in m.groups()):
+            non_white = True
+    return non_white
+
+
 def verify_pdf_appearance(path, source, require_non_blank_when_source_non_blank=True, min_text_ratio=0.5):
-    """Separate appearance/content check catching blank or erased pages that pass structure checks (H08)."""
+    """Independent appearance check catching white/erased pages that pass structure checks (H08)."""
     original, output = read_pdf(source), read_pdf(path)
     require(len(original.pages) == len(output.pages), "page count changed")
     page_checks = []
+    used_rasterizer = False
     for index, (before, after) in enumerate(zip(original.pages, output.pages), start=1):
         src_text = (before.extract_text() or "").strip()
         out_text = (after.extract_text() or "").strip()
-        src_contents = before.get_contents()
-        out_contents = after.get_contents()
-        src_stream = len(src_contents.get_data()) if src_contents is not None else 0
-        out_stream = len(out_contents.get_data()) if out_contents is not None else 0
-        if require_non_blank_when_source_non_blank and (src_text or src_stream > 0):
-            require(out_text or out_stream > 0, f"page {index} became blank while source page has visible content")
+        src_range = _raster_min_pixel(source, index - 1)
+        out_range = _raster_min_pixel(path, index - 1)
+        if src_range is not None and out_range is not None:
+            used_rasterizer = True
+            src_non_blank = src_range[0] < 250 or bool(src_text)
+            out_non_blank = out_range[0] < 250 or bool(out_text)
+        else:
+            src_non_blank = bool(src_text) or _stream_has_non_white_paint_ops(before)
+            out_non_blank = bool(out_text) or _stream_has_non_white_paint_ops(after)
+        if require_non_blank_when_source_non_blank and src_non_blank:
+            require(out_non_blank, f"page {index} rendered blank/white-only while source page has visible content")
         if src_text:
             src_tokens = set(src_text.split())
             out_tokens = set(out_text.split())
@@ -128,15 +206,18 @@ def verify_pdf_appearance(path, source, require_non_blank_when_source_non_blank=
             "page": index,
             "source_text_len": len(src_text),
             "output_text_len": len(out_text),
-            "source_stream_bytes": src_stream,
-            "output_stream_bytes": out_stream,
+            "source_non_blank": src_non_blank,
+            "output_non_blank": out_non_blank,
+            "raster_min_source": src_range[0] if src_range else None,
+            "raster_min_output": out_range[0] if out_range else None,
         })
     return {
         "pages": len(output.pages),
         "source_sha256": digest(source),
         "sha256": digest(path),
+        "used_rasterizer": used_rasterizer,
         "page_checks": page_checks,
-        "scope": "extracted text and content-stream non-blank check (use independent rasterizer for pixel parity)",
+        "scope": "raster pixel non-blank check" if used_rasterizer else "text + non-white paint-operator check",
     }
 
 
@@ -231,6 +312,10 @@ def main():
     pdf.add_argument("source", type=Path)
     for flag in ("metadata", "scripts", "attachments", "flattened"):
         pdf.add_argument("--" + flag, action="store_true")
+    pdf_app = sub.add_parser("pdf-appearance")
+    pdf_app.add_argument("path", type=Path)
+    pdf_app.add_argument("source", type=Path)
+    pdf_app.add_argument("--min-text-ratio", type=float, default=0.5)
     video = sub.add_parser("video")
     video.add_argument("path", type=Path)
     video.add_argument("plan", type=Path)
@@ -244,7 +329,12 @@ def main():
     mode = args.pop("mode")
     if mode == "video":
         args["plan"] = json.loads(args["plan"].read_text(encoding="utf-8"), object_pairs_hook=unique_object)
-    report = {"pdf": verify_pdf, "video": verify_video, "bundle": verify_bundle}[mode](**args)
+    report = {
+        "pdf": verify_pdf,
+        "pdf-appearance": verify_pdf_appearance,
+        "video": verify_video,
+        "bundle": verify_bundle,
+    }[mode](**args)
     print(json.dumps(report, indent=2, sort_keys=True))
 
 

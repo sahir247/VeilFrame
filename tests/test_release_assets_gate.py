@@ -215,6 +215,83 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         out_manifest = json.loads((self.out / "update.json").read_text())
         self.assertNotIn("signature", out_manifest)
 
+    def test_module_cli_entry_point_signs_verifies_and_rejects_wrong_key(self):
+        import base64
+        import os
+        import shutil
+        import subprocess
+        import sys
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        (self.repo / "pyproject.toml").write_text('[project]\nversion = "2.3.2"\n')
+        (self.repo / "android/app/build.gradle.kts").write_text(
+            'versionCode = 232\nversionName = "2.3.2"\n')
+        (self.repo / "RELEASE_NOTES.md").write_text(
+            "# 2.3.2\n- Candidate note\n\n# 2.3.1\n- Old note must not leak\n"
+        )
+        for group in (
+            "VeilFrame-windows-x86_64", "VeilFrame-linux-x86_64",
+            "VeilFrame-macos-arm64-tar", "VeilFrame-macos-arm64-dmg",
+            "VeilFrame-python-dist",
+        ):
+            shutil.rmtree(self.downloads / group)
+
+        key = Ed25519PrivateKey.generate()
+        other_key = Ed25519PrivateKey.generate()
+        pem = self.root / "key.pem"
+        pem.write_bytes(key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ))
+        good_spki = base64.b64encode(key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )).decode("ascii")
+        bad_spki = base64.b64encode(other_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )).decode("ascii")
+
+        # Clean subprocess WITHOUT PYTHONPATH, matching CI invocation.
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        repo_root = Path(__file__).resolve().parent.parent
+        ok = subprocess.run(
+            [
+                sys.executable, "-m", "scripts.assemble_release_assets",
+                "--repo-root", str(self.repo),
+                "--download-root", str(self.downloads),
+                "--output", str(self.out),
+                "--android-only", "--candidate-mode",
+                "--notes-file", str(self.repo / "RELEASE_NOTES.md"),
+                "--private-pem", str(pem),
+                "--expected-spki-base64", good_spki,
+                "--require-signature",
+            ],
+            cwd=repo_root, env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(ok.returncode, 0, msg=ok.stderr + ok.stdout)
+        manifest = json.loads((self.out / "update.json").read_text())
+        self.assertEqual(manifest["changelog"], ["Candidate note"])
+
+        bad_out = self.root / "bad_release"
+        bad = subprocess.run(
+            [
+                sys.executable, "-m", "scripts.assemble_release_assets",
+                "--repo-root", str(self.repo),
+                "--download-root", str(self.downloads),
+                "--output", str(bad_out),
+                "--android-only", "--candidate-mode",
+                "--private-pem", str(pem),
+                "--expected-spki-base64", bad_spki,
+                "--require-signature",
+            ],
+            cwd=repo_root, env=env, capture_output=True, text=True, timeout=30,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("failed verification", (bad.stderr + bad.stdout).lower())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,7 @@ REQUIRED_LIBS = {
     "lib/arm64-v8a/libveilframe_ncnn.so",
     "lib/arm64-v8a/libopencv_java5.so",
     "lib/arm64-v8a/libveilframe_ocria_axial.so",
+    "lib/arm64-v8a/libveilframe_jpeg.so",
 }
 
 
@@ -30,7 +31,8 @@ def verify_apk(
     readelf: Path,
     zipalign: Path | None = None,
     expected_abi: str = "arm64-v8a",
-    strict_all_libs: bool = False,
+    strict_all_libs: bool = True,
+    allowed_legacy_libs: set[str] | None = None,
 ) -> dict:
     if not apk_path.is_file() or apk_path.stat().st_size == 0:
         raise SystemExit(f"APK missing or empty: {apk_path}")
@@ -47,7 +49,9 @@ def verify_apk(
         f"{prefix}libveilframe_ncnn.so",
         f"{prefix}libopencv_java5.so",
         f"{prefix}libveilframe_ocria_axial.so",
+        f"{prefix}libveilframe_jpeg.so",
     }
+    allowed_legacy = allowed_legacy_libs or set()
     bad_alignment: list[str] = []
     prebuilt_exceptions: list[str] = []
 
@@ -83,7 +87,7 @@ def verify_apk(
                 if not loads:
                     bad_alignment.append(f"{name} (no LOAD segments)")
                     continue
-                is_strict = strict_all_libs or (name in required)
+                is_strict = strict_all_libs or (name in required) or (name not in allowed_legacy)
                 for fields in loads:
                     align = int(fields[-1], 0)
                     if is_strict and (align < 0x4000 or align % 0x4000 != 0):
@@ -94,7 +98,7 @@ def verify_apk(
                     if legacy:
                         detail = f"{name}: " + ", ".join(f"{v:#x}" for v in legacy)
                         prebuilt_exceptions.append(detail)
-                        print(f"NOTICE: prebuilt third-party {detail} (LOAD alignment < 16 KiB)")
+                        print(f"NOTICE: allowlisted prebuilt {detail} (LOAD alignment < 16 KiB)")
             finally:
                 try:
                     os.unlink(tmp_path)
@@ -128,14 +132,16 @@ def main() -> None:
     parser.add_argument("--readelf", type=Path, required=True)
     parser.add_argument("--zipalign", type=Path)
     parser.add_argument("--expected-abi", default="arm64-v8a")
-    parser.add_argument("--strict-all-libs", action="store_true")
+    parser.add_argument("--strict-all-libs", action="store_true", default=True)
+    parser.add_argument("--allow-legacy-lib", action="append", default=[])
     args = parser.parse_args()
     verify_apk(
         apk_path=args.apk,
         readelf=args.readelf,
         zipalign=args.zipalign,
         expected_abi=args.expected_abi,
-        strict_all_libs=args.strict_all_libs,
+        strict_all_libs=not bool(args.allow_legacy_lib),
+        allowed_legacy_libs=set(args.allow_legacy_lib),
     )
 
 

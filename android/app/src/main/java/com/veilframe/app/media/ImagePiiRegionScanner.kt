@@ -153,8 +153,28 @@ object ImagePiiRegionScanner {
         threshold: Float = 0.45f,
         ioMinThreshold: Float = 0.65f,
     ): List<PiiDetection> {
-        require(detections.size <= MAX_DETECTIONS && threshold.isFinite() && threshold in 0f..1f)
+        require(threshold.isFinite() && threshold in 0f..1f)
         require(ioMinThreshold.isFinite() && ioMinThreshold in 0f..1f)
+        if (detections.size > MAX_DETECTIONS) {
+            // S07: Deduplicate in bounded chunks when merging prior + new detections exceeds MAX_DETECTIONS.
+            var merged = emptyList<PiiDetection>()
+            val chunkSize = MAX_DETECTIONS / 2
+            var offset = 0
+            while (offset < detections.size) {
+                val end = minOf(detections.size, offset + chunkSize)
+                val combined = ArrayList<PiiDetection>(merged.size + (end - offset))
+                combined.addAll(merged)
+                combined.addAll(detections.subList(offset, end))
+                val capped = if (combined.size > MAX_DETECTIONS) {
+                    combined.sortedByDescending { it.score }.take(MAX_DETECTIONS)
+                } else {
+                    combined
+                }
+                merged = mergeRegionDetections(capped, threshold, ioMinThreshold)
+                offset = end
+            }
+            return merged
+        }
         val remaining = detections.sortedByDescending { it.score }.toMutableList()
         val result = mutableListOf<PiiDetection>()
         while (remaining.isNotEmpty()) {

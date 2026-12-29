@@ -1697,8 +1697,8 @@ class DocumentScannerController(
 
     private fun executeExport(options: DocumentExportEngine.ExportOptions, isCurrentPageOnly: Boolean) {
         if (exportJob?.isActive == true || session.isEmpty) return
-        val pending = if (isCurrentPageOnly) session.currentPage?.let { pageJobs.isUnblurring(it.id) } == true
-            else pageJobs.hasPendingUnblur
+        val pending = if (isCurrentPageOnly) session.currentPage?.let { pageJobs.isPending(it.id) } == true
+            else pageJobs.hasPending
         if (pending) {
             Toast.makeText(activity, R.string.vf_ds_wait_for_unblur, Toast.LENGTH_LONG).show()
             return

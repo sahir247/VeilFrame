@@ -113,10 +113,8 @@ internal class OfflineHtml(
                 return blockedResponse("Blocked")
             }
             if (allowNetwork && scheme == "https") {
-                val targetAuthority = uri.encodedAuthority
-                val isPublic = !targetAuthority.isNullOrEmpty() && isPublicAuthorityCached(targetAuthority)
-                if (isPublic) return null
-                return blockedResponse("Blocked")
+                // H05: Deny unmediated non-GET external HTTPS methods consistently.
+                return blockedResponse("Method blocked")
             }
             recordBlockedExternal(uri)
         }
@@ -237,7 +235,7 @@ internal class OfflineHtml(
         private const val MAX_MEDIATED_REDIRECTS = 5
         private const val MAX_MEDIATED_BYTES = 12 * 1024 * 1024
 
-        private fun fetchPublicHttpsFollowingSafeRedirects(
+        internal fun fetchPublicHttpsFollowingSafeRedirects(
             initialUrl: String,
             requestHeaders: Map<String, String>?,
         ): WebResourceResponse? {

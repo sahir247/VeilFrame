@@ -149,7 +149,7 @@ object WhatsappStatusMediaPipeline {
                 sar = parsedSar,
             )
 
-            val filterGraph = WhatsappStatusFilterGraphBuilder.buildVideoFilterGraph(
+            val videoFilterGraph = WhatsappStatusFilterGraphBuilder.buildVideoFilterGraph(
                 resolution = resolution,
                 srcWidth = displayW,
                 srcHeight = displayH,
@@ -162,6 +162,11 @@ object WhatsappStatusMediaPipeline {
                 speed = speed,
                 colorProfile = colorProfile,
                 sar = displaySar
+            )
+            val (filterGraph, audioOutputMap) = WhatsappStatusFilterGraphBuilder.appendAudioSpeedChain(
+                videoFilterGraph = videoFilterGraph,
+                speed = speed,
+                includeAudioSpeed = !effectiveMute,
             )
 
             // Step 4: Stage 1 — Prepare Clip (Trim / Remux with -c copy)
@@ -224,6 +229,7 @@ object WhatsappStatusMediaPipeline {
                     bufSizeKbps = currentBufSize,
                     crf = if (strictPassthrough) WhatsappStatusConstants.PASSTHROUGH_CRF else resolution.crf,
                     isMuted = effectiveMute,
+                    audioOutputMap = audioOutputMap,
                     trimStartSec = stage2TrimStart,
                     trimDurationSec = stage2TrimDuration,
                     strictPassthrough = strictPassthrough,
