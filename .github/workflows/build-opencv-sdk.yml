@@ -6,6 +6,7 @@ on:
     paths:
       - 'android/scripts/build_opencv_contrib_sdk.sh'
       - 'android/scripts/install_pinned_ndk.sh'
+      - 'android/scripts/android_test_inventory.py'
       - 'tools/ocria_pipeline/patches/**'
       - '.github/workflows/build-opencv-sdk.yml'
       - 'android/opencv-sdk/**'
@@ -16,6 +17,7 @@ on:
     paths:
       - 'android/scripts/build_opencv_contrib_sdk.sh'
       - 'android/scripts/install_pinned_ndk.sh'
+      - 'android/scripts/android_test_inventory.py'
       - 'tools/ocria_pipeline/patches/**'
       - '.github/workflows/build-opencv-sdk.yml'
       - 'android/opencv-sdk/**'
