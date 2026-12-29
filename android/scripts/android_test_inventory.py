@@ -19,6 +19,7 @@ CLASSIFICATION: dict[str, str] = {
     "com/veilframe/app/cv/PrnuOnDeviceSanitizationTest.kt": "emulator",
     "com/veilframe/app/cv/core/LiteRtModelStorageTest.kt": "emulator",
     "com/veilframe/app/cv/document/DocumentDeepDeblurDeviceTest.kt": "emulator",
+    "com/veilframe/app/cv/document/DocumentFiltersDeviceTest.kt": "emulator",
     "com/veilframe/app/cv/motion/MotionFlowReuseDeviceTest.kt": "emulator",
     "com/veilframe/app/cv/motion/MotionLabRawFramePipeDeviceTest.kt": "emulator",
     "com/veilframe/app/cv/motion/MotionLabRealVideoEndToEndDeviceTest.kt": "physical_device",

@@ -178,4 +178,69 @@ class DocumentPostProcessorTest {
         )
         assertEquals(DocumentPostProcessor.DEFAULT_SHARP_PARAMS, blank)
     }
+
+    @Test
+    fun testPaperPresenceGuardAcceptsPaperAndRejectsDarkScreen() {
+        // Real uncropped page on wooden desk (img01_wood measured stats)
+        org.junit.Assert.assertTrue(
+            DocumentPostProcessor.isPaperLike(
+                DocumentPostProcessor.PaperPresenceMetrics(
+                    p25 = 54.8, p50 = 69.0, p75 = 130.0,
+                    neutralFraction = 0.95, neutralBrightFraction = 0.39, neutralP80 = 140.2,
+                ),
+            ),
+        )
+        // Real low-contrast creased page (img03_lowc measured stats)
+        org.junit.Assert.assertTrue(
+            DocumentPostProcessor.isPaperLike(
+                DocumentPostProcessor.PaperPresenceMetrics(
+                    p25 = 106.5, p50 = 122.0, p75 = 139.1,
+                    neutralFraction = 1.0, neutralBrightFraction = 0.88, neutralP80 = 143.1,
+                ),
+            ),
+        )
+        // Dark laptop IDE screen (laptop_scr measured stats) — must NOT trigger paper blowout
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isPaperLike(
+                DocumentPostProcessor.PaperPresenceMetrics(
+                    p25 = 14.9, p50 = 45.2, p75 = 138.8,
+                    neutralFraction = 0.96, neutralBrightFraction = 0.35, neutralP80 = 141.1,
+                ),
+            ),
+        )
+        // Richly saturated non-paper photo
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isPaperLike(
+                DocumentPostProcessor.PaperPresenceMetrics(
+                    p25 = 80.0, p50 = 120.0, p75 = 160.0,
+                    neutralFraction = 0.12, neutralBrightFraction = 0.10, neutralP80 = 170.0,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun testDocumentToneLutIsMonotonicAndBounded() {
+        val lut = DocumentPostProcessor.buildDocumentToneLut(blackPoint = 24.0, whitePoint = 212.0, gamma = 1.22)
+        assertEquals(256, lut.size)
+        assertEquals(0, lut[0].toInt() and 0xFF)
+        assertEquals(0, lut[24].toInt() and 0xFF)
+        assertEquals(255, lut[212].toInt() and 0xFF)
+        assertEquals(255, lut[255].toInt() and 0xFF)
+        var prev = 0
+        for (i in 0 until 256) {
+            val v = lut[i].toInt() and 0xFF
+            org.junit.Assert.assertTrue("Document tone LUT must be monotonic at $i ($prev -> $v)", v >= prev)
+            prev = v
+        }
+    }
+
+    @Test
+    fun testColorReceiptAndIdDocJvmFallback() {
+        val dummy = allocateDummyMat()
+        assertNotNull(DocumentPostProcessor.enhanceColorDocument(dummy))
+        assertNotNull(DocumentPostProcessor.enhanceReceiptDocument(dummy))
+        assertNotNull(DocumentPostProcessor.enhanceIdDocument(dummy))
+        assertNotNull(DocumentPostProcessor.enhanceWhiteboardDocument(dummy))
+    }
 }
