@@ -52,10 +52,10 @@ internal object AnimatedArtifactVerifier {
                 require(limit > 0 && artifact.isFile && artifact.length() > 0) { "Invalid encoded animation" }
                 val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "qr_verify_").toFile()
                 directory = scratch
-                // Q02: Match preflight frame budget (plus retained encoded artifact bytes) instead of always reserving max limit.
-                val budgetFrames = expectedFrameCount?.coerceIn(1, limit) ?: limit
+                // A-P1-20: Keep disk reservation strictly aligned with FFmpeg's -frames:v sentinel cap.
+                val decodeCap = expectedFrameCount?.coerceIn(1, limit) ?: limit
                 val required = artifact.length() +
-                    (budgetFrames + 1L) * (design.outputSize.toLong() * design.outputSize * 5L + 64L * 1024L)
+                    (decodeCap + 1L) * (design.outputSize.toLong() * design.outputSize * 5L + 64L * 1024L)
                 require(scratch.usableSpace >= required) { "Not enough temporary storage for full animation verification" }
                 currentCoroutineContext().ensureActive()
                 // Preserve native frame rate, dimensions and order. Decode one
@@ -64,7 +64,7 @@ internal object AnimatedArtifactVerifier {
                     "-nostdin", "-y", "-xerror", "-err_detect", "explode",
                     "-max_pixels", (design.outputSize.toLong() * design.outputSize).toString(),
                     "-i", artifact.absolutePath, "-map", "0:v:0", "-an", "-sn", "-dn",
-                    "-vsync", "0", "-frames:v", (limit + 1).toString(),
+                    "-vsync", "0", "-frames:v", (decodeCap + 1).toString(),
                     "-pix_fmt", "rgba", "-f", "image2", File(scratch, "frame_%06d.png").absolutePath
                 ))
                 if (!ReturnCode.isSuccess(session.returnCode)) throw IOException("Encoded animation could not be completely decoded")

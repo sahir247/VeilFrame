@@ -315,8 +315,10 @@ class Step5AnimatedSvgApiSanitizationTest {
             val scriptFile = java.io.File(tempDir, "apng_pts.txt")
             assertTrue("apng_pts.txt must exist for variable timing", scriptFile.exists())
             val scriptContent = scriptFile.readText()
-            assertTrue("Filter script must preserve exact ms timestamps",
-                scriptContent.contains("if(eq(N,0),0,if(eq(N,1),100,1000))"))
+            assertTrue(
+                "Filter script must preserve exact ms timestamps via balanced tree",
+                scriptContent.contains("if(lt(N,2),if(lt(N,1),0,100),1000)")
+            )
         } finally {
             tempDir.deleteRecursively()
         }
@@ -340,7 +342,10 @@ class Step5AnimatedSvgApiSanitizationTest {
             val cmd = AnimatedQrGenerator.buildApngFfmpegCommand(frames, tempDir, outputFile, fps = 15, loops = 0)
             assertFalse("Uniform-duration APNG command must NOT use concat demuxer", cmd.contains("-f concat"))
             assertTrue("Uniform-duration APNG command must use -framerate flag", cmd.contains("-framerate"))
-            assertTrue("Uniform-duration APNG must derive exact rational framerate 1000/500", cmd.contains("-framerate 1000/500"))
+            assertTrue(
+                "Uniform-duration APNG must derive exact rational framerate 1000/500",
+                cmd.contains("-framerate 1000/500")
+            )
             assertTrue("Uniform-duration APNG command must output apng format", cmd.contains("-f apng"))
             assertTrue("Uniform-duration APNG command must use frame%04d pattern", cmd.contains("frame_%04d.png"))
         } finally {

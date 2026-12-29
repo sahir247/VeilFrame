@@ -2,7 +2,9 @@ package com.veilframe.app.recheck
 
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.veilframe.app.html.OfflineHtml
 import com.veilframe.app.media.ImagePiiRegionScanner
+import com.veilframe.app.pdf.operations.HtmlToPdfConverter
 import com.veilframe.app.privacy.PiiClass
 import com.veilframe.app.privacy.PiiDetection
 import com.veilframe.app.qr.AnimatedQrGenerator
@@ -14,6 +16,8 @@ import com.veilframe.app.qr.model.QrFrame
 import com.veilframe.app.updates.AppUpdateManager
 import com.veilframe.app.updates.AppUpdateManager.Companion.VerifiedUpdateIdentity
 import java.io.File
+import java.net.InetAddress
+import java.net.URI
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -86,7 +90,17 @@ class Pr47RecheckRegressionTest {
     @Test
     fun qrVfrScript_andApngCommand_preserveExactTimestampsAndFrameCount() {
         val script = AnimatedQrGenerator.buildExactPtsFilterScript(listOf(31, 69, 128))
-        assertEquals("settb=1/1000,setpts='if(eq(N,0),0,if(eq(N,1),31,if(eq(N,2),100,228)))'", script)
+        assertEquals("settb=1/1000,setpts='if(lt(N,3),if(lt(N,2),if(lt(N,1),0,31),100),228)'", script)
+
+        // A-P0-2: Even 360 frames must stay far below FFmpeg eval.c MAX_DEPTH=100.
+        val script360 = AnimatedQrGenerator.buildExactPtsFilterScript(List(360) { 10 + (it % 5) * 15 })
+        var depth = 0
+        var maxDepth = 0
+        for (ch in script360) {
+            if (ch == '(') { depth++; if (depth > maxDepth) maxDepth = depth }
+            else if (ch == ')') depth--
+        }
+        assertTrue("Expected balanced tree depth < 20 for 360 frames, got $maxDepth", maxDepth < 20)
 
         val tmp = kotlin.io.path.createTempDirectory("vf_qr_cmd_").toFile()
         try {
@@ -103,6 +117,50 @@ class Pr47RecheckRegressionTest {
         } finally {
             tmp.deleteRecursively()
         }
+    }
+
+    @Test
+    fun ssrfBlocks_extendedIpv4AndIpv6Ranges_andCharsetAndRedirectHelpers() {
+        val blocked = listOf(
+            "198.18.0.1",
+            "192.0.2.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "::127.0.0.1",
+            "::ffff:10.0.0.1",
+            "64:ff9b::127.0.0.1",
+            "2002:7f00:0001::",
+        )
+        for (ip in blocked) {
+            assertTrue("Expected $ip to be blocked", HtmlToPdfConverter.isPrivateOrLocalAddress(InetAddress.getByName(ip)))
+        }
+        assertFalse(HtmlToPdfConverter.isPrivateOrLocalAddress(InetAddress.getByName("93.184.216.34")))
+        assertEquals("utf-8", OfflineHtml.extractCharset("text/html; CHARSET=\"utf-8\""))
+        assertEquals(
+            "https://example.com/next",
+            OfflineHtml.resolveRedirectUri(URI("https://example.com"), "next").toString(),
+        )
+    }
+
+    @Test
+    fun updater_rejectsBlankTags_normalizesLeadingV_andCaseInsensitiveShaPrefix() {
+        val assets = JSONArray().put(
+            JSONObject()
+                .put("name", "VeilFrame-android-arm64-v8a.apk")
+                .put("browser_download_url", "https://example.invalid/v2.3.2/apk")
+                .put("size", 2048L)
+                .put("digest", "SHA256:" + "b".repeat(64)),
+        )
+        val blankReleaseTag = VerifiedUpdateIdentity(232L, "2.3.2", "v2.3.2", "VeilFrame-android-arm64-v8a.apk", "", "")
+        assertEquals("", AppUpdateManager.resolveReleaseAssetSelection(blankReleaseTag, "", "", assets).downloadUrl)
+
+        val blankIdentityTag = VerifiedUpdateIdentity(232L, "2.3.2", "", "VeilFrame-android-arm64-v8a.apk", "", "")
+        assertEquals("", AppUpdateManager.resolveReleaseAssetSelection(blankIdentityTag, "v2.3.2", "", assets).downloadUrl)
+
+        val noV = VerifiedUpdateIdentity(232L, "2.3.2", "2.3.2", "VeilFrame-android-arm64-v8a.apk", "", "")
+        val resolved = AppUpdateManager.resolveReleaseAssetSelection(noV, "v2.3.2", "", assets)
+        assertEquals("https://example.invalid/v2.3.2/apk", resolved.downloadUrl)
+        assertEquals("b".repeat(64), resolved.expectedSha256)
     }
 
     @Test

@@ -194,7 +194,7 @@ class Step2DefectResolutionTest {
             val script = filterFile.readText()
             assertTrue("Filter script must set 1/1000 timebase", script.contains("settb=1/1000"))
             assertTrue("Filter script must place frame 0 at 0ms and frame 1 at 100ms ending at 1000ms",
-                script.contains("if(eq(N,0),0,if(eq(N,1),100,1000))"))
+                script.contains("if(lt(N,2),if(lt(N,1),0,100),1000)"))
         } finally {
             tempDir.deleteRecursively()
         }

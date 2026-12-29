@@ -92,12 +92,17 @@ object AnimatedQrGenerator {
             return x
         }
 
-        fun lcm(a: Long, b: Long): Long {
-            if (a == 0L || b == 0L) return 0L
-            return (a / gcd(a, b)) * b
+        fun safeLcm(a: Long, b: Long): Long {
+            if (a <= 0L || b <= 0L) return 0L
+            val g = gcd(a, b)
+            return try {
+                Math.multiplyExact(a / g, b)
+            } catch (_: ArithmeticException) {
+                0L
+            }
         }
 
-        val rawLcm = lcm(totalImgDur, totalLogoDur)
+        val rawLcm = safeLcm(totalImgDur, totalLogoDur)
         val targetDuration = if (rawLcm in 1..maxDurationMs) rawLcm else minOf(maxOf(totalImgDur, totalLogoDur), maxDurationMs)
 
         val result = mutableListOf<ReconciledFrame>()
@@ -165,14 +170,27 @@ object AnimatedQrGenerator {
         }
         val imgDelays = design.imageSource.frameDelaysMs ?: emptyList()
         val logoDelays = design.logo?.frameDelaysMs ?: emptyList()
-        val safeImgDur = imgFrames.indices.sumOf { (imgDelays.getOrNull(it) ?: 100).coerceAtLeast(10).toLong() }
-        val safeLogoDur = logoFrames.indices.sumOf { (logoDelays.getOrNull(it) ?: 100).coerceAtLeast(10).toLong() }
+        // A-P1-10: Use the exact same fallback rule as reconcileAnimationTimelines and guard LCM overflow.
+        val safeImgDur = imgFrames.indices.sumOf {
+            imgDelays.getOrElse(it) { imgDelays.lastOrNull() ?: 100 }.coerceAtLeast(10).toLong()
+        }
+        val safeLogoDur = logoFrames.indices.sumOf {
+            logoDelays.getOrElse(it) { logoDelays.lastOrNull() ?: 100 }.coerceAtLeast(10).toLong()
+        }
         fun gcd(a: Long, b: Long): Long {
             var x = a; var y = b
             while (y != 0L) { val t = y; y = x % y; x = t }
             return x
         }
-        val rawLcm = if (safeImgDur == 0L || safeLogoDur == 0L) 0L else (safeImgDur / gcd(safeImgDur, safeLogoDur)) * safeLogoDur
+        val rawLcm = if (safeImgDur <= 0L || safeLogoDur <= 0L) {
+            0L
+        } else {
+            try {
+                Math.multiplyExact(safeImgDur / gcd(safeImgDur, safeLogoDur), safeLogoDur)
+            } catch (_: ArithmeticException) {
+                0L
+            }
+        }
         if (rawLcm <= 0L || rawLcm > maxDurationMs) return false
         val reconciled = reconcileAnimationTimelines(
             imageFrames = imgFrames,
@@ -186,7 +204,8 @@ object AnimatedQrGenerator {
     }
 
     /**
-     * Builds a `settb=1/1000,setpts=...` filter script giving each frame its exact millisecond PTS (Q03).
+     * Builds a `settb=1/1000,setpts=...` filter script using a balanced binary expression tree
+     * (depth `O(log2(N))`, <= 10 for 360 frames) so FFmpeg `eval.c` `MAX_DEPTH=100` is never hit (A-P0-2).
      */
     internal fun buildExactPtsFilterScript(durationsMs: List<Int>): String {
         val safe = durationsMs.map { it.coerceAtLeast(1) }
@@ -196,131 +215,275 @@ object AnimatedQrGenerator {
             starts[i] = acc
             acc += safe[i]
         }
-        var expr = acc.toString()
-        for (i in starts.indices.reversed()) {
-            expr = "if(eq(N,$i),${starts[i]},$expr)"
+        fun buildTree(lo: Int, hi: Int): String {
+            if (lo == hi) return starts[lo].toString()
+            val mid = (lo + hi) ushr 1
+            return "if(lt(N,${mid + 1}),${buildTree(lo, mid)},${buildTree(mid + 1, hi)})"
         }
+        val expr = if (starts.isEmpty()) "0" else "if(lt(N,${starts.size}),${buildTree(0, starts.lastIndex)},$acc)"
         return "settb=1/1000,setpts='$expr'"
     }
 
     /**
-     * Rewrites APNG `fcTL` delay_num/delay_den fields to exact milliseconds and recomputes chunk CRC32 (Q03).
+     * Rewrites APNG `fcTL` delay_num/delay_den fields to exact durations and recomputes CRC32 (A-P1-19).
+     * Validates PNG signature, `acTL`, `Long` bounds, and exact `fcTL` count before writing atomically.
      */
     internal fun patchApngFrameDurations(file: File, durationsMs: List<Int>) {
         if (durationsMs.isEmpty() || !file.isFile) return
         val bytes = file.readBytes()
-        if (bytes.size < 8) return
-        var pos = 8
+        val pngSig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        if (bytes.size < 8 || !pngSig.indices.all { bytes[it] == pngSig[it] }) return
+        var pos = 8L
+        val end = bytes.size.toLong()
+        var hasActl = false
+        var truncated = false
         var fctlIndex = 0
-        while (pos + 12 <= bytes.size) {
-            val len = ((bytes[pos].toInt() and 0xFF) shl 24) or
-                ((bytes[pos + 1].toInt() and 0xFF) shl 16) or
-                ((bytes[pos + 2].toInt() and 0xFF) shl 8) or
-                (bytes[pos + 3].toInt() and 0xFF)
-            val dataStart = pos + 8
+        while (pos + 12L <= end) {
+            val p = pos.toInt()
+            val len = ((bytes[p].toLong() and 0xFF) shl 24) or
+                ((bytes[p + 1].toLong() and 0xFF) shl 16) or
+                ((bytes[p + 2].toLong() and 0xFF) shl 8) or
+                (bytes[p + 3].toLong() and 0xFF)
+            val dataStart = pos + 8L
             val crcStart = dataStart + len
-            if (len < 0 || crcStart + 4 > bytes.size) break
-            val isFctl = bytes[pos + 4] == 'f'.code.toByte() &&
-                bytes[pos + 5] == 'c'.code.toByte() &&
-                bytes[pos + 6] == 'T'.code.toByte() &&
-                bytes[pos + 7] == 'L'.code.toByte()
-            if (isFctl && len == 26 && fctlIndex < durationsMs.size) {
-                val delayMs = durationsMs[fctlIndex].coerceIn(1, 65535)
-                val den = 1000
-                // fcTL payload: seq(4) w(4) h(4) x(4) y(4) delay_num(2) delay_den(2) dispose(1) blend(1)
-                val delayPos = dataStart + 20
-                bytes[delayPos] = ((delayMs ushr 8) and 0xFF).toByte()
-                bytes[delayPos + 1] = (delayMs and 0xFF).toByte()
-                bytes[delayPos + 2] = ((den ushr 8) and 0xFF).toByte()
-                bytes[delayPos + 3] = (den and 0xFF).toByte()
+            if (len < 0L || crcStart + 4L > end) {
+                truncated = true
+                break
+            }
+            val t0 = bytes[p + 4]; val t1 = bytes[p + 5]; val t2 = bytes[p + 6]; val t3 = bytes[p + 7]
+            if (t0 == 'a'.code.toByte() && t1 == 'c'.code.toByte() && t2 == 'T'.code.toByte() && t3 == 'L'.code.toByte()) {
+                hasActl = true
+            }
+            val isFctl = t0 == 'f'.code.toByte() && t1 == 'c'.code.toByte() &&
+                t2 == 'T'.code.toByte() && t3 == 'L'.code.toByte()
+            if (isFctl && len == 26L) {
+                if (fctlIndex >= durationsMs.size) {
+                    return
+                }
+                val rawMs = durationsMs[fctlIndex].coerceAtLeast(1).toLong()
+                var num = rawMs
+                var den = 1000L
+                while (num > 65535L && den > 1L) {
+                    den = maxOf(1L, den / 10L)
+                    num = (rawMs * den + 500L) / 1000L
+                }
+                val delayNum = num.coerceIn(1L, 65535L).toInt()
+                val delayDen = den.coerceIn(1L, 65535L).toInt()
+                val delayPos = dataStart.toInt() + 20
+                bytes[delayPos] = ((delayNum ushr 8) and 0xFF).toByte()
+                bytes[delayPos + 1] = (delayNum and 0xFF).toByte()
+                bytes[delayPos + 2] = ((delayDen ushr 8) and 0xFF).toByte()
+                bytes[delayPos + 3] = (delayDen and 0xFF).toByte()
                 val crc = java.util.zip.CRC32()
-                crc.update(bytes, pos + 4, 4 + len)
+                crc.update(bytes, p + 4, 4 + len.toInt())
                 val crcVal = crc.value.toInt()
-                bytes[crcStart] = ((crcVal ushr 24) and 0xFF).toByte()
-                bytes[crcStart + 1] = ((crcVal ushr 16) and 0xFF).toByte()
-                bytes[crcStart + 2] = ((crcVal ushr 8) and 0xFF).toByte()
-                bytes[crcStart + 3] = (crcVal and 0xFF).toByte()
+                val c = crcStart.toInt()
+                bytes[c] = ((crcVal ushr 24) and 0xFF).toByte()
+                bytes[c + 1] = ((crcVal ushr 16) and 0xFF).toByte()
+                bytes[c + 2] = ((crcVal ushr 8) and 0xFF).toByte()
+                bytes[c + 3] = (crcVal and 0xFF).toByte()
                 fctlIndex++
             }
-            pos = crcStart + 4
+            pos = crcStart + 4L
         }
-        if (fctlIndex > 0) file.writeBytes(bytes)
+        if (truncated || !hasActl || fctlIndex != durationsMs.size) return
+        writeBytesAtomically(file, bytes)
+    }
+
+    private fun writeBytesAtomically(target: File, bytes: ByteArray) {
+        val tmp = File(target.parentFile ?: return, "${target.name}.patch.${System.nanoTime()}.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                target.writeBytes(bytes)
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
     }
 
     /**
-     * Adjusts the final MP4 `stts` sample delta and track/movie duration atoms so the last frame
-     * holds for its exact planned millisecond duration without appending a duplicate image (Q03).
+     * Adjusts MP4 video-track `stts` sample deltas and duration atoms (`mvhd`/`tkhd`/`mdhd`/`elst`)
+     * with `Long`-safe box parsing, `hdlr == "vide"` filtering, timescale scaling, v0/v1 support,
+     * RLE `stts` run handling, and atomic file replacement (A-P1-18).
      */
     internal fun patchMp4FinalDuration(file: File, durationsMs: List<Int>) {
         if (durationsMs.isEmpty() || !file.isFile) return
         val totalMs = durationsMs.sumOf { it.coerceAtLeast(1).toLong() }
         val bytes = file.readBytes()
-        fun u32(off: Int): Long =
-            ((bytes[off].toLong() and 0xFF) shl 24) or
-                ((bytes[off + 1].toLong() and 0xFF) shl 16) or
-                ((bytes[off + 2].toLong() and 0xFF) shl 8) or
-                (bytes[off + 3].toLong() and 0xFF)
-        fun putU32(off: Int, value: Long) {
-            bytes[off] = ((value ushr 24) and 0xFF).toByte()
-            bytes[off + 1] = ((value ushr 16) and 0xFF).toByte()
-            bytes[off + 2] = ((value ushr 8) and 0xFF).toByte()
-            bytes[off + 3] = (value and 0xFF).toByte()
+        val fileEnd = bytes.size.toLong()
+        fun u32(off: Long): Long {
+            val o = off.toInt()
+            return ((bytes[o].toLong() and 0xFF) shl 24) or
+                ((bytes[o + 1].toLong() and 0xFF) shl 16) or
+                ((bytes[o + 2].toLong() and 0xFF) shl 8) or
+                (bytes[o + 3].toLong() and 0xFF)
         }
-        fun boxName(off: Int): String = String(bytes, off, 4, Charsets.ISO_8859_1)
+        fun u64(off: Long): Long = (u32(off) shl 32) or u32(off + 4L)
+        fun putU32(off: Long, value: Long) {
+            val o = off.toInt()
+            bytes[o] = ((value ushr 24) and 0xFF).toByte()
+            bytes[o + 1] = ((value ushr 16) and 0xFF).toByte()
+            bytes[o + 2] = ((value ushr 8) and 0xFF).toByte()
+            bytes[o + 3] = (value and 0xFF).toByte()
+        }
+        fun putU64(off: Long, value: Long) {
+            putU32(off, value ushr 32)
+            putU32(off + 4L, value)
+        }
+        fun boxName(off: Long): String = String(bytes, off.toInt(), 4, Charsets.ISO_8859_1)
+
+        fun nextBox(pos: Long, end: Long): Triple<String, Long, Long>? {
+            if (pos + 8L > end) return null
+            var size = u32(pos)
+            val type = boxName(pos + 4L)
+            var header = 8L
+            if (size == 1L) {
+                if (pos + 16L > end) return null
+                header = 16L
+                size = u64(pos + 8L)
+                if (size < 16L) return null
+            } else if (size == 0L) {
+                size = end - pos
+            }
+            if (size < header || pos > end - size) return null
+            val body = pos + header
+            val boxEnd = pos + size
+            return Triple(type, body, boxEnd)
+        }
+
+        fun findTrakTimescaleAndHandler(trakBody: Long, trakEnd: Long): Pair<String?, Long> {
+            var handler: String? = null
+            var ts = 1000L
+            var pos = trakBody
+            while (pos + 8L <= trakEnd) {
+                val box = nextBox(pos, trakEnd) ?: break
+                val (type, body, boxEnd) = box
+                if (type == "mdia") {
+                    var mp = body
+                    while (mp + 8L <= boxEnd) {
+                        val mb = nextBox(mp, boxEnd) ?: break
+                        val (mtype, mbody, mend) = mb
+                        if (mtype == "hdlr" && mbody + 12L <= mend) {
+                            handler = boxName(mbody + 8L)
+                        } else if (mtype == "mdhd") {
+                            val ver = bytes[mbody.toInt()].toInt() and 0xFF
+                            if (ver == 0 && mbody + 20L <= mend) ts = u32(mbody + 12L).coerceAtLeast(1L)
+                            else if (ver == 1 && mbody + 28L <= mend) ts = u32(mbody + 20L).coerceAtLeast(1L)
+                        }
+                        mp = mend
+                    }
+                }
+                pos = boxEnd
+            }
+            return handler to ts
+        }
 
         var patched = false
         var movieTimescale = 1000L
-        fun walk(start: Int, end: Int, inVideoTrak: Boolean) {
+        fun walk(start: Long, end: Long, inVideoTrak: Boolean, trackTimescale: Long) {
             var pos = start
-            while (pos + 8 <= end) {
-                var size = u32(pos)
-                val type = boxName(pos + 4)
-                var header = 8
-                if (size == 1L && pos + 16 <= end) {
-                    header = 16
-                    size = (u32(pos + 8) shl 32) or u32(pos + 12)
-                } else if (size == 0L) {
-                    size = (end - pos).toLong()
-                }
-                val boxEnd = (pos + size).toInt().coerceAtMost(end)
-                val body = pos + header
-                if (boxEnd <= pos || body > boxEnd) break
+            while (pos + 8L <= end) {
+                val box = nextBox(pos, end) ?: break
+                val (type, body, boxEnd) = box
                 when (type) {
-                    "moov", "trak", "mdia", "minf", "stbl", "edts" -> walk(body, boxEnd, inVideoTrak)
-                    "mvhd" -> if (body + 20 <= boxEnd && bytes[body].toInt() == 0) {
-                        movieTimescale = u32(body + 12).coerceAtLeast(1L)
-                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
-                        putU32(body + 16, scaled)
-                        patched = true
+                    "moov" -> walk(body, boxEnd, false, trackTimescale)
+                    "trak" -> {
+                        val (handler, ts) = findTrakTimescaleAndHandler(body, boxEnd)
+                        if (handler == "vide") {
+                            walk(body, boxEnd, true, ts)
+                        }
                     }
-                    "tkhd" -> if (body + 24 <= boxEnd && bytes[body].toInt() == 0) {
-                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
-                        putU32(body + 20, scaled)
-                        patched = true
-                    }
-                    "elst" -> if (body + 20 <= boxEnd && bytes[body].toInt() == 0 && u32(body + 4) == 1L) {
-                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
-                        putU32(body + 8, scaled)
-                        patched = true
-                    }
-                    "mdhd" -> if (body + 20 <= boxEnd && bytes[body].toInt() == 0) {
-                        val ts = u32(body + 12).coerceAtLeast(1L)
-                        putU32(body + 16, (totalMs * ts + 500L) / 1000L)
-                        patched = true
-                    }
-                    "stts" -> if (body + 8 <= boxEnd) {
-                        val entryCount = u32(body + 4).toInt()
-                        if (entryCount > 0 && body + 8 + entryCount * 8 <= boxEnd) {
-                            // Rebuild sample delta sums to match exact durationsMs when sample count matches.
-                            var sampleCount = 0
-                            for (i in 0 until entryCount) sampleCount += u32(body + 8 + i * 8).toInt()
-                            if (sampleCount == durationsMs.size && entryCount == durationsMs.size) {
-                                for (i in 0 until entryCount) {
-                                    putU32(body + 8 + i * 8 + 4, durationsMs[i].coerceAtLeast(1).toLong())
-                                }
+                    "mdia", "minf", "stbl", "edts" -> if (inVideoTrak) walk(body, boxEnd, true, trackTimescale)
+                    "mvhd" -> {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        if (ver == 0 && body + 20L <= boxEnd) {
+                            movieTimescale = u32(body + 12L).coerceAtLeast(1L)
+                            val scaled = (totalMs * movieTimescale + 500L) / 1000L
+                            if (scaled <= 0xFFFFFFFFL) {
+                                putU32(body + 16L, scaled)
                                 patched = true
-                            } else if (sampleCount == durationsMs.size && entryCount == 1 && durationsMs.distinct().size == 1) {
-                                putU32(body + 8 + 4, durationsMs[0].coerceAtLeast(1).toLong())
+                            }
+                        } else if (ver == 1 && body + 32L <= boxEnd) {
+                            movieTimescale = u32(body + 20L).coerceAtLeast(1L)
+                            putU64(body + 24L, (totalMs * movieTimescale + 500L) / 1000L)
+                            patched = true
+                        }
+                    }
+                    "tkhd" -> if (inVideoTrak) {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
+                        if (ver == 0 && body + 24L <= boxEnd && scaled <= 0xFFFFFFFFL) {
+                            putU32(body + 20L, scaled)
+                            patched = true
+                        } else if (ver == 1 && body + 36L <= boxEnd) {
+                            putU64(body + 28L, scaled)
+                            patched = true
+                        }
+                    }
+                    "elst" -> if (inVideoTrak && body + 8L <= boxEnd) {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        val entryCount = u32(body + 4L)
+                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
+                        if (entryCount == 1L && ver == 0 && body + 20L <= boxEnd && scaled <= 0xFFFFFFFFL) {
+                            val mediaTime = u32(body + 12L).toInt()
+                            if (mediaTime >= 0) {
+                                putU32(body + 8L, scaled)
+                                patched = true
+                            }
+                        } else if (entryCount == 1L && ver == 1 && body + 28L <= boxEnd) {
+                            val mediaTime = u64(body + 16L)
+                            if (mediaTime >= 0L) {
+                                putU64(body + 8L, scaled)
+                                patched = true
+                            }
+                        }
+                    }
+                    "mdhd" -> if (inVideoTrak) {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        if (ver == 0 && body + 20L <= boxEnd) {
+                            val ts = u32(body + 12L).coerceAtLeast(1L)
+                            val scaled = (totalMs * ts + 500L) / 1000L
+                            if (scaled <= 0xFFFFFFFFL) {
+                                putU32(body + 16L, scaled)
+                                patched = true
+                            }
+                        } else if (ver == 1 && body + 32L <= boxEnd) {
+                            val ts = u32(body + 20L).coerceAtLeast(1L)
+                            putU64(body + 24L, (totalMs * ts + 500L) / 1000L)
+                            patched = true
+                        }
+                    }
+                    "stts" -> if (inVideoTrak && body + 8L <= boxEnd) {
+                        val entryCount = u32(body + 4L)
+                        if (entryCount > 0L && entryCount <= (boxEnd - body - 8L) / 8L) {
+                            var sampleCount = 0L
+                            var cursor = 0
+                            var runsAlign = true
+                            val runDeltas = LongArray(entryCount.toInt())
+                            for (i in 0 until entryCount.toInt()) {
+                                val cnt = u32(body + 8L + i * 8L)
+                                sampleCount += cnt
+                                if (cursor + cnt > durationsMs.size.toLong() || cnt <= 0L) {
+                                    runsAlign = false
+                                } else {
+                                    val first = durationsMs[cursor].coerceAtLeast(1).toLong()
+                                    for (k in 1 until cnt.toInt()) {
+                                        if (durationsMs[cursor + k].coerceAtLeast(1).toLong() != first) {
+                                            runsAlign = false
+                                            break
+                                        }
+                                    }
+                                    runDeltas[i] = ((first * trackTimescale + 500L) / 1000L).coerceAtLeast(1L)
+                                    cursor += cnt.toInt()
+                                }
+                            }
+                            if (runsAlign && sampleCount == durationsMs.size.toLong()) {
+                                for (i in runDeltas.indices) {
+                                    if (runDeltas[i] <= 0xFFFFFFFFL) {
+                                        putU32(body + 8L + i * 8L + 4L, runDeltas[i])
+                                    }
+                                }
                                 patched = true
                             }
                         }
@@ -329,8 +492,8 @@ object AnimatedQrGenerator {
                 pos = boxEnd
             }
         }
-        walk(0, bytes.size, true)
-        if (patched) file.writeBytes(bytes)
+        walk(0L, fileEnd, false, 1000L)
+        if (patched) writeBytesAtomically(file, bytes)
     }
 
     /**
