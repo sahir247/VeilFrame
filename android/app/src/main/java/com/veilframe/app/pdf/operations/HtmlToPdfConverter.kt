@@ -56,13 +56,36 @@ class HtmlToPdfConverter {
             if (addr is Inet4Address && bytes.size == 4) {
                 val b0 = bytes[0].toInt() and 0xFF
                 val b1 = bytes[1].toInt() and 0xFF
-                // Carrier-grade NAT 100.64.0.0/10 and benchmark/reserved blocks
+                val b2 = bytes[2].toInt() and 0xFF
+                // 0/8, CGNAT 100.64/10, TEST-NET-1/2/3, RFC 2544 198.18/15, multicast/reserved >= 224
                 if (b0 == 0 || (b0 == 100 && b1 in 64..127) || b0 >= 224) return true
+                if (b0 == 192 && b1 == 0 && b2 == 2) return true
+                if (b0 == 198 && (b1 == 18 || b1 == 19)) return true
+                if (b0 == 198 && b1 == 51 && b2 == 100) return true
+                if (b0 == 203 && b1 == 0 && b2 == 113) return true
             }
             if (bytes.size == 16) {
-                val first = bytes[0].toInt() and 0xFE
+                val b0 = bytes[0].toInt() and 0xFF
+                val b1 = bytes[1].toInt() and 0xFF
                 // IPv6 Unique Local Address fc00::/7
-                if (first == 0xFC) return true
+                if ((b0 and 0xFE) == 0xFC) return true
+                // NAT64 well-known / local-use prefixes (64:ff9b::/96, 64:ff9b:1::/48)
+                if (b0 == 0x00 && b1 == 0x64 && (bytes[2].toInt() and 0xFF) == 0xFF && (bytes[3].toInt() and 0xFF) == 0x9B) {
+                    return true
+                }
+                // 6to4 (2002::/16): validate embedded IPv4 bytes [2..5]
+                if (b0 == 0x20 && b1 == 0x02) {
+                    val embedded = InetAddress.getByAddress(bytes.copyOfRange(2, 6))
+                    if (isPrivateOrLocalAddress(embedded)) return true
+                }
+                // IPv4-compatible (::x.x.x.x) and IPv4-mapped (::ffff:x.x.x.x): validate embedded IPv4 [12..15]
+                val prefixZero10 = (0..9).all { bytes[it].toInt() == 0 }
+                val isV4Compat = prefixZero10 && bytes[10].toInt() == 0 && bytes[11].toInt() == 0
+                val isV4Mapped = prefixZero10 && (bytes[10].toInt() and 0xFF) == 0xFF && (bytes[11].toInt() and 0xFF) == 0xFF
+                if (isV4Compat || isV4Mapped) {
+                    val embedded = InetAddress.getByAddress(bytes.copyOfRange(12, 16))
+                    if (isPrivateOrLocalAddress(embedded)) return true
+                }
             }
             return false
         }
@@ -169,10 +192,14 @@ class HtmlToPdfConverter {
         onProgress: (Float) -> Unit = {}
     ): Result<HtmlConversionResult> = withContext(Dispatchers.Main) {
         var webView: WebView? = null
+        val activeSockets = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<java.io.Closeable, Boolean>())
         try {
             onProgress(0.1f)
-            withContext(Dispatchers.IO) {
+            val validatedUri = withContext(Dispatchers.IO) {
                 validatePublicWebUrl(url)
+            }
+            require(validatedUri.scheme.equals("https", ignoreCase = true)) {
+                "Only public HTTPS URLs are supported for URL-to-PDF conversion"
             }
 
             val view = WebView(context).apply {
@@ -207,14 +234,17 @@ class HtmlToPdfConverter {
                         val reqUrl = request?.url?.toString() ?: return WebResourceResponse(
                             "text/plain",
                             "UTF-8",
+                            403,
+                            "Blocked",
+                            emptyMap(),
                             ByteArrayInputStream(ByteArray(0))
                         )
-                        // H05: Enforce GET-only + hop-by-hop redirect validation identically to OfflineHtml.
+                        // H05: Enforce GET-only + hop-by-hop pinned-IP redirect validation identically to OfflineHtml.
                         val isGet = request.method.equals("GET", ignoreCase = true)
                         val isHttps = request.url?.scheme.equals("https", ignoreCase = true)
                         if (isGet && isHttps) {
                             val mediated = com.veilframe.app.html.OfflineHtml
-                                .fetchPublicHttpsFollowingSafeRedirects(reqUrl, request.requestHeaders)
+                                .fetchPublicHttpsFollowingSafeRedirects(reqUrl, request.requestHeaders, activeSockets)
                             if (mediated != null) return mediated
                         }
                         return WebResourceResponse(
@@ -225,6 +255,18 @@ class HtmlToPdfConverter {
                             emptyMap(),
                             ByteArrayInputStream(ByteArray(0))
                         )
+                    }
+
+                    override fun onReceivedHttpError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        errorResponse: WebResourceResponse?
+                    ) {
+                        if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400 && !continuation.isCompleted) {
+                            continuation.resumeWithException(
+                                Exception("HTTP ${errorResponse?.statusCode}: ${errorResponse?.reasonPhrase ?: "Failed to load URL"}")
+                            )
+                        }
                     }
 
                     override fun onPageFinished(view: WebView?, pageUrl: String?) {
@@ -275,6 +317,8 @@ class HtmlToPdfConverter {
                 view.loadUrl(url)
 
                 continuation.invokeOnCancellation {
+                    activeSockets.forEach { runCatching { it.close() } }
+                    activeSockets.clear()
                     view.stopLoading()
                 }
             }
@@ -311,6 +355,8 @@ class HtmlToPdfConverter {
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
+            activeSockets.forEach { runCatching { it.close() } }
+            activeSockets.clear()
             webView?.stopLoading()
             webView?.destroy()
         }

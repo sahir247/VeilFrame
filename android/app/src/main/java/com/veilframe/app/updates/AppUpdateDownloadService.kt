@@ -380,6 +380,8 @@ class AppUpdateDownloadService : Service() {
                         val buffer = ByteArray(8192)
                         var bytesRead: Int
                         var downloaded = 0L
+                        var lastUiProgressMs = 0L
+                        var lastUiPercent = -1
                         while (input.read(buffer).also { bytesRead = it } != -1) {
                             ensureActive()
                             if (!isDownloading) {
@@ -394,10 +396,14 @@ class AppUpdateDownloadService : Service() {
                             lastDownloaded = downloaded
                             lastTotalBytes = totalLength
                             lastPercent = percent
-                            downloadListener?.onProgress(downloaded, totalLength, percent)
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (percent != lastUiPercent || now - lastUiProgressMs >= 150L || (totalLength > 0 && downloaded >= totalLength)) {
+                                lastUiProgressMs = now
+                                lastUiPercent = percent
+                                downloadListener?.onProgress(downloaded, totalLength, percent)
+                            }
 
                             if (isBackgroundMode) {
-                                val now = android.os.SystemClock.elapsedRealtime()
                                 if (now - lastNotificationUpdateMs >= 350L || percent == 100) {
                                     lastNotificationUpdateMs = now
                                     updateProgressNotification(downloaded, totalLength, percent, isRepair)

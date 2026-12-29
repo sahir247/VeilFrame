@@ -35,6 +35,7 @@ internal class OfflineHtml(
     private val missing = AtomicBoolean(false)
     private val blockedHostsSet = Collections.synchronizedSet(linkedSetOf<String>())
     private val blockedInsecure = AtomicBoolean(false)
+    private val activeSockets = Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<java.io.Closeable, Boolean>())
     val missingAssets: Boolean get() = missing.get()
     val blockedHosts: List<String> get() = synchronized(blockedHostsSet) { blockedHostsSet.toList() }
     val blockedNetwork: Boolean get() = synchronized(blockedHostsSet) { blockedHostsSet.isNotEmpty() } || blockedInsecure.get()
@@ -107,8 +108,8 @@ internal class OfflineHtml(
         val reqHost = uri.host?.trimEnd('.')?.lowercase().orEmpty()
         if (!request.isForMainFrame && (scheme == "https" || scheme == "http") && reqHost.isNotEmpty() && reqHost != host) {
             if (allowNetwork && scheme == "https" && request.method.equals("GET", ignoreCase = true)) {
-                // H05: Mediate GET subresources hop-by-hop so every redirect target passes public-authority checks.
-                val mediated = fetchPublicHttpsFollowingSafeRedirects(uri.toString(), request.requestHeaders)
+                // H05 + A-P0-3: Mediate GET subresources hop-by-hop using pinned validated IPs.
+                val mediated = fetchPublicHttpsFollowingSafeRedirects(uri.toString(), request.requestHeaders, activeSockets)
                 if (mediated != null) return mediated
                 return blockedResponse("Blocked")
             }
@@ -179,6 +180,8 @@ internal class OfflineHtml(
 
     fun teardown(view: WebView) {
         mainHandler.removeCallbacksAndMessages(null)
+        activeSockets.forEach { runCatching { it.close() } }
+        activeSockets.clear()
         if (!gone) {
             view.stopLoading()
         }
@@ -235,63 +238,197 @@ internal class OfflineHtml(
         private const val MAX_MEDIATED_REDIRECTS = 5
         private const val MAX_MEDIATED_BYTES = 12 * 1024 * 1024
 
+        internal fun resolveRedirectUri(base: java.net.URI, location: String): java.net.URI {
+            val normalizedBase = if (base.rawPath.isNullOrEmpty() && !location.startsWith("/") && !location.contains("://")) {
+                java.net.URI(base.scheme, base.rawAuthority, "/", base.rawQuery, base.rawFragment)
+            } else {
+                base
+            }
+            return normalizedBase.resolve(location)
+        }
+
+        private fun readHeaderLineAscii(input: java.io.InputStream, maxLen: Int = 8192): String? {
+            val buf = java.io.ByteArrayOutputStream()
+            while (buf.size() < maxLen) {
+                val b = input.read()
+                if (b < 0) return if (buf.size() == 0) null else buf.toString("ISO-8859-1")
+                if (b == '\n'.code) {
+                    val raw = buf.toString("ISO-8859-1")
+                    return raw.removeSuffix("\r")
+                }
+                buf.write(b)
+            }
+            return null
+        }
+
+        private fun readChunkedBody(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val sizeLine = readHeaderLineAscii(input, 1024) ?: return null
+                val chunkLen = sizeLine.substringBefore(';').trim().toIntOrNull(16) ?: return null
+                if (chunkLen < 0) return null
+                if (chunkLen == 0) {
+                    // Drain optional trailer headers until empty line
+                    while (true) {
+                        val trailer = readHeaderLineAscii(input, 2048) ?: break
+                        if (trailer.isEmpty()) break
+                    }
+                    return out.toByteArray()
+                }
+                if (chunkLen > maxBytes - out.size()) return null
+                var remaining = chunkLen
+                while (remaining > 0) {
+                    val n = input.read(buf, 0, minOf(buf.size, remaining))
+                    if (n < 0) return null
+                    out.write(buf, 0, n)
+                    remaining -= n
+                }
+                // Consume trailing CRLF after chunk payload
+                val crlf = readHeaderLineAscii(input, 4) ?: return null
+                if (crlf.isNotEmpty()) return null
+            }
+        }
+
+        private fun readBoundedStream(input: java.io.InputStream, contentLength: Long, maxBytes: Int): ByteArray? {
+            if (contentLength > maxBytes) return null
+            val out = java.io.ByteArrayOutputStream(if (contentLength > 0) contentLength.toInt().coerceAtMost(64 * 1024) else 8192)
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val toRead = if (contentLength >= 0) minOf(buf.size.toLong(), contentLength - total).toInt() else buf.size
+                if (toRead == 0) break
+                val n = input.read(buf, 0, toRead)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                out.write(buf, 0, n)
+            }
+            if (contentLength >= 0 && total.toLong() != contentLength) return null
+            return out.toByteArray()
+        }
+
+        internal fun extractCharset(contentType: String): String? {
+            val match = Regex("""(?i);\s*charset\s*=\s*"?([^";\s]+)"?""").find(contentType)
+            return match?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+        }
+
         internal fun fetchPublicHttpsFollowingSafeRedirects(
             initialUrl: String,
             requestHeaders: Map<String, String>?,
+            activeSockets: MutableSet<java.io.Closeable>? = null,
         ): WebResourceResponse? {
             var currentUrl = initialUrl
             for (hop in 0..MAX_MEDIATED_REDIRECTS) {
-                val parsed = runCatching { java.net.URI(currentUrl) }.getOrNull() ?: return null
+                val parsed = runCatching { java.net.URI(currentUrl).parseServerAuthority() }.getOrNull() ?: return null
                 if (!parsed.scheme.equals("https", ignoreCase = true)) return null
-                val authority = parsed.rawAuthority?.takeIf { it.isNotEmpty() } ?: return null
-                if (!isPublicAuthorityCached(authority)) return null
-                val conn = (java.net.URL(currentUrl).openConnection() as? java.net.HttpURLConnection) ?: return null
+                val validated = runCatching { HtmlToPdfConverter.validatePublicWebUrlSyntax(currentUrl) }.getOrNull() ?: return null
+                val host = validated.host?.trimEnd('.')?.lowercase()?.removePrefix("[")?.removeSuffix("]") ?: return null
+                val port = if (validated.port in 1..65535) validated.port else 443
+                // A-P0-3: Single DNS resolution; validate ALL addresses and connect directly to the pinned IP.
+                val resolved = runCatching { java.net.InetAddress.getAllByName(host) }.getOrNull() ?: return null
+                if (resolved.isEmpty() || resolved.any(HtmlToPdfConverter::isPrivateOrLocalAddress)) return null
+                val pinnedAddr = resolved.firstOrNull { it is java.net.Inet4Address } ?: resolved.first()
+
+                val rawSocket = java.net.Socket()
+                var sslSocket: javax.net.ssl.SSLSocket? = null
+                activeSockets?.add(rawSocket)
                 try {
-                    conn.instanceFollowRedirects = false
-                    conn.connectTimeout = 8000
-                    conn.readTimeout = 10000
-                    conn.requestMethod = "GET"
+                    rawSocket.connect(java.net.InetSocketAddress(pinnedAddr, port), 8000)
+                    rawSocket.soTimeout = 10000
+                    val factory = javax.net.ssl.SSLSocketFactory.getDefault() as javax.net.ssl.SSLSocketFactory
+                    val wrapped = factory.createSocket(rawSocket, host, port, true) as javax.net.ssl.SSLSocket
+                    sslSocket = wrapped
+                    activeSockets?.add(wrapped)
+                    wrapped.soTimeout = 10000
+                    wrapped.startHandshake()
+                    if (!javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier().verify(host, wrapped.session)) {
+                        return null
+                    }
+                    val reqPath = buildString {
+                        val p = validated.rawPath
+                        append(if (p.isNullOrEmpty()) "/" else p)
+                        validated.rawQuery?.let { append('?').append(it) }
+                    }
+                    if (reqPath.contains('\r') || reqPath.contains('\n')) return null
+                    val hostHeader = if (host.contains(':')) {
+                        if (port == 443) "[$host]" else "[$host]:$port"
+                    } else {
+                        if (port == 443) host else "$host:$port"
+                    }
+                    val reqBuilder = StringBuilder()
+                        .append("GET ").append(reqPath).append(" HTTP/1.1\r\n")
+                        .append("Host: ").append(hostHeader).append("\r\n")
+                        .append("Connection: close\r\n")
+                        .append("Accept-Encoding: identity\r\n")
                     requestHeaders?.forEach { (k, v) ->
-                        if (k.equals("Accept", true) || k.equals("Accept-Language", true) || k.equals("User-Agent", true)) {
-                            conn.setRequestProperty(k, v)
+                        if ((k.equals("Accept", true) || k.equals("Accept-Language", true) || k.equals("User-Agent", true)) &&
+                            !k.contains('\r') && !k.contains('\n') && !v.contains('\r') && !v.contains('\n')
+                        ) {
+                            reqBuilder.append(k).append(": ").append(v).append("\r\n")
                         }
                     }
-                    val code = conn.responseCode
+                    reqBuilder.append("\r\n")
+                    val out = wrapped.outputStream
+                    out.write(reqBuilder.toString().toByteArray(Charsets.ISO_8859_1))
+                    out.flush()
+
+                    val input = java.io.BufferedInputStream(wrapped.inputStream, 16 * 1024)
+                    val statusLine = readHeaderLineAscii(input) ?: return null
+                    val statusParts = statusLine.split(' ', limit = 3)
+                    if (statusParts.size < 2 || !statusParts[0].startsWith("HTTP/")) return null
+                    val code = statusParts[1].toIntOrNull() ?: return null
+                    val reason = statusParts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() } ?: "OK"
+
+                    val headers = linkedMapOf<String, String>()
+                    var headerCount = 0
+                    while (headerCount < 256) {
+                        val line = readHeaderLineAscii(input) ?: return null
+                        if (line.isEmpty()) break
+                        headerCount++
+                        val colon = line.indexOf(':')
+                        if (colon > 0) {
+                            val name = line.substring(0, colon).trim().lowercase()
+                            val value = line.substring(colon + 1).trim()
+                            headers[name] = value
+                        }
+                    }
+
                     if (code in setOf(301, 302, 303, 307, 308)) {
-                        val location = conn.getHeaderField("Location")?.takeIf { it.isNotBlank() } ?: return null
-                        currentUrl = parsed.resolve(location).toString()
+                        val location = headers["location"]?.takeIf { it.isNotBlank() } ?: return null
+                        currentUrl = resolveRedirectUri(validated, location).toString()
                         continue
                     }
                     if (code !in 200..299) return null
-                    val contentType = conn.contentType.orEmpty()
+
+                    val transferEncoding = headers["transfer-encoding"].orEmpty()
+                    val contentLength = headers["content-length"]?.toLongOrNull() ?: -1L
+                    val bytes = when {
+                        code == 204 -> ByteArray(0)
+                        transferEncoding.contains("chunked", ignoreCase = true) -> readChunkedBody(input, MAX_MEDIATED_BYTES)
+                        else -> readBoundedStream(input, contentLength, MAX_MEDIATED_BYTES)
+                    } ?: return null
+
+                    val contentType = headers["content-type"].orEmpty()
                     val mime = contentType.substringBefore(';').trim().ifEmpty { "application/octet-stream" }
-                    val charset = contentType.substringAfter("charset=", "").substringBefore(';').trim()
-                        .takeIf { it.isNotEmpty() }
-                    val bytes = conn.inputStream.use { input ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buf = ByteArray(16 * 1024)
-                        var total = 0
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            total += n
-                            if (total > MAX_MEDIATED_BYTES) return null
-                            out.write(buf, 0, n)
-                        }
-                        out.toByteArray()
-                    }
+                    val charset = extractCharset(contentType)
                     return WebResourceResponse(
                         mime,
                         charset,
                         code,
-                        conn.responseMessage ?: "OK",
+                        reason,
                         mapOf("X-Content-Type-Options" to "nosniff", "Referrer-Policy" to "no-referrer"),
                         ByteArrayInputStream(bytes),
                     )
                 } catch (_: Exception) {
                     return null
                 } finally {
-                    conn.disconnect()
+                    sslSocket?.let {
+                        activeSockets?.remove(it)
+                        runCatching { it.close() }
+                    }
+                    activeSockets?.remove(rawSocket)
+                    runCatching { rawSocket.close() }
                 }
             }
             return null
