@@ -241,7 +241,7 @@ object OcrPiiPreservationGuard {
         val gained = altStrict - origStrict
         if (gained.isEmpty()) return false
 
-        val origTokens = originalText.uppercase().split(Regex("""[\s,;:()\[\]|]+"""))
+        val origTokens = originalText.uppercase().split(Regex("""[\s,;:()\[\]|/"']+"""))
             .map { it.trim('.', '-') }
             .filter { it.length >= 4 }
         return gained.any { fullTok ->

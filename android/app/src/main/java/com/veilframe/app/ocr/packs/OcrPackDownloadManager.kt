@@ -300,11 +300,13 @@ class OcrPackDownloadManager(
                     return
                 }
                 activeConnections[packId] = c
+                conn = c
                 val code = c.responseCode
                 if (code in setOf(301, 302, 303, 307, 308)) {
                     val loc = c.getHeaderField("Location")
                     c.disconnect()
                     activeConnections.remove(packId, c)
+                    conn = null
                     if (loc.isNullOrBlank()) throw IllegalStateException("Redirect missing Location")
                     val next = URL(URL(currentUrl), loc).toString()
                     if (!ModelDownloadManager.isAllowedModelUrl(next)) {

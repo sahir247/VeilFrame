@@ -1029,8 +1029,8 @@ class OcriaEndToEndPipeline(
                             }
                         } catch (cancelledEx: CancellationException) {
                             throw cancelledEx
-                        } catch (layoutErr: Throwable) {
-                            Log.w(TAG, "LayoutNet/TNMX fallback: ${layoutErr.javaClass.simpleName}")
+                        } catch (layoutErr: Exception) {
+                            Log.w(TAG, "LayoutNet/TNMX fallback: ${layoutErr.javaClass.simpleName}: ${layoutErr.message}")
                             structuredWarnings += OcrWarning(
                                 code = OcrWarningCode.LAYOUTNET_UNAVAILABLE,
                                 severity = OcrWarningSeverity.WARNING,
@@ -1202,8 +1202,8 @@ class OcriaEndToEndPipeline(
                     )
                 } catch (cancelledEx: CancellationException) {
                     throw cancelledEx
-                } catch (layoutErr: Throwable) {
-                    Log.w(TAG, "LayoutNet/TNMX fallback (attach): ${layoutErr.javaClass.simpleName}")
+                } catch (layoutErr: Exception) {
+                    Log.w(TAG, "LayoutNet/TNMX fallback (attach): ${layoutErr.javaClass.simpleName}: ${layoutErr.message}")
                     val w = OcrWarning(
                         code = OcrWarningCode.LAYOUTNET_UNAVAILABLE,
                         severity = OcrWarningSeverity.WARNING,

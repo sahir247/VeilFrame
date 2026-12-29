@@ -254,7 +254,8 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 8.dp)
-                                    .alpha(if (state.dynamicColor) 0.35f else 1f),
+                                    .alpha(if (state.dynamicColor) 0.35f else 1f)
+                                    .selectableGroup(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 SWATCHES.forEach { swatch ->
@@ -265,12 +266,14 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .size(48.dp)
                                             .clip(CircleShape)
-                                            .clickable(enabled = !state.dynamicColor) {
-                                                onSelectPalette(swatch.palette)
-                                            }
+                                            .selectable(
+                                                selected = isSelected,
+                                                enabled = !state.dynamicColor,
+                                                role = Role.RadioButton,
+                                                onClick = { onSelectPalette(swatch.palette) },
+                                            )
                                             .semantics {
                                                 contentDescription = swatchLabel
-                                                selected = isSelected
                                             },
                                     ) {
                                         Box(
@@ -686,7 +689,7 @@ private fun <T> ResponsiveConnectedToggleGroup(
         )
         if (fillRow) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
             ) {
                 options.forEachIndexed { index, pair ->
@@ -718,20 +721,15 @@ private fun <T> ResponsiveConnectedToggleGroup(
             }
         } else {
             FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.CenterHorizontally),
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                options.forEachIndexed { index, (value, label) ->
+                options.forEachIndexed { _, (value, label) ->
                     ToggleButton(
                         checked = selected == value,
                         onCheckedChange = { if (it) onSelect(value) },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                        shapes = when (index) {
-                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        },
                         colors = buttonColors,
                         modifier = Modifier
                             .heightIn(min = 48.dp)

@@ -630,23 +630,30 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateAnimatedFrames(frames: List<QrFrame>, autoRecycleSuperseded: Boolean = true) {
-        val firstBmp = frames.firstOrNull()?.bitmap
+        val cap = _state.value.maxAnimationFrames.coerceIn(12, 360)
+        val cappedFrames = frames.take(cap)
+        val firstBmp = cappedFrames.firstOrNull()?.bitmap
         val oldSrc = _state.value.sourceImage
         val oldFrames = _state.value.animatedFrames
         editDraft {
             it.copy(
-                sourceImage = firstBmp ?: _state.value.sourceImage,
-                animatedFrames = frames,
+                sourceImage = firstBmp ?: it.sourceImage,
+                animatedFrames = cappedFrames,
                 repairNotice = null
             )
         }
         val gen = renderGeneration.get()
-        if (autoRecycleSuperseded && oldSrc != null && oldSrc !== firstBmp && frames.none { it.bitmap === oldSrc }) {
+        if (autoRecycleSuperseded && oldSrc != null && oldSrc !== firstBmp && cappedFrames.none { it.bitmap === oldSrc }) {
             retireBitmap(oldSrc, gen, BitmapOwnership.USER_SUPPLIED)
         }
         if (autoRecycleSuperseded) {
             for (f in oldFrames) {
-                if (f.bitmap !== firstBmp && frames.none { it.bitmap === f.bitmap }) {
+                if (f.bitmap !== firstBmp && cappedFrames.none { it.bitmap === f.bitmap }) {
+                    retireBitmap(f.bitmap, gen, BitmapOwnership.USER_SUPPLIED)
+                }
+            }
+            for (f in frames.drop(cap)) {
+                if (cappedFrames.none { it.bitmap === f.bitmap }) {
                     retireBitmap(f.bitmap, gen, BitmapOwnership.USER_SUPPLIED)
                 }
             }

@@ -47,6 +47,7 @@ internal object PdfFileExport {
                 while (true) {
                     val read = input.read(buf)
                     if (read < 0) break
+                    if (read == 0) return BoundedBytesResult.Failed("Document stream stopped producing bytes.")
                     total += read
                     if (total > maxBytes) {
                         return BoundedBytesResult.TooLarge(maxBytes)
@@ -92,6 +93,7 @@ internal object PdfFileExport {
                 checkActive()
                 val n = input.read(buf)
                 if (n < 0) break
+                if (n == 0) throw IOException("Source stream stopped producing bytes.")
                 digest.update(buf, 0, n)
                 total += n
             }
@@ -112,6 +114,7 @@ internal object PdfFileExport {
             checkActive()
             val n = input.read(buf)
             if (n < 0) break
+            if (n == 0) return false
             total += n
             if (total > expectedBytes) return false
             digest.update(buf, 0, n)
@@ -146,6 +149,7 @@ internal object PdfFileExport {
                     checkActive()
                     val n = source.read(buf)
                     if (n < 0) break
+                    if (n == 0) throw IOException("Source stream stopped producing bytes.")
                     destination.write(buf, 0, n)
                     written += n
                 }
