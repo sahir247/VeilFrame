@@ -12,7 +12,11 @@ import org.junit.runner.RunWith
 class MarkdownRecreationDeviceTest {
     @Test fun unsavedNewDocumentAndSelectionSurviveActivityRecreation() {
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        if (android.os.Build.VERSION.SDK_INT >= 33) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            instrumentation.targetContext.checkSelfPermission(
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
             instrumentation.uiAutomation.grantRuntimePermission(
                 instrumentation.targetContext.packageName,
                 android.Manifest.permission.POST_NOTIFICATIONS,

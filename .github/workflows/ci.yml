@@ -49,6 +49,11 @@ jobs:
       matrix:
         os: [ ubuntu-24.04, windows-latest, macos-latest ]
         python-version: [ "3.11", "3.12" ]
+        # Serialize macOS Python 3.11 in test-macos-py311 below so a PR never
+        # requests two hosted macos-latest arm64 runners simultaneously.
+        exclude:
+          - os: macos-latest
+            python-version: "3.11"
 
     steps:
       - name: Checkout Code
@@ -154,6 +159,85 @@ jobs:
 
       - name: Run compatibility test suite (Python 3.11)
         if: matrix.python-version != '3.12'
+        shell: bash
+        run: pytest -v
+
+      - name: Run 3-Layer Blackbox & Invariants Suite
+        run: |
+          pytest tests/blackbox/test_blackbox_release.py -v
+
+      - name: Test Independent Manifest Verifier Example
+        run: |
+          python -c "
+          import tempfile, subprocess, sys, shutil
+          from pathlib import Path
+          from veilframe.core.validator import evaluate_visual_quality, generate_ed25519_signed_manifest
+          from tests.test_quality_gate import TestProductionQualityGate
+
+          TestProductionQualityGate.setUpClass()
+          t = TestProductionQualityGate()
+          try:
+              report = evaluate_visual_quality(t.ref_video, t.ref_video, canonical_w=320, canonical_h=240)
+              td = Path(tempfile.mkdtemp())
+              try:
+                  paths = generate_ed25519_signed_manifest(report, td)
+                  cmd = [sys.executable, 'examples/verify_manifest.py', str(paths[0]), str(paths[2]), str(paths[3]), '--expected-fingerprint', report.public_key_fingerprint, '--video-file', str(t.ref_video)]
+                  res = subprocess.run(cmd, check=False)
+                  if res.returncode != 0:
+                      sys.exit(res.returncode)
+              finally:
+                  shutil.rmtree(td, ignore_errors=True)
+          finally:
+              TestProductionQualityGate.tearDownClass()
+          "
+
+  # Run macOS Python 3.11 after the main matrix finishes so only one hosted
+  # macos-latest arm64 runner is requested at a time (prevents 15m queue cancellations).
+  test-macos-py311:
+    name: Test Suite (macos-latest, Python 3.11)
+    runs-on: macos-latest
+    needs: [test]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install FFmpeg (macOS)
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg || true
+          fi
+
+      - name: Verify FFmpeg Installation
+        shell: bash
+        run: |
+          echo "PATH: $PATH"
+          which ffmpeg || true
+          ffmpeg -version || {
+            echo "::error::ffmpeg not found or failed to execute"
+            exit 1
+          }
+          ffprobe -version || {
+            echo "::error::ffprobe not found or failed to execute"
+            exit 1
+          }
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+          pip install -e .
+
+      - name: Run compatibility test suite (Python 3.11)
         shell: bash
         run: pytest -v
 
@@ -628,7 +712,7 @@ jobs:
   build-windows:
     name: Build Standalone Windows (x86_64)
     runs-on: windows-latest
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    needs: [test, test-macos-py311, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
     if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
@@ -706,7 +790,7 @@ jobs:
   build-linux:
     name: Build Linux (.deb & .tar.gz x86_64)
     runs-on: ubuntu-22.04
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    needs: [test, test-macos-py311, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
     if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
@@ -831,7 +915,7 @@ jobs:
   build-macos:
     name: Build macOS (.dmg & .tar.gz ARM64)
     runs-on: macos-latest
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    needs: [test, test-macos-py311, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
     if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
@@ -998,7 +1082,7 @@ jobs:
   build-python:
     name: Build Universal Python Packages
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    needs: [test, test-macos-py311, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
     if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     steps:
       - name: Checkout Code
@@ -1036,7 +1120,7 @@ jobs:
   build-android:
     name: Build Android (APK)
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
+    needs: [test, test-macos-py311, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
     if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Checkout Code
@@ -1349,12 +1433,13 @@ jobs:
     concurrency:
       group: veilframe-release-publish
       cancel-in-progress: false
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes, build-windows, build-linux, build-macos, build-python, build-android]
+    needs: [test, test-macos-py311, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes, build-windows, build-linux, build-macos, build-python, build-android]
     # Require Android always; require desktop/mac/python only when desktop-changes enables them (otherwise skipped).
     if: >
       ${{
         !cancelled() &&
         needs.test.result == 'success' &&
+        needs.test-macos-py311.result == 'success' &&
         needs.android-upscaler-verify.result == 'success' &&
         needs.release-contract-tests.result == 'success' &&
         needs.desktop-changes.result == 'success' &&
