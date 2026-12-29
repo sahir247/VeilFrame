@@ -125,6 +125,7 @@ class OcriaEndToEndPipeline(
         contextForThermal: Context? = null,
         checkpoint: (() -> Unit)? = null,
         runLayoutIf: ((lines: List<OcriaRecognizedLine>, flipped180: Boolean) -> Boolean)? = null,
+        skipRecognitionIfSideways: Boolean = false,
     ): OcriaPageResult {
         checkCancelled(cancelled, checkpoint)
         CvRuntime.requireAvailable()
@@ -191,7 +192,7 @@ class OcriaEndToEndPipeline(
                 val sequential = mgr.prefersSequentialStageRelease(availableRamMib)
 
                 // Stage 1-4: Detector (+ adaptive fine pass + faint recovery) + vertical-rule splitting
-                val (rawMain, faintRaw) = runDetector(
+                val detRes = runDetector(
                     mgr,
                     rgb,
                     imgW,
@@ -199,10 +200,32 @@ class OcriaEndToEndPipeline(
                     metaSnap.detThresh,
                     cancelled,
                     availableRamMib,
-                    checkpoint
+                    checkpoint,
+                    skipRecognitionIfSideways = skipRecognitionIfSideways,
                 )
                 if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.DETECTOR)
                 checkCancelled(cancelled, checkpoint)
+                if (detRes.abortedSideways) {
+                    return@withSharedSession OcriaPageResult(
+                        words = emptyList(),
+                        lines = emptyList(),
+                        tables = emptyList(),
+                        blocks = emptyList(),
+                        fullText = "",
+                        meanConfidence = null,
+                        flipped180 = false,
+                        sideways = true,
+                        groupShares = FloatArray(4),
+                        warnings = listOf("SIDEWAYS_PRECHECK_DEFERRED: detector base pass indicated sideways text (${detRes.mainBoxes.size} boxes)"),
+                        usedLayoutNet = false,
+                        usedAxialHead = false,
+                        structuredWarnings = emptyList(),
+                        regions = emptyList(),
+                        routerObservations = emptyList(),
+                    )
+                }
+                val rawMain = detRes.mainBoxes
+                val faintRaw = detRes.faintBoxes
 
                 val pageRules = OcriaLayoutAndTableDecoder.detectRules(grayBytes, imgW, imgH, dpi / 72f)
                 val gutterSplit = OcriaGeometryAndOps.splitGutters(grayBytes, imgW, imgH, rawMain)
@@ -257,6 +280,27 @@ class OcriaEndToEndPipeline(
                 val flipped180: Boolean
                 val shares: FloatArray
                 val sideways = OcriaGeometryAndOps.looksSideways(mainBoxes)
+                if (skipRecognitionIfSideways && (sideways || OcriaGeometryAndOps.looksSidewaysDetectorGeometry(mainBoxes))) {
+                    return@withSharedSession OcriaPageResult(
+                        words = emptyList(),
+                        lines = emptyList(),
+                        tables = emptyList(),
+                        blocks = emptyList(),
+                        fullText = "",
+                        meanConfidence = null,
+                        flipped180 = false,
+                        sideways = true,
+                        groupShares = FloatArray(4),
+                        warnings = listOf("SIDEWAYS_PRECHECK_DEFERRED: detector geometry indicated sideways text (${mainBoxes.size} boxes)"),
+                        usedLayoutNet = false,
+                        usedAxialHead = false,
+                        structuredWarnings = emptyList(),
+                        regions = emptyList(),
+                        routerObservations = emptyList(),
+                        horizontalRuleCount = pageRules.h.size,
+                        verticalRuleCount = pageRules.v.size,
+                    )
+                }
                 var missingWorldBoxes = ArrayList<OcrBenchmarkBox>()
                 var unsupportedCjkBoxes = ArrayList<OcrBenchmarkBox>()
                 var unsupportedRtlBoxes = ArrayList<OcrBenchmarkBox>()
@@ -443,9 +487,9 @@ class OcriaEndToEndPipeline(
                         }
                     }
 
-                    // Stage 7b-2: Reverse retry (world -> latin) for low-confidence World lines.
+                    // Stage 7b-2 (collect): Reverse retry candidates (world -> latin) for low-confidence World lines.
+                    val worldToLatin = ArrayList<Int>()
                     if (hasWorld && directWorldIndices.isNotEmpty()) {
-                        val worldToLatin = ArrayList<Int>()
                         for (i in directWorldIndices) {
                             val prim = recResults[i] ?: continue
                             val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
@@ -460,34 +504,6 @@ class OcriaEndToEndPipeline(
                             )
                             if (decision.shouldRetry && decision.targetGroup == "latin") {
                                 worldToLatin += i
-                            }
-                        }
-                        if (worldToLatin.isNotEmpty()) {
-                            val lH = metaSnap.latinMeta.optInt("input_h", 48)
-                            val lXs = metaSnap.latinMeta.optDouble("xscale", 1.0).toFloat()
-                            val lRes = runRecognizer(
-                                mgr, OcrModelSlot.REC_LATIN, metaSnap.latinCharset, lH, lXs,
-                                worldToLatin.map { mainGrayCrops[it] }, "latin", cancelled, availableRamMib, checkpoint,
-                            )
-                            if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_LATIN)
-                            worldToLatin.forEachIndexed { pos, lineIdx ->
-                                val alt = lRes[pos]
-                                val primHyp = hypothesesByLine[lineIdx].firstOrNull() ?: return@forEachIndexed
-                                val altHyp = OcrTextHypothesis(
-                                    text = alt.text,
-                                    confidence = alt.conf,
-                                    source = "ocria_v152",
-                                    pageNumber = pageNumber,
-                                    routeGroup = "latin",
-                                    reason = "world_to_latin_retry",
-                                )
-                                val sel = OcrConfidenceRoutingPolicy.selectPreferredLine(primHyp, altHyp, profile)
-                                hypothesesByLine[lineIdx].clear()
-                                hypothesesByLine[lineIdx].addAll(sel.allHypotheses)
-                                if (sel.swappedToAlternate) {
-                                    recResults[lineIdx] = alt
-                                    groups[lineIdx] = OcrStrictScriptRouter.GROUP_LATIN
-                                }
                             }
                         }
                     }
@@ -519,6 +535,7 @@ class OcriaEndToEndPipeline(
                     }
 
                     // Stage 7b-4: RTL recognizer strictly on RTL lines (with BiDi visual->logical)
+                    val rtlRetryCandidates = ArrayList<Int>()
                     if (hasRtl && directRtlIndices.isNotEmpty()) {
                         val rc = metaSnap.rtlCharset
                         val rm = metaSnap.rtlMeta
@@ -541,6 +558,90 @@ class OcriaEndToEndPipeline(
                                 routeGroup = "rtl",
                                 reason = "primary",
                             )
+                        }
+                        for (i in directRtlIndices) {
+                            val prim = recResults[i] ?: continue
+                            val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
+                            val decision = OcrConfidenceRoutingPolicy.decideAlternateRetry(
+                                profile = profile,
+                                primaryGroup = "rtl",
+                                primaryText = prim.text,
+                                primaryConfidence = prim.conf,
+                                boxWidthPx = b.width,
+                                boxHeightPx = b.height,
+                                routerWorldShare = shares[OcrStrictScriptRouter.GROUP_WORLD],
+                            )
+                            if (decision.shouldRetry) rtlRetryCandidates += i
+                        }
+                    }
+
+                    // Stage 7b-5: Batched single REC_LATIN load covering both world->latin and rtl->latin
+                    // sanity retries (avoids reloading + purging REC_LATIN twice while keeping 1 net resident).
+                    val combinedLatinRetry = (worldToLatin + rtlRetryCandidates).distinct()
+                    val worldFollowUp = ArrayList<Int>()
+                    if (combinedLatinRetry.isNotEmpty()) {
+                        val lH = metaSnap.latinMeta.optInt("input_h", 48)
+                        val lXs = metaSnap.latinMeta.optDouble("xscale", 1.0).toFloat()
+                        val lRes = runRecognizer(
+                            mgr, OcrModelSlot.REC_LATIN, metaSnap.latinCharset, lH, lXs,
+                            combinedLatinRetry.map { mainGrayCrops[it] }, "latin", cancelled, availableRamMib, checkpoint,
+                        )
+                        if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_LATIN)
+                        val rtlSet = rtlRetryCandidates.toHashSet()
+                        combinedLatinRetry.forEachIndexed { pos, lineIdx ->
+                            val alt = lRes[pos]
+                            val primHyp = hypothesesByLine[lineIdx].firstOrNull() ?: return@forEachIndexed
+                            val isFromRtl = lineIdx in rtlSet
+                            val altHyp = OcrTextHypothesis(
+                                text = alt.text,
+                                confidence = alt.conf,
+                                source = "ocria_v152",
+                                pageNumber = pageNumber,
+                                routeGroup = "latin",
+                                reason = if (isFromRtl) "rtl_to_latin_retry" else "world_to_latin_retry",
+                            )
+                            val sel = OcrConfidenceRoutingPolicy.selectPreferredLine(primHyp, altHyp, profile)
+                            hypothesesByLine[lineIdx].clear()
+                            hypothesesByLine[lineIdx].addAll(sel.allHypotheses)
+                            if (sel.swappedToAlternate) {
+                                recResults[lineIdx] = alt
+                                groups[lineIdx] = OcrStrictScriptRouter.GROUP_LATIN
+                            } else if (isFromRtl && hasWorld &&
+                                (shares[OcrStrictScriptRouter.GROUP_WORLD] >= 0.05f || primHyp.confidence < OcrConfidenceRoutingPolicy.RTL_LOW_CONF_RETRY_THRESHOLD)
+                            ) {
+                                worldFollowUp += lineIdx
+                            }
+                        }
+                    }
+
+                    if (hasWorld && worldFollowUp.isNotEmpty()) {
+                        val wc = metaSnap.worldCharset
+                        val wm = metaSnap.worldMeta
+                        val wRes = runRecognizer(
+                            mgr, OcrModelSlot.REC_WORLD, wc,
+                            wm.optInt("input_h", 48), wm.optDouble("xscale", 1.0).toFloat(),
+                            worldFollowUp.map { mainGrayCrops[it] }, "world", cancelled, availableRamMib, checkpoint,
+                        )
+                        if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_WORLD)
+                        worldFollowUp.forEachIndexed { pos, lineIdx ->
+                            val alt = wRes[pos]
+                            val primHyp = hypothesesByLine[lineIdx].firstOrNull() ?: return@forEachIndexed
+                            val altHyp = OcrTextHypothesis(
+                                text = alt.text,
+                                confidence = alt.conf,
+                                source = "ocria_v152",
+                                pageNumber = pageNumber,
+                                routeGroup = "world",
+                                reason = "rtl_to_world_retry",
+                            )
+                            val sel = OcrConfidenceRoutingPolicy.selectPreferredLine(primHyp, altHyp, profile)
+                            if (sel.swappedToAlternate) {
+                                hypothesesByLine[lineIdx].add(altHyp)
+                                recResults[lineIdx] = alt
+                                groups[lineIdx] = OcrStrictScriptRouter.GROUP_WORLD
+                            } else if (alt.conf >= OcrConfidenceRoutingPolicy.ALT_HYPOTHESIS_MIN_KEEP_CONF) {
+                                hypothesesByLine[lineIdx].add(altHyp)
+                            }
                         }
                     }
 
@@ -998,6 +1099,137 @@ class OcriaEndToEndPipeline(
         )
     }
 
+    /**
+     * Runs LayoutNet + Axial Head (+ printed rule snapping) directly on already-recognized lines
+     * from an orientation probe pass so rotated pages never pay a second det+router+rec pass.
+     */
+    fun attachLayoutToExistingResult(
+        bitmap: Bitmap,
+        existing: OcriaPageResult,
+        pageNumber: Int,
+        dpi: Float = 200f,
+        cancelled: AtomicBoolean? = null,
+        availableRamMib: Long,
+        contextForThermal: Context? = null,
+        checkpoint: (() -> Unit)? = null,
+    ): OcriaPageResult {
+        if (existing.lines.size < 2 || existing.lines.sumOf { it.text.length } < 20) return existing
+        checkCancelled(cancelled, checkpoint)
+        CvRuntime.requireAvailable()
+        val imgW = bitmap.width
+        val imgH = bitmap.height
+        val rgba = Mat()
+        val rgb = Mat()
+        var metaLease: OcrPackLease? = null
+        var snapshots: Map<OcrPackId, OcrPackGenerationSnapshot> = emptyMap()
+        try {
+            Utils.bitmapToMat(bitmap, rgba)
+            Imgproc.cvtColor(rgba, rgb, Imgproc.COLOR_RGBA2RGB)
+            rgba.release()
+            val rgbBytes = ByteArray(imgW * imgH * 3)
+            rgb.get(0, 0, rgbBytes)
+            val grayBytes = OcriaGeometryAndOps.rgbBytesToGray(rgbBytes, imgW, imgH)
+            val repo = packRepository
+            if (repo != null) {
+                val ids = buildSet {
+                    add(OcrPackId.CORE_LATIN)
+                    if (repo.isPackInstalled(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false)) add(OcrPackId.DOC_INTELLIGENCE)
+                }
+                val (snaps, lease) = repo.acquireGenerationSnapshots(ids)
+                snapshots = snaps
+                metaLease = lease
+            }
+            val metaSnap = loadMetadataSnapshot(snapshots)
+            if (!metaSnap.hasDocIntelligence) return existing
+            val rt = Runtime.getRuntime()
+            val heapFree = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())).coerceAtLeast(0L)
+            if (!OcrMemoryBudget.canLoadLayoutModels(true, availableRamMib) ||
+                !LayoutMemoryGuard.canExecuteLayoutSinglePass(existing.lines.size, availableRamMib, heapFree)
+            ) {
+                return existing
+            }
+            val ptScale = 72f / dpi.coerceAtLeast(1f)
+            val ptToPx = dpi.coerceAtLeast(1f) / 72f
+            val layoutGray = if (existing.flipped180) {
+                ByteArray(grayBytes.size) { idx -> grayBytes[grayBytes.lastIndex - idx] }
+            } else grayBytes
+            val layoutLines = if (existing.flipped180) {
+                existing.lines.map { ln ->
+                    val b = ln.bbox
+                    ln.copy(bbox = OcriaBounds(imgW - b.x1, imgH - b.y1, imgW - b.x0, imgH - b.y0))
+                }
+            } else existing.lines
+            return OcrBackendCoordinator.withSharedSession(
+                modelsDir = modelsDir,
+                sequentialStageRelease = sequentialStageRelease,
+                packRepository = packRepository,
+            ) { mgr ->
+                contextForThermal?.let { ctx ->
+                    runCatching {
+                        mgr.bindThermalMonitor(ctx) {
+                            com.veilframe.app.pdf.operations.OcrEngine.queryAvailableRamMib(ctx)
+                        }
+                    }
+                }
+                mgr.applyInitialThermalAwarePolicy(contextForThermal, availableRamMib)
+                val sequential = mgr.prefersSequentialStageRelease(availableRamMib)
+                try {
+                    val (tables, blocks, usedAxial) = runLayoutAndTables(
+                        mgr = mgr,
+                        grayBytes = layoutGray,
+                        imgW = imgW,
+                        imgH = imgH,
+                        ocrLines = layoutLines,
+                        dpi = dpi,
+                        ptScale = ptScale,
+                        ptToPx = ptToPx,
+                        pageNumber = pageNumber,
+                        precomputedRules = null,
+                        hasAxialHead = metaSnap.hasAxialHead,
+                        cancelled = cancelled,
+                        availableRamMib = availableRamMib,
+                        checkpoint = checkpoint,
+                    )
+                    if (sequential) {
+                        mgr.releaseStageAndPurge(OcrModelSlot.TABLENET)
+                        mgr.releaseStageAndPurge(OcrModelSlot.AXIAL_TNMX)
+                    }
+                    existing.copy(
+                        tables = tables,
+                        blocks = blocks,
+                        usedLayoutNet = true,
+                        usedAxialHead = usedAxial,
+                    )
+                } catch (cancelledEx: CancellationException) {
+                    throw cancelledEx
+                } catch (layoutErr: Throwable) {
+                    Log.w(TAG, "LayoutNet/TNMX fallback (attach): ${layoutErr.javaClass.simpleName}")
+                    val w = OcrWarning(
+                        code = OcrWarningCode.LAYOUTNET_UNAVAILABLE,
+                        severity = OcrWarningSeverity.WARNING,
+                        pageNumber = pageNumber,
+                        message = "LayoutNet unavailable on page $pageNumber (${layoutErr.javaClass.simpleName}); geometric fallback used.",
+                        recoverable = false,
+                    )
+                    existing.copy(
+                        warnings = existing.warnings + w.message,
+                        structuredWarnings = existing.structuredWarnings + w,
+                    )
+                }
+            }
+        } finally {
+            metaLease?.close()
+            rgb.release()
+            rgba.release()
+        }
+    }
+
+    private data class DetectorRunResult(
+        val mainBoxes: List<OcriaQuad>,
+        val faintBoxes: List<OcriaQuad>,
+        val abortedSideways: Boolean = false,
+    )
+
     private fun runDetector(
         mgr: OcrNativeOcriaSessionManager,
         rgb: Mat,
@@ -1007,7 +1239,8 @@ class OcriaEndToEndPipeline(
         cancelled: AtomicBoolean?,
         availableRamMib: Long,
         checkpoint: (() -> Unit)? = null,
-    ): Pair<List<OcriaQuad>, List<OcriaQuad>> {
+        skipRecognitionIfSideways: Boolean = false,
+    ): DetectorRunResult {
         fun detectAt(
             side: Int,
             sourceRgb: Mat = rgb,
@@ -1053,6 +1286,11 @@ class OcriaEndToEndPipeline(
         }
 
         val (d1, s1) = detectAt(detLongSide)
+        if (skipRecognitionIfSideways &&
+            (OcriaGeometryAndOps.looksSideways(d1.mainBoxes) || OcriaGeometryAndOps.looksSidewaysDetectorGeometry(d1.mainBoxes))
+        ) {
+            return DetectorRunResult(d1.mainBoxes, emptyList(), abortedSideways = true)
+        }
         var mainBoxes = d1.mainBoxes
         var faintBoxes = d1.faintBoxes
 
@@ -1088,7 +1326,7 @@ class OcriaEndToEndPipeline(
                     .take(OcriaGeometryAndOps.FAINT_MAX_COUNT)
             }
         }
-        return mainBoxes to faintBoxes
+        return DetectorRunResult(mainBoxes, faintBoxes, abortedSideways = false)
     }
 
     private data class RouterRunResult(

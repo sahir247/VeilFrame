@@ -432,4 +432,213 @@ class OcrEnginePolicyTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun structuredPiiCompletionUpgradesDroppedLetterPanIncludingMiddleLetter() {
+        // Leading dropped letter (mirrors real scan_08: 9-char Latin 0.988 vs 10-char World PAN 0.960)
+        val leadPrimary = OcrTextHypothesis("BCDE1234F", 0.988f, "ocria_v152", routeGroup = "latin")
+        val leadAlt = OcrTextHypothesis("ABCDE1234F", 0.960f, "ocria_v152", routeGroup = "world")
+        val leadSel = OcrConfidenceRoutingPolicy.selectPreferredLine(leadPrimary, leadAlt, OcrProcessingProfile.ACCURATE)
+        assertTrue(leadSel.swappedToAlternate)
+        assertEquals("ABCDE1234F", leadSel.chosen.text)
+
+        // Middle dropped letter must also upgrade via subsequence guard
+        val midPrimary = OcrTextHypothesis("ABDE1234F", 0.97f, "ocria_v152", routeGroup = "latin")
+        val midAlt = OcrTextHypothesis("ABCDE1234F", 0.94f, "ocria_v152", routeGroup = "world")
+        val midSel = OcrConfidenceRoutingPolicy.selectPreferredLine(midPrimary, midAlt, OcrProcessingProfile.ACCURATE)
+        assertTrue(midSel.swappedToAlternate)
+        assertEquals("ABCDE1234F", midSel.chosen.text)
+
+        // Must reject digit mutation, large confidence drop, or low-confidence alternate
+        assertFalse(
+            OcrPiiPreservationGuard.upgradesIncompleteStructuredAsciiPii(
+                "BCDE1234F", "ABCDE1235F", 0.98f, 0.96f,
+            ),
+        )
+        assertFalse(
+            OcrPiiPreservationGuard.upgradesIncompleteStructuredAsciiPii(
+                "BCDE1234F", "ABCDE1234F", 0.98f, 0.80f,
+            ),
+        )
+        assertFalse(
+            OcrPiiPreservationGuard.upgradesIncompleteStructuredAsciiPii(
+                "BCDE1234F", "ABCDE1234F", 0.98f, 0.88f,
+            ),
+        )
+        // Must reject when existing valid strict PII would be lost
+        assertFalse(
+            OcrPiiPreservationGuard.upgradesIncompleteStructuredAsciiPii(
+                "XYZAB5678C BCDE1234F", "ABCDE1234F", 0.95f, 0.94f,
+            ),
+        )
+    }
+
+    @Test
+    fun rtlCrossScriptChimeraTriggersRetryAndProtectsGenuineRtlLines() {
+        // Real IAM line 8 pad64 hallucination mixing Latin + Arabic + Hebrew
+        val chimera = "sلMo f ilackל raacs بLا Selled' علie pmias ad"
+        assertTrue(OcrConfidenceRoutingPolicy.hasRtlCrossScriptChimera(chimera))
+        val retryChimera = OcrConfidenceRoutingPolicy.decideAlternateRetry(
+            profile = OcrProcessingProfile.ACCURATE,
+            primaryGroup = "rtl",
+            primaryText = chimera,
+            primaryConfidence = 0.85f,
+            boxWidthPx = 800f,
+            boxHeightPx = 60f,
+            routerWorldShare = 0.0f,
+        )
+        assertTrue(retryChimera.shouldRetry)
+        assertEquals("latin", retryChimera.targetGroup)
+
+        val swapped = OcrConfidenceRoutingPolicy.selectPreferredLine(
+            OcrTextHypothesis(chimera, 0.467f, "ocria_v152", routeGroup = "rtl"),
+            OcrTextHypothesis("The numbers include Scotland", 0.84f, "ocria_v152", routeGroup = "latin"),
+            OcrProcessingProfile.ACCURATE,
+        )
+        assertTrue(swapped.swappedToAlternate)
+        assertEquals("The numbers include Scotland", swapped.chosen.text)
+
+        // Low-confidence pure Arabic hallucination (mirrors scan_07 lines at 0.45-0.65) triggers retry
+        val lowRtl = OcrConfidenceRoutingPolicy.decideAlternateRetry(
+            profile = OcrProcessingProfile.ACCURATE,
+            primaryGroup = "rtl",
+            primaryText = "مرحبا بالعالم",
+            primaryConfidence = 0.509f,
+            boxWidthPx = 150f,
+            boxHeightPx = 21f,
+            routerWorldShare = 0.24f,
+        )
+        assertTrue(lowRtl.shouldRetry)
+        assertEquals("latin", lowRtl.targetGroup)
+
+        // Genuine confident Arabic, Hebrew, Persian + digits or separate Latin word must NOT trigger chimera or retry
+        for (clean in listOf("مرحبا بالعالم", "שלום עולם", "سلام دنیا 123", "مرحبا Google")) {
+            assertFalse("Unexpected chimera for $clean", OcrConfidenceRoutingPolicy.hasRtlCrossScriptChimera(clean))
+            val dec = OcrConfidenceRoutingPolicy.decideAlternateRetry(
+                profile = OcrProcessingProfile.ACCURATE,
+                primaryGroup = "rtl",
+                primaryText = clean,
+                primaryConfidence = 0.92f,
+                boxWidthPx = 240f,
+                boxHeightPx = 32f,
+                routerWorldShare = 0.01f,
+            )
+            assertFalse("Unexpected retry for $clean", dec.shouldRetry)
+        }
+    }
+
+    @Test
+    fun fragmentedSidewaysHeuristicAndOrientationAcceptanceMatchScan04() {
+        // Mirrors scan_04 at 0°: 158 short shards, ~2.84 chars/line, ~1.04 words/line, 35 tall boxes
+        val shardTexts = List(158) { if (it % 4 == 0) "ab" else "xyz" }
+        val shardW = List(158) { if (it < 35) 18f else 30f }
+        val shardH = List(158) { if (it < 35) 48f else 24f }
+        assertTrue(OcriaGeometryAndOps.looksFragmentedSideways(shardTexts, shardW, shardH))
+
+        // Mirrors scan_04 at 270° upright: 63 multi-word lines, ~26 chars/line
+        val uprightTexts = List(63) { "Experiment record row item" }
+        val uprightW = List(63) { 600f }
+        val uprightH = List(63) { 28f }
+        assertFalse(OcriaGeometryAndOps.looksFragmentedSideways(uprightTexts, uprightW, uprightH))
+
+        // Upright acceptance even when 261 < 164 * 2
+        assertTrue(
+            OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                origWords = 164,
+                origScore = 199.2f,
+                origAvgCharsPerLine = 2.84f,
+                origSidewaysOrFragmented = true,
+                candWords = 261,
+                candScore = 1070.7f,
+                candAvgCharsPerLine = 26.08f,
+                candSidewaysOrFragmented = false,
+                isFlipped180Only = false,
+            ),
+        )
+        // Normal upright page must NOT accept a weak candidate
+        assertFalse(
+            OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                origWords = 200,
+                origScore = 900f,
+                origAvgCharsPerLine = 24f,
+                origSidewaysOrFragmented = false,
+                candWords = 220,
+                candScore = 950f,
+                candAvgCharsPerLine = 25f,
+                candSidewaysOrFragmented = false,
+                isFlipped180Only = false,
+            ),
+        )
+    }
+
+    @Test
+    fun sidewaysDetectorGeometryMatchesMeasuredScan04AndUprightPages() {
+        // scan_04 0°: 865 boxes, ~20% tall, median aspect ~1.38, p75 ~1.58 -> TRUE (skip rec!)
+        val s04Widths = List(865) { i ->
+            when {
+                i < 175 -> 20f   // tall (aspect 0.67)
+                i < 440 -> 33f   // med ~1.38
+                i < 660 -> 38f   // p75 ~1.58
+                else -> 48f
+            }
+        }
+        val s04Heights = List(865) { i -> if (i < 175) 30f else 24f }
+        assertTrue(OcriaGeometryAndOps.looksSidewaysDetectorGeometry(s04Widths, s04Heights))
+
+        // scan_04 270° upright: 64 boxes, 0% tall, medAsp ~5.53 -> FALSE
+        assertFalse(
+            OcriaGeometryAndOps.looksSidewaysDetectorGeometry(
+                List(64) { 140f },
+                List(64) { 24f },
+            ),
+        )
+
+        // Dense upright scan_05: 282 boxes, 5% tall, medAsp ~2.96, p75 ~8.57 -> FALSE
+        val s05W = List(282) { i -> if (i < 13) 18f else if (i < 150) 72f else 210f }
+        val s05H = List(282) { i -> if (i < 13) 26f else 24f }
+        assertFalse(OcriaGeometryAndOps.looksSidewaysDetectorGeometry(s05W, s05H))
+
+        // Small page (< 25 boxes) -> FALSE
+        assertFalse(
+            OcriaGeometryAndOps.looksSidewaysDetectorGeometry(
+                List(12) { 18f },
+                List(12) { 28f },
+            ),
+        )
+
+        // Aborted pre-check MUST reject sparse rotated margin snippets (public_paper.pdf 23w / 63c regression)
+        assertFalse(
+            OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                origWords = 0,
+                origScore = 0f,
+                origAvgCharsPerLine = 0f,
+                origSidewaysOrFragmented = true,
+                candWords = 23,
+                candScore = 55f,
+                candAvgCharsPerLine = 2.7f,
+                candSidewaysOrFragmented = false,
+                isFlipped180Only = false,
+                origWasAbortedPrecheck = true,
+                candLines = 23,
+                candMeanConfidence = 0.872f,
+            ),
+        )
+        // Aborted pre-check accepts strong upright prose (scan_04 270°: 63 lines, 256 words, ~29.5 chars/line, conf 0.956)
+        assertTrue(
+            OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                origWords = 0,
+                origScore = 0f,
+                origAvgCharsPerLine = 0f,
+                origSidewaysOrFragmented = true,
+                candWords = 256,
+                candScore = 1070f,
+                candAvgCharsPerLine = 29.5f,
+                candSidewaysOrFragmented = false,
+                isFlipped180Only = false,
+                origWasAbortedPrecheck = true,
+                candLines = 63,
+                candMeanConfidence = 0.956f,
+            ),
+        )
+    }
 }

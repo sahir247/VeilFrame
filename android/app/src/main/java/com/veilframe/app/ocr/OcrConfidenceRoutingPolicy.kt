@@ -40,6 +40,7 @@ object OcrConfidenceRoutingPolicy {
     const val ROUTER_WORLD_RETRY_SHARE_THRESHOLD = 0.05f
     const val LATIN_LOW_CONF_RETRY_THRESHOLD = 0.88f
     const val WORLD_LOW_CONF_RETRY_THRESHOLD = 0.72f
+    const val RTL_LOW_CONF_RETRY_THRESHOLD = 0.72f
     const val ALT_HYPOTHESIS_MIN_KEEP_CONF = 0.45f
 
     private val HOMO_MAP: Map<Char, Char> = mapOf(
@@ -219,6 +220,16 @@ object OcrConfidenceRoutingPolicy {
             return OcrRetryDecision(false, primaryGroup, "disabled_by_profile")
         }
         val group = primaryGroup.lowercase()
+        if (group == "rtl") {
+            return when {
+                hasRtlCrossScriptChimera(primaryText) ->
+                    OcrRetryDecision(true, "latin", "rtl_cross_script_chimera")
+                profile.alternateRecognizerRetry && primaryConfidence < RTL_LOW_CONF_RETRY_THRESHOLD ->
+                    OcrRetryDecision(true, "latin", "rtl_low_conf")
+                else ->
+                    OcrRetryDecision(false, group, "rtl_confident")
+            }
+        }
         if (group != "latin") {
             return if (profile.alternateRecognizerRetry && primaryConfidence < WORLD_LOW_CONF_RETRY_THRESHOLD) {
                 OcrRetryDecision(true, "latin", "world_low_conf")
@@ -268,6 +279,19 @@ object OcrConfidenceRoutingPolicy {
         val altCal = calibrateConfidence(alternate.confidence, altGrp)
 
         if (primaryGrp == "latin" && altGrp == "world") {
+            val lSc = primary.text.count { isLatinLetter(it) }
+            val chimeraBlocked = hasMultiScriptChimeraToken(alternate.text) || (lSc >= 2 && distinctWorldScriptBlocks(alternate.text) >= 2)
+            // Allow strict structured PII completion (e.g. restoring 1-2 dropped letters in a PAN/IFSC/GSTIN/email,
+            // including middle letters where substring ALNUM_ID check would reject) before failing closed.
+            val upgradesPii = !chimeraBlocked && OcrPiiPreservationGuard.upgradesIncompleteStructuredAsciiPii(
+                originalText = primary.text,
+                alternateText = alternate.text,
+                originalConfidence = primaryCal,
+                alternateConfidence = altCal,
+            )
+            if (upgradesPii) {
+                return OcrLineSelection(alternate, kept, swappedToAlternate = true, swapBlockedByPiiGuard = false)
+            }
             val preservesPii = OcrPiiPreservationGuard.preservesProtectedAsciiPii(
                 originalText = primary.text,
                 alternateText = alternate.text,
@@ -277,15 +301,34 @@ object OcrConfidenceRoutingPolicy {
             if (!preservesPii) {
                 return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = true)
             }
-            val lSc = primary.text.count { isLatinLetter(it) }
             // Reject multi-script hallucinations (e.g. Thai + Malayalam in one token, or
             // Georgian + Telugu in one line) that `rec_world` can emit on noisy/cursive Latin.
-            if (hasMultiScriptChimeraToken(alternate.text) || (lSc >= 2 && distinctWorldScriptBlocks(alternate.text) >= 2)) {
+            if (chimeraBlocked) {
                 return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
             }
             val wSc = countWorldScriptChars(alternate.text)
             val shouldSwap = (wSc >= 3 && altCal >= 0.60f && (wSc > lSc || alternate.text.trim().length > primary.text.trim().length + 2)) ||
                 (altCal >= primaryCal + 0.05f && alternate.text.trim().length >= primary.text.trim().length)
+            return if (shouldSwap) {
+                OcrLineSelection(alternate, kept, swappedToAlternate = true, swapBlockedByPiiGuard = false)
+            } else {
+                OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+            }
+        }
+
+        if (primaryGrp == "rtl" && (altGrp == "latin" || altGrp == "world")) {
+            val altIsChimera = hasMultiScriptChimeraToken(alternate.text) || hasRtlCrossScriptChimera(alternate.text)
+            if (altIsChimera) {
+                return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+            }
+            val primaryIsRtlChimera = hasRtlCrossScriptChimera(primary.text)
+            val altAlphaCount = if (altGrp == "latin") {
+                alternate.text.count { isLatinLetter(it) }
+            } else {
+                countWorldScriptChars(alternate.text)
+            }
+            val shouldSwap = (primaryIsRtlChimera && altAlphaCount >= 2 && altCal >= 0.45f) ||
+                (primaryCal < RTL_LOW_CONF_RETRY_THRESHOLD && altAlphaCount >= 3 && altCal >= primaryCal + 0.12f)
             return if (shouldSwap) {
                 OcrLineSelection(alternate, kept, swappedToAlternate = true, swapBlockedByPiiGuard = false)
             } else {
@@ -337,6 +380,37 @@ object OcrConfidenceRoutingPolicy {
         if (text.length < 2) return false
         for (token in text.split(Regex("""[\s\u00A0]+"""))) {
             if (token.length >= 2 && distinctWorldScriptBlocks(token) >= 2) return true
+        }
+        return false
+    }
+
+    /**
+     * Returns true when `rec_rtl` output mixes Arabic + Hebrew on the same line, or fuses
+     * Latin letters with Arabic/Hebrew letters inside a single whitespace-delimited token
+     * (classic hallucination when non-RTL handwriting/scans are misrouted to `rec_rtl`).
+     * Clean Arabic/Hebrew/Persian with digits or separate Latin words returns false.
+     */
+    fun hasRtlCrossScriptChimera(text: String): Boolean {
+        if (text.length < 2) return false
+        var hasArabic = false
+        var hasHebrew = false
+        for (ch in text) {
+            when (ch.code) {
+                in 0x0600..0x06FF -> hasArabic = true
+                in 0x0590..0x05FF -> hasHebrew = true
+            }
+        }
+        if (hasArabic && hasHebrew) return true
+        for (token in text.split(Regex("""[\s\u00A0]+"""))) {
+            if (token.length < 2) continue
+            var tokRtl = false
+            var tokLatin = false
+            for (ch in token) {
+                val cp = ch.code
+                if (cp in 0x0590..0x05FF || cp in 0x0600..0x06FF) tokRtl = true
+                else if (isLatinLetter(ch)) tokLatin = true
+            }
+            if (tokRtl && tokLatin) return true
         }
         return false
     }

@@ -60,11 +60,15 @@ class OcrEngine(
         return if (ocriaModelsDir != null) {
             val hasWorld = listOf("rec_world.onnx", "rec_world.charset.json", "rec_world.meta.json")
                 .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
+            val hasCjk = listOf("rec_cjk.onnx", "rec_cjk.charset.json", "rec_cjk.meta.json")
+                .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
+            val hasRtl = listOf("rec_rtl.onnx", "rec_rtl.charset.json", "rec_rtl.meta.json")
+                .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
             val hasDoc = listOf("tablenet_E_attn_ffn_int8_v152.onnx", "tablenet_axial_E_keep_heads_proj_v152.tnmx")
                 .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
             val hasCore = listOf("det.onnx", "det.meta.json", "router.onnx", "rec_latin.onnx", "rec_latin.charset.json", "rec_latin.meta.json")
                 .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
-            if (hasCore) OcriaAssetsAvailability(ocriaModelsDir, ocriaPackRepository, true, hasWorld, hasDoc) else null
+            if (hasCore) OcriaAssetsAvailability(ocriaModelsDir, ocriaPackRepository, true, hasWorld, hasDoc, hasCjk, hasRtl) else null
         } else {
             OcriaEndToEndPipeline.probeAvailableAssets(appContext)
         }
@@ -274,6 +278,7 @@ class OcrEngine(
         dpi: Float,
         runLayout: Boolean,
         runLayoutIf: ((lines: List<com.veilframe.app.ocr.OcriaRecognizedLine>, flipped180: Boolean) -> Boolean)? = null,
+        skipRecognitionIfSideways: Boolean = false,
     ): OcriaPageResult {
         val ctx = currentCoroutineContext()
         ctx.ensureActive()
@@ -298,6 +303,41 @@ class OcrEngine(
                 contextForThermal = appContext,
                 checkpoint = { ctx.ensureActive() },
                 runLayoutIf = runLayoutIf,
+                skipRecognitionIfSideways = skipRecognitionIfSideways,
+            )
+            ctx.ensureActive()
+            result
+        } finally {
+            jobHandle?.dispose()
+        }
+    }
+
+    /** Attaches LayoutNet + Axial Head to an already-recognized [existing] page without re-running OCR. */
+    suspend fun attachOcriaLayout(
+        bitmap: Bitmap,
+        existing: OcriaPageResult,
+        pageNumber: Int,
+        dpi: Float,
+    ): OcriaPageResult {
+        val ctx = currentCoroutineContext()
+        ctx.ensureActive()
+        val pipeline = currentPipeline() ?: return existing
+        if (backendResolution.availability !is OcrBackendAvailability.Ready) return existing
+        val cancelled = AtomicBoolean(false)
+        val jobHandle = ctx[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) cancelled.set(true)
+        }
+        val availRamMib = queryAvailableRamMib(appContext)
+        return try {
+            val result = pipeline.attachLayoutToExistingResult(
+                bitmap = bitmap,
+                existing = existing,
+                pageNumber = pageNumber,
+                dpi = dpi,
+                cancelled = cancelled,
+                availableRamMib = availRamMib,
+                contextForThermal = appContext,
+                checkpoint = { ctx.ensureActive() },
             )
             ctx.ensureActive()
             result

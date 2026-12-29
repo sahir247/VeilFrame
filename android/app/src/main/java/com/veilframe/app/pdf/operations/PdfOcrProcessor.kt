@@ -158,6 +158,10 @@ class PdfOcrProcessor(
     private val requestedOcrDpi: Float? = null,
 ) {
 
+    init {
+        runCatching { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context.applicationContext) }
+    }
+
     private val ocrEngine = OcrEngine(
         context = context,
         language = language,
@@ -741,7 +745,17 @@ class PdfOcrProcessor(
                 ownsWorking = d0Owns
                 deskewApplied = d0Skew
 
-                // On normal upright pages, run det+router+rec+layout once. On sideways/flipped/sparse pages,
+                fun isFragmentedLines(lines: List<com.veilframe.app.ocr.OcriaRecognizedLine>): Boolean =
+                    com.veilframe.app.ocr.OcriaGeometryAndOps.looksFragmentedSideways(
+                        lineTexts = lines.map { it.text },
+                        lineWidths = lines.map { it.bbox.width },
+                        lineHeights = lines.map { it.bbox.height },
+                    )
+
+                fun avgCharsPerLine(res: com.veilframe.app.ocr.OcriaPageResult): Float =
+                    if (res.lines.isEmpty()) 0f else res.fullText.length.toFloat() / res.lines.size
+
+                // On normal upright pages, run det+router+rec+layout once. On sideways/flipped/sparse/fragmented pages,
                 // skip LayoutNet on pass 1 so only the winning upright orientation executes LayoutNet.
                 val pass1LayoutGate: ((List<com.veilframe.app.ocr.OcriaRecognizedLine>, Boolean) -> Boolean)? =
                     if (autoRotate && runLayout) {
@@ -757,7 +771,8 @@ class PdfOcrProcessor(
                             }
                             val corr = StructuredDocumentLayout.detectDominantQuadrantCorrection(samples)
                             val wordCount = lines.sumOf { it.words.size }
-                            corr == 0 && !flipped && lines.size >= 4 && wordCount >= 8
+                            val fragmented = isFragmentedLines(lines)
+                            corr == 0 && !flipped && !fragmented && lines.size >= 4 && wordCount >= 8
                         }
                     } else {
                         null
@@ -768,7 +783,9 @@ class PdfOcrProcessor(
                     dpi = dpi,
                     runLayout = runLayout,
                     runLayoutIf = pass1LayoutGate,
+                    skipRecognitionIfSideways = autoRotate,
                 )
+                val abortedSidewaysPrecheck = autoRotate && ocria.sideways && ocria.lines.isEmpty()
                 var chosenCorrection = 0
                 if (autoRotate && ocria.lines.isNotEmpty()) {
                     val samples = ocria.lines.map { ln ->
@@ -786,10 +803,16 @@ class PdfOcrProcessor(
                 // Probe alternate quadrants strictly with `runLayout = false` so discarded
                 // orientations never pay the cost of LayoutNet + Axial Head.
                 val sparse = ocria.words.size < 8 || ocria.lines.size < 4
-                if (autoRotate && chosenCorrection == 0 && (ocria.flipped180 || sparse)) {
+                val origFragmented = abortedSidewaysPrecheck || ocria.sideways || isFragmentedLines(ocria.lines)
+                if (autoRotate && chosenCorrection == 0 && (ocria.flipped180 || sparse || origFragmented)) {
                     val origScore = ocriaScore(ocria)
                     val origWords = ocria.words.size
-                    val candidates = if (ocria.flipped180 && !sparse) listOf(180) else listOf(270, 90, 180)
+                    val origAvgChars = avgCharsPerLine(ocria)
+                    val candidates = when {
+                        abortedSidewaysPrecheck -> listOf(270, 90)
+                        ocria.flipped180 && !sparse && !origFragmented -> listOf(180)
+                        else -> listOf(270, 90, 180)
+                    }
                     var bestDeg = 0
                     var bestScore = origScore
                     var bestOcria = ocria
@@ -802,14 +825,22 @@ class PdfOcrProcessor(
                             val (candBmp, candOwns, candSkew) = maybeDeskew(rotRaw, rotRaw !== source)
                             val candRes = ocrEngine.recognizeOcriaPage(candBmp, pageNumber, dpi, runLayout = false)
                             val candScore = ocriaScore(candRes)
-                            val clearlyBetter = if (ocria.flipped180 && deg == 180) {
-                                candScore >= origScore * 0.9f && candRes.words.size >= origWords
-                            } else {
-                                candRes.words.size >= maxOf(4, origWords * 2) && candScore >= maxOf(
-                                    origScore * 1.8f,
-                                    15f,
+                            val candFragmented = candRes.sideways || isFragmentedLines(candRes.lines)
+                            val clearlyBetter =
+                                com.veilframe.app.ocr.OcriaGeometryAndOps.shouldAcceptOrientationCandidate(
+                                    origWords = origWords,
+                                    origScore = origScore,
+                                    origAvgCharsPerLine = origAvgChars,
+                                    origSidewaysOrFragmented = origFragmented,
+                                    candWords = candRes.words.size,
+                                    candScore = candScore,
+                                    candAvgCharsPerLine = avgCharsPerLine(candRes),
+                                    candSidewaysOrFragmented = candFragmented,
+                                    isFlipped180Only = ocria.flipped180 && deg == 180 && !origFragmented,
+                                    origWasAbortedPrecheck = abortedSidewaysPrecheck,
+                                    candLines = candRes.lines.size,
+                                    candMeanConfidence = candRes.meanConfidence ?: 0f,
                                 )
-                            }
                             if (clearlyBetter && candScore > bestScore) {
                                 bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
                                 bestDeg = deg
@@ -824,7 +855,17 @@ class PdfOcrProcessor(
                                 candBmp.recycle()
                             }
                         }
-                        if (bestDeg != 0 && bestBmp != null) {
+                        if (abortedSidewaysPrecheck && bestDeg == 0) {
+                            // Neither 270° nor 90° produced strong coherent horizontal prose: run full 0° OCR
+                            // so upright pages with vertical margins/tables never get replaced by sparse rotated text.
+                            ocria = ocrEngine.recognizeOcriaPage(
+                                working,
+                                pageNumber,
+                                dpi,
+                                runLayout = runLayout,
+                                skipRecognitionIfSideways = false
+                            )
+                        } else if (bestDeg != 0 && bestBmp != null) {
                             if (ownsWorking && !working.isRecycled && working !== source) working.recycle()
                             working = bestBmp
                             ownsWorking = bestBmp !== source
@@ -832,15 +873,15 @@ class PdfOcrProcessor(
                             rotationApplied = bestDeg
                             deskewApplied = bestSkew
                             ocria = if (runLayout && bestOcria.lines.size >= 2) {
-                                ocrEngine.recognizeOcriaPage(working, pageNumber, dpi, runLayout = true)
+                                ocrEngine.attachOcriaLayout(working, bestOcria, pageNumber, dpi)
                             } else {
                                 bestOcria
                             }
                         } else if (runLayout && !ocria.usedLayoutNet && ocria.lines.size >= 2 &&
                             ocria.lines.sumOf { it.text.length } >= 20
                         ) {
-                            // Sparse/flipped page stayed at 0° after probing alternates; run layout once now.
-                            ocria = ocrEngine.recognizeOcriaPage(working, pageNumber, dpi, runLayout = true)
+                            // Sparse/flipped page stayed at 0° after probing alternates; run layout once now without repeating OCR.
+                            ocria = ocrEngine.attachOcriaLayout(working, ocria, pageNumber, dpi)
                         }
                     } finally {
                         bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }

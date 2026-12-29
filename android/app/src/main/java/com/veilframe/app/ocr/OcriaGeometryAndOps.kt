@@ -148,6 +148,112 @@ object OcriaGeometryAndOps {
         return total >= 3 && tall > total / 2
     }
 
+    /**
+     * Zero-recognition detector geometry check catching heavily fragmented sideways scans
+     * (e.g. `scan_04` at 0°: 865 boxes, tallFrac=0.20, medAsp=1.38, p75Asp=1.58) so auto-rotate
+     * skips cropping/routing/recognizing hundreds of vertical shards.
+     */
+    fun looksSidewaysDetectorGeometry(widths: List<Float>, heights: List<Float>): Boolean {
+        val n = min(widths.size, heights.size)
+        if (n < 25) return false
+        val aspects = FloatArray(n)
+        var tall = 0
+        for (i in 0 until n) {
+            val w = max(widths[i], 1f)
+            val h = max(heights[i], 1f)
+            aspects[i] = w / h
+            if (h > w) tall++
+        }
+        aspects.sort()
+        val tallFrac = tall.toFloat() / n
+        val medAsp = aspects[n / 2]
+        val p75Asp = aspects[(n * 3) / 4]
+        return tallFrac >= 0.16f && medAsp < 2.2f && p75Asp < 3.0f
+    }
+
+    fun looksSidewaysDetectorGeometry(boxes: List<OcriaQuad>): Boolean {
+        if (boxes.size < 25) return false
+        val widths = ArrayList<Float>(boxes.size)
+        val heights = ArrayList<Float>(boxes.size)
+        for (q in boxes) {
+            val b = boundsOfQuad(q)
+            widths += b.width
+            heights += b.height
+        }
+        return looksSidewaysDetectorGeometry(widths, heights)
+    }
+
+    /**
+     * Detects sideways scans whose text detector fragmented vertical lines into many short
+     * square-ish boxes (evading [looksSideways] and the `<8 words` sparse gate).
+     */
+    fun looksFragmentedSideways(
+        lineTexts: List<String>,
+        lineWidths: List<Float>,
+        lineHeights: List<Float>,
+    ): Boolean {
+        val n = lineTexts.size
+        if (n < 8) return false
+        var charSum = 0
+        var wordSum = 0
+        var tallCount = 0
+        for (i in 0 until n) {
+            val t = lineTexts[i].trim()
+            charSum += t.length
+            wordSum += t.split(Regex("""\s+""")).count { it.isNotEmpty() }
+            val w = lineWidths.getOrNull(i) ?: 0f
+            val h = lineHeights.getOrNull(i) ?: 0f
+            if (h > w && h >= 12f) tallCount++
+        }
+        val avgChars = charSum.toFloat() / n
+        val avgWords = wordSum.toFloat() / n
+        val tallFrac = tallCount.toFloat() / n
+        return (n >= 10 && avgChars < 6.0f && avgWords < 1.5f) ||
+            (tallFrac >= 0.20f && avgChars < 8.0f)
+    }
+
+    /**
+     * Pure candidate acceptance check for OCRia auto-rotation so fragmented sideways scans
+     * accept an upright rotation even when total word count less than doubles (line merges
+     * turn 1-word vertical shards into coherent multi-word horizontal lines).
+     */
+    fun shouldAcceptOrientationCandidate(
+        origWords: Int,
+        origScore: Float,
+        origAvgCharsPerLine: Float,
+        origSidewaysOrFragmented: Boolean,
+        candWords: Int,
+        candScore: Float,
+        candAvgCharsPerLine: Float,
+        candSidewaysOrFragmented: Boolean,
+        isFlipped180Only: Boolean,
+        origWasAbortedPrecheck: Boolean = false,
+        candLines: Int = 0,
+        candMeanConfidence: Float = 0f,
+    ): Boolean {
+        if (isFlipped180Only) {
+            return candScore >= origScore * 0.9f && candWords >= origWords
+        }
+        // When pass 0 aborted before recognition (origScore=0, origWords=0), require strong
+        // coherent horizontal prose so a rotated margin snippet (e.g. 23 words / 63 chars)
+        // can never preempt running full recognition at 0°.
+        if (origWasAbortedPrecheck) {
+            return !candSidewaysOrFragmented &&
+                candLines >= 10 &&
+                candWords >= 25 &&
+                candAvgCharsPerLine >= 10.0f &&
+                candMeanConfidence >= 0.72f &&
+                candScore >= 150f
+        }
+        if (candWords >= maxOf(4, origWords * 2) && candScore >= maxOf(origScore * 1.8f, 15f)) {
+            return true
+        }
+        return origSidewaysOrFragmented &&
+            !candSidewaysOrFragmented &&
+            candScore >= maxOf(origScore * 2.0f, 30f) &&
+            candAvgCharsPerLine >= maxOf(origAvgCharsPerLine * 2.0f, 8.0f)
+    }
+
     fun sortReading(boxes: List<OcriaQuad>): List<OcriaQuad> =
         boxes.sortedWith(compareBy<OcriaQuad> { Math.rint(it.tl.y / 10.0) }.thenBy { it.tl.x })
 

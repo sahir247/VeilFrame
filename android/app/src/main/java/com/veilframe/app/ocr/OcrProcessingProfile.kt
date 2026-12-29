@@ -208,6 +208,59 @@ object OcrPiiPreservationGuard {
         }
         return true
     }
+
+    /** Extracts strict structured ASCII PII tokens (email, GSTIN, PAN, IFSC) normalized uppercase. */
+    fun extractStrictStructuredAsciiPii(text: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        val upper = text.uppercase()
+        for (pat in listOf(EMAIL, GSTIN, PAN, IFSC)) {
+            pat.findAll(upper).forEach { out.add(it.value) }
+        }
+        return out
+    }
+
+    /**
+     * Allows a high-confidence alternate hypothesis (e.g. `rec_world`) to replace a primary
+     * hypothesis when it restores 1–2 dropped characters of a strict structured ASCII PII token
+     * (PAN, GSTIN, IFSC, or email) without altering digits or losing any existing strict PII.
+     */
+    fun upgradesIncompleteStructuredAsciiPii(
+        originalText: String,
+        alternateText: String,
+        originalConfidence: Float,
+        alternateConfidence: Float,
+    ): Boolean {
+        if (alternateConfidence < 0.85f || alternateConfidence < originalConfidence - 0.08f) return false
+        val origDigits = NON_DIGIT.replace(originalText, "")
+        val altDigits = NON_DIGIT.replace(alternateText, "")
+        if (origDigits != altDigits) return false
+
+        val origStrict = extractStrictStructuredAsciiPii(originalText)
+        val altStrict = extractStrictStructuredAsciiPii(alternateText)
+        if (!altStrict.containsAll(origStrict)) return false
+        val gained = altStrict - origStrict
+        if (gained.isEmpty()) return false
+
+        val origTokens = originalText.uppercase().split(Regex("""[\s,;:()\[\]|]+"""))
+            .map { it.trim('.', '-') }
+            .filter { it.length >= 4 }
+        return gained.any { fullTok ->
+            origTokens.any { shortTok ->
+                val diff = fullTok.length - shortTok.length
+                diff in 1..2 && isSubsequence(shortTok, fullTok)
+            }
+        }
+    }
+
+    private fun isSubsequence(needle: String, haystack: String): Boolean {
+        var ni = 0
+        var hi = 0
+        while (ni < needle.length && hi < haystack.length) {
+            if (needle[ni] == haystack[hi]) ni++
+            hi++
+        }
+        return ni == needle.length
+    }
 }
 
 /** One candidate recognition output preserved with coordinates & provenance for multi-hypothesis PII scanning (P2). */
