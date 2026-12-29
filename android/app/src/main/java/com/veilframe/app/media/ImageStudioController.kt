@@ -976,6 +976,13 @@ class ImageStudioController(
             cancelExportFromUi()
             return
         }
+        if (batchActionJob?.isActive == true) {
+            batchActionJob?.cancel()
+            batchActionJob = null
+            uiState = uiState.copy(isProcessing = false, processingStatus = "", executeLabel = "Compress")
+            Toast.makeText(activity, "Batch save cancelled", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (selectedMediaList.size > 1) {
             Toast.makeText(
                 activity,

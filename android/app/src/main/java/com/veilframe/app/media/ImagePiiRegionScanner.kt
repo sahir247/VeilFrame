@@ -156,25 +156,36 @@ object ImagePiiRegionScanner {
         require(threshold.isFinite() && threshold in 0f..1f)
         require(ioMinThreshold.isFinite() && ioMinThreshold in 0f..1f)
         if (detections.size > MAX_DETECTIONS) {
-            // S07: Deduplicate in bounded chunks when merging prior + new detections exceeds MAX_DETECTIONS.
+            // A-P1-4: Merge every chunk BEFORE any cap so overlapping boxes combine before score pruning.
             var merged = emptyList<PiiDetection>()
             val chunkSize = MAX_DETECTIONS / 2
             var offset = 0
             while (offset < detections.size) {
                 val end = minOf(detections.size, offset + chunkSize)
-                val combined = ArrayList<PiiDetection>(merged.size + (end - offset))
+                val mergedChunk = mergeRegionDetections(detections.subList(offset, end), threshold, ioMinThreshold)
+                val combined = ArrayList<PiiDetection>(merged.size + mergedChunk.size)
                 combined.addAll(merged)
-                combined.addAll(detections.subList(offset, end))
-                val capped = if (combined.size > MAX_DETECTIONS) {
-                    combined.sortedByDescending { it.score }.take(MAX_DETECTIONS)
+                combined.addAll(mergedChunk)
+                merged = if (combined.size > MAX_DETECTIONS) {
+                    // Merge again across chunk boundaries with relaxed non-recursive cap, then bound only post-merge.
+                    mergeUnbounded(combined, threshold, ioMinThreshold)
+                        .sortedByDescending { it.score }
+                        .take(MAX_DETECTIONS)
                 } else {
-                    combined
+                    mergeRegionDetections(combined, threshold, ioMinThreshold)
                 }
-                merged = mergeRegionDetections(capped, threshold, ioMinThreshold)
                 offset = end
             }
             return merged
         }
+        return mergeUnbounded(detections, threshold, ioMinThreshold)
+    }
+
+    private fun mergeUnbounded(
+        detections: List<PiiDetection>,
+        threshold: Float,
+        ioMinThreshold: Float,
+    ): List<PiiDetection> {
         val remaining = detections.sortedByDescending { it.score }.toMutableList()
         val result = mutableListOf<PiiDetection>()
         while (remaining.isNotEmpty()) {

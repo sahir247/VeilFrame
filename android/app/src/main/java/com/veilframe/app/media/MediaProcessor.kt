@@ -340,15 +340,18 @@ object VideoProcessor {
                         onProgressPhase = onProgressPhase
                     )
                     lastResult = res
-                    if (!res.success) {
+                    val isOversized = res.error?.contains("SIZE_LIMIT_UNACHIEVABLE") == true
+                    if (!res.success && !isOversized) {
                         return res
                     }
-                    if (res.sizeBytes <= targetBytes) {
+                    if (res.success && res.sizeBytes <= targetBytes) {
                         return res
                     }
-                    // Overshot target ceiling: reduce bitrate by 15% and retry (max 2 retries)
+                    // A-P1-1: Overshot target ceiling — reduce bitrate by 15% and retry (max 2 retries)
+                    if (attempt >= 2) break
                     attempt++
                     reduction *= 0.85
+                    if (outFile.exists()) outFile.delete()
                     Log.w(TAG, "Output size ${formatBytes(res.sizeBytes)} exceeded target ceiling ${formatBytes(targetBytes)}. Retry attempt $attempt/2 with 15% bitrate reduction (factor $reduction)...")
                 }
                 val finalSize = lastResult?.sizeBytes ?: outFile.length()
@@ -1135,11 +1138,13 @@ object VideoProcessor {
                             "aac_256k" -> 256.0
                             else -> 128.0
                         }
-                        val audioReserveBits = audioBitrate * 1024.0 * trimDurationSec
+                        // A-P1-2: Compute target-size bitrate against post-speed output duration.
+                        val outputDurationSec = (trimDurationSec / speed.coerceAtLeast(0.1f)).coerceAtLeast(0.2)
+                        val audioReserveBits = audioBitrate * 1024.0 * outputDurationSec
                         val availableVideoBits = totalTargetBits - containerReserveBits - audioReserveBits
 
                         // Minimum viable video bitrate is 120 kbps to avoid severe encoder crash or black frames
-                        val baseBitrate = (availableVideoBits / (trimDurationSec * 1024.0)) * bitrateReductionFactor
+                        val baseBitrate = (availableVideoBits / (outputDurationSec * 1024.0)) * bitrateReductionFactor
                         val targetBitrateKbps = (baseBitrate.toInt()).coerceAtLeast(120)
 
                         cmd.add("-b:v")

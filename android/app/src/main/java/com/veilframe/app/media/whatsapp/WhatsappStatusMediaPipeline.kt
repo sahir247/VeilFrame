@@ -12,6 +12,8 @@ import com.veilframe.app.media.CropSpec
 import java.io.File
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -186,6 +188,19 @@ object WhatsappStatusMediaPipeline {
 
                 val s1Session = executeAsyncCancellable(stage1Args, onSessionId = onSessionId)
                 var stage1Verified = false
+
+                // A-P1-3: Never fall through to a full Stage 2 re-encode when Stage 1 was cancelled.
+                if (ReturnCode.isCancel(s1Session.returnCode) || !currentCoroutineContext().isActive) {
+                    try { if (tempIntermediate.exists()) tempIntermediate.delete() } catch (_: Throwable) {}
+                    return CompressionResult(
+                        success = false,
+                        outputPath = outFile.absolutePath,
+                        sizeBytes = 0L,
+                        savingsPercent = 0.0,
+                        duration = trimDurationSec,
+                        error = "CANCELLED"
+                    )
+                }
 
                 if (ReturnCode.isSuccess(s1Session.returnCode) && tempIntermediate.exists() && tempIntermediate.length() > 0L) {
                     val intermediateInfo = FFprobeKit.getMediaInformation(tempIntermediate.absolutePath)?.mediaInformation

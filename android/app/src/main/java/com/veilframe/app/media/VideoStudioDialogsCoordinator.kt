@@ -346,6 +346,10 @@ internal fun VideoStudioController.showAudioDialog(@Suppress("UNUSED_PARAMETER")
         }
         dlg.setOnDismissListener {
             audioMixDraftImportListener = null
+            // A-P1-6: Cancel in-flight audio imports on dismiss so closing the dialog never mutates editState.
+            audioImportJob?.cancel()
+            audioImportJob = null
+            isAudioMixImporting = false
             releaseTrackPlayers()
             playerController.endToolPreview(mixVideoPlayer)
             if (!appliedRef[0]) retireUnreferencedAudioFiles()
