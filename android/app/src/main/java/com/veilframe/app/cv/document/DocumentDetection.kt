@@ -10,10 +10,64 @@ import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
+import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Size
 import org.opencv.geometry.Geometry
 import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
+
+/**
+ * Lightweight temporal EMA filter for continuous 256x256 segmentation probability maps.
+ * Smooths single-frame neural edge flicker when the camera is steady while resetting
+ * immediately when mask IoU drops (fast camera pan, new page, zoom, or orientation change).
+ */
+internal class MaskTemporalFilter(
+    private val alpha: Float = 0.35f,
+    private val resetIouThreshold: Float = 0.55f,
+    private val foregroundThreshold: Float = 0.5f,
+) {
+    private var prev: FloatArray? = null
+    private var prevW = 0
+    private var prevH = 0
+
+    @Synchronized
+    fun reset() {
+        prev = null
+        prevW = 0
+        prevH = 0
+    }
+
+    @Synchronized
+    fun smooth(cur: FloatArray, width: Int, height: Int): FloatArray {
+        val expected = width * height
+        if (width <= 0 || height <= 0 || cur.size != expected) return cur
+        val p = prev
+        if (p == null || prevW != width || prevH != height || p.size != expected) {
+            prev = cur.copyOf()
+            prevW = width
+            prevH = height
+            return prev!!.copyOf()
+        }
+        var inter = 0
+        var union = 0
+        for (i in 0 until expected) {
+            val a = cur[i] >= foregroundThreshold
+            val b = p[i] >= foregroundThreshold
+            if (a && b) inter++
+            if (a || b) union++
+        }
+        val iou = if (union == 0) 1f else inter.toFloat() / union.toFloat()
+        if (iou < resetIouThreshold) {
+            cur.copyInto(p)
+            return p.copyOf()
+        }
+        val inv = 1f - alpha
+        for (i in 0 until expected) {
+            p[i] = alpha * cur[i] + inv * p[i]
+        }
+        return p.copyOf()
+    }
+}
 
 interface Mask {
     val width: Int
@@ -31,11 +85,17 @@ fun detectDocumentQuad(mask: Mask, originalSize: ImageSize, mode: Mode): Quad? {
         if (mat.empty()) {
             return null
         }
-        // Best thresholds on test dataset: {0.95=146, 0.85=39, 0.75=35, 0.90=8, 0.70=1, 0.35=1}
+        // Use multiple probability cutoffs during live preview too so slight lighting/angle
+        // dips around 0.85..0.90 do not drop or jump the quad between frames.
         val thresholds =
-            if (mode != Mode.CAPTURE) listOf(0.9) else listOf(0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
-        var vertices = findQuadFromOrientationWithAdaptiveThreshold(mat, originalSize, thresholds)
-            ?.map { Point(it.x, it.y) }
+            if (mode == Mode.CAPTURE) listOf(0.5, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
+            else listOf(0.55, 0.70, 0.85)
+        var vertices = findQuadFromOrientationWithAdaptiveThreshold(
+            mat,
+            originalSize,
+            thresholds,
+            allowLiveFallback = mode == Mode.LIVE_ANALYSIS,
+        )?.map { Point(it.x, it.y) }
 
         if (vertices == null && mode == Mode.CAPTURE) {
             // Fallback: bounding rectangle
@@ -56,7 +116,10 @@ fun detectDocumentQuad(mask: Mask, originalSize: ImageSize, mode: Mode): Quad? {
 }
 
 fun findQuadFromOrientationWithAdaptiveThreshold(
-    maskMat: Mat, originalSize: ImageSize, thresholds: List<Double>
+    maskMat: Mat,
+    originalSize: ImageSize,
+    thresholds: List<Double>,
+    allowLiveFallback: Boolean = false,
 ): List<org.opencv.core.Point>? {
     val probmapU8 = Mat()
     val probmap = maskMat
@@ -64,31 +127,78 @@ fun findQuadFromOrientationWithAdaptiveThreshold(
     val probmapSmooth = Mat()
     Imgproc.GaussianBlur(probmapU8, probmapSmooth, Size(3.0, 3.0), 0.0)
 
+    val probFloat = Mat()
+    probmap.convertTo(probFloat, CvType.CV_32F)
+    val kSize = if (allowLiveFallback) 7.0 else 5.0
+    val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(kSize, kSize))
     var bestQuad: List<org.opencv.core.Point>? = null
     var bestScore = 0.0
-    for (thr in thresholds) {
-        val bin = Mat()
-        Imgproc.threshold(probmapSmooth, bin, thr * 255.0, 255.0, Imgproc.THRESH_BINARY)
-        val kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, Size(5.0, 5.0))
-        Imgproc.morphologyEx(bin, bin, Imgproc.MORPH_CLOSE, kernel)
-        kernel.release()
-        val quad = findQuadFromOrientation(bin, originalSize)
-        if (quad != null) {
-            val probFloat = Mat()
-            probmap.convertTo(probFloat, CvType.CV_32F)
-            val score = scoreQuadAgainstProbmap(quad.map { Point(it.x, it.y) }, probFloat, minQuadAreaRatio = 0.02)
-            probFloat.release()
-            if (score > bestScore) {
-                bestScore = score
-                bestQuad = quad
+    try {
+        for (thr in thresholds) {
+            val bin = Mat()
+            try {
+                Imgproc.threshold(probmapSmooth, bin, thr * 255.0, 255.0, Imgproc.THRESH_BINARY)
+                Imgproc.morphologyEx(bin, bin, Imgproc.MORPH_CLOSE, kernel)
+                if (allowLiveFallback) Imgproc.morphologyEx(bin, bin, Imgproc.MORPH_OPEN, kernel)
+                val quad = findQuadFromOrientation(bin, originalSize)
+                    ?: if (allowLiveFallback) findQuadFallbackFromMask(bin) else null
+                if (quad != null) {
+                    val score = scoreQuadAgainstProbmap(quad.map { Point(it.x, it.y) }, probFloat, minQuadAreaRatio = 0.02)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestQuad = quad
+                    }
+                }
+            } finally {
+                bin.release()
             }
         }
-        bin.release()
+    } finally {
+        kernel.release()
+        probFloat.release()
+        probmapSmooth.release()
+        probmapU8.release()
     }
-
-    probmapSmooth.release()
-    probmapU8.release()
     return bestQuad
+}
+
+/** Fallback for slightly wavy live-analysis mask contours so tracking doesn't drop to null. */
+private fun findQuadFallbackFromMask(maskMat: Mat): List<org.opencv.core.Point>? {
+    val contour = biggestContour(maskMat) ?: return null
+    return try {
+        val cPts = contour.toList()
+        if (cPts.size < 4) return null
+        val c2f = MatOfPoint2f(*cPts.toTypedArray())
+        try {
+            val peri = Geometry.arcLength(c2f, true)
+            for (eps in doubleArrayOf(0.02, 0.03, 0.04, 0.015)) {
+                val approx = MatOfPoint2f()
+                try {
+                    Geometry.approxPolyDP(c2f, approx, eps * peri, true)
+                    val pts = approx.toList()
+                    if (pts.size == 4) {
+                        val poly = MatOfPoint(*pts.toTypedArray())
+                        val convex = try { Geometry.isContourConvex(poly) } finally { poly.release() }
+                        if (convex) return pts
+                    }
+                } finally {
+                    approx.release()
+                }
+            }
+            val contourArea = abs(Geometry.contourArea(contour))
+            val minRect = MinAreaRect.minAreaRect(cPts, maskMat.cols(), maskMat.rows())
+            if (minRect != null && minRect.size == 4 && contourArea > 1.0) {
+                val poly = MatOfPoint(*minRect.toTypedArray())
+                val rectArea = try { abs(Geometry.contourArea(poly)) } finally { poly.release() }
+                if (rectArea / contourArea < 1.25) return minRect
+            }
+            null
+        } finally {
+            c2f.release()
+        }
+    } finally {
+        contour.release()
+    }
 }
 
 fun isInsideImage(p: Point, imageSize: ImageSize): Boolean {
@@ -114,20 +224,16 @@ fun findQuadFromOrientation(maskMat: Mat, originalSize: ImageSize): List<org.ope
 
 fun biggestContour(mat: Mat): MatOfPoint? {
     val refinedMask = refineMask(mat)
-
-    val blurred = Mat()
-    Imgproc.GaussianBlur(refinedMask, blurred, Size(5.0, 5.0), 0.0)
-    refinedMask.release()
-
-    val edges = Mat()
-    Imgproc.Canny(blurred, edges, 75.0, 200.0)
-    blurred.release()
-
     val contours = mutableListOf<MatOfPoint>()
     val hierarchy = Mat()
-    Imgproc.findContours(edges, contours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_NONE)
-    hierarchy.release()
-    edges.release()
+    try {
+        // Extract the clean outer silhouette directly from the refined binary mask
+        // instead of running Canny + RETR_LIST (which produces inner double-ring edges).
+        Imgproc.findContours(refinedMask, contours, hierarchy, Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_NONE)
+    } finally {
+        hierarchy.release()
+        refinedMask.release()
+    }
 
     var biggest: MatOfPoint? = null
     var maxArea = 0.0
