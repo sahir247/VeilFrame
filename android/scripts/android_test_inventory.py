@@ -116,12 +116,15 @@ def _parse_junit_xml(xml_path: Path) -> tuple[int, int, int, int, set[str]]:
         nonlocal in_testcase, executed, skipped, failures, errors
         if name == "testcase" and in_testcase:
             in_testcase = False
+            # Class presence and test execution are separate signals. A JUnit
+            # testcase remains evidence that the runner discovered the class even
+            # when an Assume/fixture precondition caused that testcase to skip.
+            if current_class:
+                observed_classes.add(current_class)
             if current_skipped:
                 skipped += 1
             else:
                 executed += 1
-                if current_class:
-                    observed_classes.add(current_class)
             if current_failed:
                 failures += 1
             if current_error:
