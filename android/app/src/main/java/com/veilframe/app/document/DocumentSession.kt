@@ -110,7 +110,7 @@ data class ScannedPage(
     var processedImagePath: String? = null,
     var thumbnailPath: String? = null,
     var rotationDegrees: Int = 0,
-    var mode: DocumentScanner.DocumentMode = DocumentScanner.DocumentMode.ENHANCED,
+    var mode: DocumentScanner.DocumentMode = DocumentScanner.DocumentMode.ORIGINAL,
     var corners: List<org.opencv.core.Point>? = null,
     var exposureStops: Double = 0.0,
     var contrast: Double = 1.0,
@@ -177,7 +177,7 @@ data class ScannedPage(
             mode = try {
                 DocumentScanner.DocumentMode.valueOf(value)
             } catch (_: Throwable) {
-                DocumentScanner.DocumentMode.ENHANCED
+                DocumentScanner.DocumentMode.ORIGINAL
             }
         }
 
@@ -646,6 +646,18 @@ class DocumentSession(
         }
     }
 
+    /** Atomically replaces the page identified by [expectedPageId] with split [left] and [right] pages. */
+    fun replacePageWithSplit(expectedPageId: String, left: ScannedPage, right: ScannedPage): Boolean =
+        synchronized(_pages) {
+            val idx = _pages.indexOfFirst { it.id == expectedPageId }
+            if (idx < 0) return@synchronized false
+            _pages[idx] = left
+            _pages.add(idx + 1, right)
+            activePageIndex = idx
+            lastModifiedAt = System.currentTimeMillis()
+            true
+        }
+
     fun movePage(fromIndex: Int, toIndex: Int) = synchronized(_pages) {
         if (fromIndex in _pages.indices && toIndex in _pages.indices && fromIndex != toIndex) {
             val item = _pages.removeAt(fromIndex)
@@ -1033,11 +1045,11 @@ class DocumentSession(
                     val original = requireNotNull(checkedImage(p, "originalImagePath", "originalSha256")) { "Saved original page unavailable or corrupt" }
                     val processed = checkedImage(p, "processedImagePath", "processedSha256")
                     val thumbnail = if (processed != null) checkedImage(p, "thumbnailPath", "thumbnailSha256") else null
-                    val modeStr = p.optString("mode", DocumentScanner.DocumentMode.ENHANCED.name)
+                    val modeStr = p.optString("mode", DocumentScanner.DocumentMode.ORIGINAL.name)
                     val mode = try {
                         DocumentScanner.DocumentMode.valueOf(modeStr)
                     } catch (e: Exception) {
-                        DocumentScanner.DocumentMode.ENHANCED
+                        DocumentScanner.DocumentMode.ORIGINAL
                     }
 
                     val cornersList = p.optJSONArray("corners")?.let { arr ->

@@ -21,8 +21,21 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,10 +90,13 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -161,111 +177,267 @@ private fun DocumentScannerEditorScaffold(
 ) {
     val motion = MaterialTheme.motionScheme
     val hasPages = state.pageCount > 0
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets(0),
-            topBar = {
-                TopAppBar(
-                    windowInsets = WindowInsets(0),
-                    title = {
-                        Column {
-                            Text(
-                                text = stringResource(R.string.vf_ds_title),
-                                style = MaterialTheme.typography.titleLargeEmphasized,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+    if (showRenameDialog) {
+        RenameDocumentDialog(
+            initialTitle = state.documentTitle,
+            onDismiss = { showRenameDialog = false },
+            onSave = { newTitle ->
+                showRenameDialog = false
+                cb.onRenameTitle(newTitle)
+            },
+        )
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0),
+                title = {
+                    val renameCd = stringResource(R.string.vf_ds_rename_cd)
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = hasPages) { showRenameDialog = true }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                            .semantics {
+                                if (hasPages) contentDescription = renameCd
+                            },
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Text(
                                 text = if (hasPages) {
-                                    pluralStringResource(R.plurals.vf_ds_pages_ready, state.pageCount, state.pageCount)
+                                    state.documentTitle.ifBlank { stringResource(R.string.vf_ds_title) }
                                 } else {
-                                    stringResource(R.string.vf_ds_sub_empty)
+                                    stringResource(R.string.vf_ds_title)
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = cb.onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
-                        }
-                    },
-                    actions = {
-                        AnimatedVisibility(
-                            visible = hasPages,
-                            enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(animationSpec = motion.fastSpatialSpec()),
-                            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(animationSpec = motion.fastSpatialSpec()),
-                        ) {
-                            IconButton(onClick = cb.onExport) {
-                                Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export_cd))
+                            if (hasPages) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_edit),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
-                )
-            },
-        ) { padding ->
-            AnimatedContent(
-                targetState = hasPages,
-                transitionSpec = {
-                    (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 16 }) togetherWith
-                        fadeOut(motion.fastEffectsSpec())
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                label = "scanner_empty_to_editor",
-            ) { pagesAvailable ->
-                if (!pagesAvailable) {
-                    ScannerEmptyState(
-                        onOpenCamera = cb.onOpenCamera,
-                        onImportPhotos = cb.onImportPhotos,
-                    )
-                } else {
-                    ScannerPageManager(state = state, cb = cb)
-                }
-            }
-        }
-
-        // Floating M3 Expressive toolbar (only when editing pages)
-        AnimatedVisibility(
-            visible = hasPages,
-            enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
-            exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 16.dp),
-        ) {
-            HorizontalFloatingToolbar(
-                expanded = true,
-                colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
-                floatingActionButton = {
-                    FloatingToolbarDefaults.VibrantFloatingActionButton(
-                        onClick = cb.onOpenCamera,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_camera),
-                            contentDescription = stringResource(R.string.vf_ds_scan_another_cd),
+                        Text(
+                            text = if (hasPages) {
+                                pluralStringResource(R.plurals.vf_ds_pages_ready, state.pageCount, state.pageCount)
+                            } else {
+                                stringResource(R.string.vf_ds_sub_empty)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                 },
+                navigationIcon = {
+                    IconButton(onClick = cb.onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
+                    }
+                },
+                actions = {
+                    AnimatedVisibility(
+                        visible = hasPages,
+                        enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(animationSpec = motion.fastSpatialSpec()),
+                        exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(animationSpec = motion.fastSpatialSpec()),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = cb.onExport) {
+                                Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export_cd))
+                            }
+                            Box {
+                                IconButton(onClick = { showMoreMenu = true }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_more_vert),
+                                        contentDescription = stringResource(R.string.vf_ds_more_cd),
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.vf_ds_split_spread)) },
+                                        enabled = !state.isSplittingSpread,
+                                        leadingIcon = { Icon(painterResource(R.drawable.ic_split_spread), null, Modifier.size(20.dp)) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            cb.onSplitSpread()
+                                        },
+                                    )
+                                    if (state.pageCount > 1) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.vf_ds_apply_all)) },
+                                            leadingIcon = { Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(20.dp)) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                cb.onApplyLookToAll()
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.vf_ds_reset_crop_cd)) },
+                                        leadingIcon = { Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(20.dp)) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            cb.onResetCrop()
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.vf_ds_dup_cd)) },
+                                        leadingIcon = { Icon(painterResource(R.drawable.ic_action_copy), null, Modifier.size(20.dp)) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            cb.onDuplicatePage()
+                                        },
+                                    )
+                                    HorizontalDivider()
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.vf_ds_delete_cd),
+                                                color = MaterialTheme.colorScheme.error,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_action_clear),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            cb.onDeletePage()
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+        bottomBar = {
+            // Docking the floating toolbar inside Scaffold.bottomBar guarantees the scrollable
+            // editor viewport ends cleanly above it with zero overlap at any scroll position.
+            AnimatedVisibility(
+                visible = hasPages,
+                enter = slideInVertically(motion.defaultSpatialSpec()) { it } + fadeIn(motion.defaultEffectsSpec()),
+                exit = slideOutVertically(motion.fastSpatialSpec()) { it } + fadeOut(motion.fastEffectsSpec()),
             ) {
-                IconButton(onClick = cb.onImportPhotos) {
-                    Icon(painterResource(R.drawable.ic_tab_image), contentDescription = stringResource(R.string.vf_ds_import_cd))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(top = 8.dp, bottom = 12.dp),
+                ) {
+                    HorizontalFloatingToolbar(
+                        expanded = true,
+                        colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
+                        floatingActionButton = {
+                            FloatingToolbarDefaults.VibrantFloatingActionButton(
+                                onClick = cb.onOpenCamera,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_camera),
+                                    contentDescription = stringResource(R.string.vf_ds_scan_another_cd),
+                                )
+                            }
+                        },
+                    ) {
+                        IconButton(onClick = cb.onImportPhotos) {
+                            Icon(painterResource(R.drawable.ic_tab_image), contentDescription = stringResource(R.string.vf_ds_import_cd))
+                        }
+                        ScannerCropButton(state.isLoadingCrop, stringResource(R.string.vf_ds_auto_crop_cd), cb.onAutoCrop)
+                        IconButton(onClick = cb.onExport) {
+                            Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export))
+                        }
+                    }
                 }
-                ScannerCropButton(state.isLoadingCrop, stringResource(R.string.vf_ds_auto_crop_cd), cb.onAutoCrop)
-                IconButton(onClick = cb.onExport) {
-                    Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export))
-                }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    ) { padding ->
+        AnimatedContent(
+            targetState = hasPages,
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) + slideInVertically(motion.defaultSpatialSpec()) { it / 16 }) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            label = "scanner_empty_to_editor",
+        ) { pagesAvailable ->
+            if (!pagesAvailable) {
+                ScannerEmptyState(
+                    onOpenCamera = cb.onOpenCamera,
+                    onImportPhotos = cb.onImportPhotos,
+                )
+            } else {
+                ScannerPageManager(state = state, cb = cb)
             }
         }
     }
+}
+
+@Composable
+private fun RenameDocumentDialog(
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember(initialTitle) { mutableStateOf(initialTitle) }
+    val trimmed = text.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.vf_ds_rename_title)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(stringResource(R.string.vf_ds_rename_hint)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { if (trimmed.isNotEmpty()) onSave(trimmed) }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(enabled = trimmed.isNotEmpty(), onClick = { onSave(trimmed) }) {
+                Text(stringResource(R.string.vf_ds_rename_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -402,6 +574,24 @@ private fun ScannerPageManager(
                         ScannerCropButton(state.isLoadingCrop, stringResource(R.string.vf_ds_crop_corners_cd), cb.onOpenCropEditor)
                     }
                     item {
+                        if (state.isSplittingSpread) {
+                            val status = stringResource(R.string.vf_ds_splitting)
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp).semantics { contentDescription = status },
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        } else {
+                            ScannerOpButton(
+                                R.drawable.ic_split_spread,
+                                stringResource(R.string.vf_ds_split_spread_cd),
+                                true,
+                                cb.onSplitSpread,
+                            )
+                        }
+                    }
+                    item {
                         ScannerOpButton(R.drawable.ic_reset, stringResource(R.string.vf_ds_reset_crop_cd), true, cb.onResetCrop)
                     }
                     item {
@@ -421,50 +611,80 @@ private fun ScannerPageManager(
                     }
                 }
 
-                // Primary general-purpose adaptive unblur (fast OpenCV path, works on any filter)
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp),
+                // Calm grouped Enhance & Filters surface (Proximity + Common Region)
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 ) {
-                    FilterChip(
-                        selected = state.generalUnblurApplied,
-                        onClick = cb.onToggleGeneralUnblur,
-                        label = {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(vertical = 14.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                        ) {
                             Text(
-                                text = stringResource(
-                                    if (state.generalUnblurApplied) R.string.vf_ds_unblur_active
-                                    else R.string.vf_ds_unblur,
-                                ),
-                                maxLines = 1,
+                                text = stringResource(R.string.vf_ds_filter_palette),
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
                             )
-                        },
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.vf_ds_unblur_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // Filter Palette
-                Text(
-                    text = stringResource(R.string.vf_ds_filter_palette),
-                    style = MaterialTheme.typography.labelLargeEmphasized,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(ScannerFilterOption.entries) { _, option ->
-                        FilterChip(
-                            selected = state.filterOption == option,
-                            onClick = { cb.onSelectFilter(option) },
-                            label = { Text(option.label, maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        )
+                            if (state.pageCount > 1) {
+                                TextButton(
+                                    onClick = cb.onApplyLookToAll,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 36.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.vf_ds_apply_all),
+                                        style = MaterialTheme.typography.labelLargeEmphasized,
+                                    )
+                                }
+                            }
+                        }
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(ScannerFilterOption.entries) { _, option ->
+                                FilterChip(
+                                    selected = state.filterOption == option,
+                                    onClick = { cb.onSelectFilter(option) },
+                                    label = { Text(option.label, maxLines = 1) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                )
+                            }
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) {
+                            FilterChip(
+                                selected = state.generalUnblurApplied,
+                                onClick = cb.onToggleGeneralUnblur,
+                                label = {
+                                    Text(
+                                        text = stringResource(
+                                            if (state.generalUnblurApplied) R.string.vf_ds_unblur_active
+                                            else R.string.vf_ds_unblur,
+                                        ),
+                                        maxLines = 1,
+                                    )
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.vf_ds_unblur_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
 
@@ -556,15 +776,14 @@ private fun ScannerPageManager(
                     state = state,
                     cb = cb,
                     modifier = Modifier
-                        .weight(1.1f)
-                        .heightIn(min = 320.dp, max = 600.dp)
-                        .padding(bottom = 96.dp),
+                        .weight(1.15f)
+                        .fillMaxSize(),
                 )
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(0.95f)
                         .verticalScroll(rememberScrollState())
-                        .padding(bottom = 104.dp),
+                        .padding(bottom = 16.dp),
                 ) {
                     bodyContent()
                 }
@@ -576,7 +795,7 @@ private fun ScannerPageManager(
                     .fillMaxSize()
                     .widthIn(max = 720.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 104.dp),
+                    .padding(bottom = 16.dp),
             ) {
                 ScannerPreviewCard(
                     state = state,
@@ -584,7 +803,7 @@ private fun ScannerPageManager(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
-                        .heightIn(min = 280.dp, max = 380.dp),
+                        .heightIn(min = 320.dp, max = 440.dp),
                 )
                 bodyContent()
             }
@@ -604,6 +823,44 @@ private fun ScannerPreviewCard(
         animationSpec = motion.fastSpatialSpec(),
         label = "scanner_before_scale",
     )
+    val pageCount = state.pageCount.coerceAtLeast(1)
+    val initialPage = state.activePageIndex.coerceIn(0, pageCount - 1)
+    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pageCount })
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var programmaticTarget by remember { mutableStateOf<Int?>(null) }
+
+    // Keep pager aligned with external selection (thumbnail strip / move / add / delete)
+    LaunchedEffect(state.activePageIndex, pageCount) {
+        val target = state.activePageIndex.coerceIn(0, pageCount - 1)
+        if (pagerState.currentPage != target) {
+            programmaticTarget = target
+            try {
+                pagerState.animateScrollToPage(target)
+            } finally {
+                if (programmaticTarget == target) programmaticTarget = null
+            }
+        }
+        zoomScale = 1f
+        panOffset = Offset.Zero
+    }
+
+    // Only forward settled swipes back to the controller when no programmatic sync is in flight
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { settled ->
+                if (programmaticTarget != null) {
+                    if (settled == programmaticTarget) programmaticTarget = null
+                    return@collect
+                }
+                if (settled != state.activePageIndex && settled in 0 until state.pageCount) {
+                    zoomScale = 1f
+                    panOffset = Offset.Zero
+                    cb.onSelectPage(settled)
+                }
+            }
+    }
 
     Box(
         modifier = modifier
@@ -615,34 +872,139 @@ private fun ScannerPreviewCard(
             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
         val previewCd = stringResource(R.string.vf_ds_preview_cd)
-        AndroidView(
-            factory = { ctx ->
-                ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    contentDescription = previewCd
-                    isClickable = true
-                    isFocusable = true
-                    setOnTouchListener { v, event ->
-                        when (event.actionMasked) {
-                            MotionEvent.ACTION_DOWN -> {
-                                v.parent?.requestDisallowInterceptTouchEvent(true)
-                                cb.onPreviewCompare(true)
-                                true
-                            }
-                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                cb.onPreviewCompare(false)
-                                v.parent?.requestDisallowInterceptTouchEvent(false)
-                                if (event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
-                                true
-                            }
-                            else -> true
-                        }
-                    }
-                    cb.onPreviewImageReady(this)
-                }
-            },
+        HorizontalPager(
+            state = pagerState,
+            userScrollEnabled = zoomScale <= 1.02f && !state.showingBefore,
+            key = { idx -> state.thumbnails.getOrNull(idx)?.pageId ?: "page_$idx" },
             modifier = Modifier.fillMaxSize(),
-        )
+        ) { pageIndex ->
+            val isActive = pageIndex == state.activePageIndex
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(state.activePageIndex) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (zoomScale > 1.05f) {
+                                        zoomScale = 1f
+                                        panOffset = Offset.Zero
+                                    } else {
+                                        zoomScale = 2.5f
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(state.activePageIndex, zoomScale > 1.02f) {
+                            if (zoomScale > 1.02f) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    val nextZoom = (zoomScale * zoom).coerceIn(1f, 4f)
+                                    val maxX = size.width * (nextZoom - 1f) * 0.5f
+                                    val maxY = size.height * (nextZoom - 1f) * 0.5f
+                                    zoomScale = nextZoom
+                                    panOffset = if (nextZoom <= 1.02f) {
+                                        Offset.Zero
+                                    } else {
+                                        Offset(
+                                            (panOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                            (panOffset.y + pan.y).coerceIn(-maxY, maxY),
+                                        )
+                                    }
+                                }
+                            } else {
+                                // Only intercept 2-finger pinch from 1x so single-finger swipe still drives HorizontalPager.
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        if (event.changes.count { it.pressed } >= 2) {
+                                            val zoom = event.calculateZoom()
+                                            if (zoom > 1.02f) {
+                                                zoomScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+                                }
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = zoomScale
+                            scaleY = zoomScale
+                            translationX = panOffset.x
+                            translationY = panOffset.y
+                        },
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            ImageView(ctx).apply {
+                                scaleType = ImageView.ScaleType.FIT_CENTER
+                                contentDescription = previewCd
+                                cb.onPreviewImageReady(this)
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                // Neighbor preview keeps swipe transitions instantaneous
+                val thumbItem = state.thumbnails.getOrNull(pageIndex)
+                val neighborBmp by produceState<Bitmap?>(
+                    initialValue = thumbItem?.cachedBitmap,
+                    thumbItem?.path,
+                    thumbItem?.renderedVersion,
+                    thumbItem?.cachedBitmap,
+                ) {
+                    val item = thumbItem
+                    value = when {
+                        item?.cachedBitmap != null && !item.cachedBitmap.isRecycled -> item.cachedBitmap
+                        item?.path?.isNotBlank() == true -> withContext(Dispatchers.IO) {
+                            ScannerThumbnailDecoder.decode(item.path)
+                        }
+                        else -> null
+                    }
+                }
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    val bmp = neighborBmp?.takeUnless { it.isRecycled }
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = stringResource(R.string.vf_ds_page_cd, pageIndex + 1),
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+        }
+
+        // Reset zoom badge while zoomed in
+        AnimatedVisibility(
+            visible = zoomScale > 1.05f,
+            enter = fadeIn(motion.fastEffectsSpec()) + scaleIn(animationSpec = motion.fastSpatialSpec()),
+            exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(animationSpec = motion.fastSpatialSpec()),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(12.dp),
+        ) {
+            Surface(
+                onClick = {
+                    zoomScale = 1f
+                    panOffset = Offset.Zero
+                },
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = CircleShape,
+            ) {
+                Text(
+                    text = stringResource(R.string.vf_ds_zoom_value, zoomScale),
+                    style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
 
         // Hold-to-compare "Before" pill badge
         AnimatedVisibility(

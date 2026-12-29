@@ -21,6 +21,7 @@ enum class ScannerFilterOption(
     GRAYSCALE("grayscale", "Grayscale"),
     RECEIPT("receipt", "Receipt"),
     ID_DOC("id_doc", "ID Doc"),
+    WHITEBOARD("whiteboard", "Whiteboard"),
     SEPIA("sepia", "Sepia", "Sepia"),
     VINTAGE("vintage", "Vintage", "Vintage"),
     COOL("cool", "Cool", "Cool"),
@@ -44,6 +45,16 @@ enum class ScannerTrackingState(@StringRes val labelRes: Int) {
     SEARCHING(R.string.vf_ds_cam_align),
     TRACKING(R.string.vf_ds_cam_tracking),
     STABLE(R.string.vf_ds_cam_steady),
+}
+
+enum class ScannerFlashMode(@StringRes val labelRes: Int) {
+    OFF(R.string.vf_ds_flash_off),
+    AUTO(R.string.vf_ds_flash_auto),
+    ON(R.string.vf_ds_flash_on),
+    TORCH(R.string.vf_ds_flash_torch),
+    ;
+
+    fun next(): ScannerFlashMode = entries[(ordinal + 1) % entries.size]
 }
 
 enum class ScannerWmPosition(val id: String, val label: String) {
@@ -79,6 +90,7 @@ data class FocusRingEvent(
 
 data class DocumentScannerUiState(
     val isCameraOpen: Boolean = false,
+    val documentTitle: String = "Scanned Document",
     val pageCount: Int = 0,
     val activePageIndex: Int = 0,
     val pageIndicator: String = "",
@@ -88,8 +100,9 @@ data class DocumentScannerUiState(
     val rotationDegrees: Int = 0,
     val isBusy: Boolean = false,
     val isLoadingCrop: Boolean = false,
+    val isSplittingSpread: Boolean = false,
     val thumbnails: List<ScannerThumbnailUiItem> = emptyList(),
-    val filterOption: ScannerFilterOption = ScannerFilterOption.ENHANCED,
+    val filterOption: ScannerFilterOption = ScannerFilterOption.ORIGINAL,
     val exposureStops: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
@@ -106,6 +119,13 @@ data class DocumentScannerUiState(
     // Camera overlay state
     val shutterState: ScannerShutterState = ScannerShutterState.UNBOUND,
     val isFlashOn: Boolean = false,
+    val flashMode: ScannerFlashMode = ScannerFlashMode.OFF,
+    val autoScanEnabled: Boolean = false,
+    val autoScanProgress: Float = 0f,
+    val autoScanWaitingFocus: Boolean = false,
+    val autoScanLatched: Boolean = false,
+    val minZoomRatio: Float = 1f,
+    val maxZoomRatio: Float = 4f,
     val zoomRatio: Float = 1f,
     val stabilizerState: ScannerTrackingState = ScannerTrackingState.SEARCHING,
     val focusRing: FocusRingEvent? = null,
@@ -113,6 +133,7 @@ data class DocumentScannerUiState(
 
 class DocumentScannerCallbacks(
     val onBack: () -> Unit,
+    val onRenameTitle: (String) -> Unit = {},
     val onExport: () -> Unit,
     val onOpenCamera: () -> Unit,
     val onImportPhotos: () -> Unit,
@@ -122,6 +143,8 @@ class DocumentScannerCallbacks(
     val onMoveRight: () -> Unit,
     val onRotate: () -> Unit,
     val onRotateLeft: () -> Unit = {},
+    val onSplitSpread: () -> Unit = {},
+    val onApplyLookToAll: () -> Unit = {},
     val onOpenCropEditor: () -> Unit,
     val onResetCrop: () -> Unit,
     val onDuplicatePage: () -> Unit,
@@ -150,6 +173,8 @@ class DocumentScannerCallbacks(
     // Camera callbacks
     val onCloseCamera: () -> Unit,
     val onToggleFlash: () -> Unit,
+    val onCycleFlashMode: () -> Unit = onToggleFlash,
+    val onToggleAutoScan: () -> Unit = {},
     val onFlipCamera: () -> Unit,
     val onShutter: () -> Unit,
     val onSetZoom: (Float) -> Unit,

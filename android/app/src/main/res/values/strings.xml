@@ -1186,6 +1186,31 @@
     <string name="vf_ds_cam_adding_page">Adding page…</string>
     <string name="vf_ds_cam_decode_failed">Could not process captured frame — try again</string>
     <string name="vf_ds_cam_done">Done</string>
+    <string name="vf_ds_flash_off">Flash off</string>
+    <string name="vf_ds_flash_auto">Flash auto</string>
+    <string name="vf_ds_flash_on">Flash on</string>
+    <string name="vf_ds_flash_torch">Torch</string>
+    <string name="vf_ds_cam_auto_on">Auto</string>
+    <string name="vf_ds_cam_auto_off">Manual</string>
+    <string name="vf_ds_cam_auto_cd">Toggle automatic capture when document is steady</string>
+    <string name="vf_ds_cam_auto_holding">Hold still to auto-scan…</string>
+    <string name="vf_ds_cam_auto_focusing">Focusing…</string>
+    <string name="vf_ds_cam_auto_latched">Captured — move to next page</string>
+    <string name="vf_ds_cam_last_page_cd">Last captured page. Tap to review all pages.</string>
+    <string name="vf_ds_split_spread">Split spread</string>
+    <string name="vf_ds_split_spread_cd">Split two-page book spread into separate pages</string>
+    <string name="vf_ds_splitting">Splitting spread…</string>
+    <string name="vf_ds_split_none">No center book fold found in this page</string>
+    <string name="vf_ds_split_done">Split into left and right pages</string>
+    <string name="vf_ds_apply_all">Apply to all</string>
+    <string name="vf_ds_apply_all_done">Applied filter &amp; tuning to all pages</string>
+    <string name="vf_ds_more_cd">More page actions</string>
+    <string name="vf_ds_rename_title">Rename document</string>
+    <string name="vf_ds_rename_hint">Document name</string>
+    <string name="vf_ds_rename_save">Save</string>
+    <string name="vf_ds_rename_cd">Tap to rename document</string>
+    <string name="vf_ds_zoom_value">%1$.1f×</string>
+    <string name="vf_ds_zoom_reset_hint">Double-tap page to zoom</string>
 
     <!-- Remaining PDF Screens, Picker & Model Dialog -->
     <string name="vf_pdf_ext_body">Auto-orients sideways scans, prefers embedded PDF text when present, detects tables, and exports TXT, Word (.docx), Excel (.xlsx), or Searchable PDF.</string>

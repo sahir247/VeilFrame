@@ -180,6 +180,13 @@ object QuadDetector {
             if (chromaCandidate != null && (best == null || chromaCandidate.score() > best.score())) {
                 best = chromaCandidate
             }
+            // Candidate 5: Multi-channel median-filtered threshold + Canny sweep (adapted from
+            // OSS-DocumentScanner DocumentDetector.cpp, MIT) catches high-clutter and colored-desk
+            // pages where single-pass grayscale Canny drops edges or grabs interior boxes.
+            val multiChannel = detectMultiChannelQuad(source, minCoverage = minCoverage, context = context)
+            if (multiChannel != null && (best == null || multiChannel.score() > best.score())) {
+                best = multiChannel
+            }
             return best
         } finally {
             if (working !== source) working.release()
@@ -467,6 +474,176 @@ object QuadDetector {
             mask.release()
             contours.forEach { it.release() }
             hierarchy.release()
+        }
+    }
+
+    /** Pure-Kotlin cosine helper used by multi-channel quad filtering (angle at corner [pt0]). */
+    internal fun absCornerCosine(pt1: Point, pt2: Point, pt0: Point): Double {
+        val dx1 = pt1.x - pt0.x
+        val dy1 = pt1.y - pt0.y
+        val dx2 = pt2.x - pt0.x
+        val dy2 = pt2.y - pt0.y
+        val denom = kotlin.math.sqrt((dx1 * dx1 + dy1 * dy1) * (dx2 * dx2 + dy2 * dy2) + 1e-10)
+        return kotlin.math.abs((dx1 * dx2 + dy1 * dy2) / denom)
+    }
+
+    /** Pure-Kotlin OSS-style candidate score combining quad area, pass priority, and orthogonality. */
+    internal fun ossCandidateScore(area: Double, weight: Double, maxCosine: Double): Double =
+        area + weight * (1.0 - maxCosine)
+
+    /**
+     * Multi-channel median-blur + threshold + Canny sweep quad detector adapted from
+     * `ossappscollective/OSS-DocumentScanner` `cpp/src/DocumentDetector.cpp` (MIT).
+     * Runs at max edge 500 px with a 10 px black border so border-adjacent pages form closed loops.
+     */
+    private fun detectMultiChannelQuad(
+        source: Mat,
+        resizeThreshold: Int = 500,
+        borderSize: Int = 10,
+        minCoverage: Double = 0.08,
+        context: com.veilframe.app.cv.core.CvContext? = null,
+    ): Detection? {
+        if (source.empty() || source.cols() < 16 || source.rows() < 16) return null
+        val srcW = source.cols()
+        val srcH = source.rows()
+        val maxDim = maxOf(srcW, srcH)
+        val resizeScale = if (resizeThreshold > 0 && maxDim > resizeThreshold) {
+            maxOf(srcW.toDouble() / resizeThreshold, srcH.toDouble() / resizeThreshold)
+        } else {
+            1.0
+        }
+        val rw = maxOf(1, kotlin.math.floor(srcW / resizeScale).toInt())
+        val rh = maxOf(1, kotlin.math.floor(srcH / resizeScale).toInt())
+
+        val resized = Mat()
+        val padded = Mat()
+        val median = Mat()
+        val channel = Mat()
+        val edged = Mat()
+        val morphKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(4.0, 4.0))
+        val dilateKernel = Imgproc.getStructuringElement(Imgproc.MORPH_RECT, Size(3.0, 3.0))
+        data class OssCandidate(val corners: List<Point>, val area: Double, val maxCos: Double, val weight: Double)
+        val candidates = ArrayList<OssCandidate>()
+        try {
+            if (resizeScale > 1.0) {
+                Imgproc.resize(source, resized, Size(rw.toDouble(), rh.toDouble()), 0.0, 0.0, Imgproc.INTER_AREA)
+            } else {
+                source.copyTo(resized)
+            }
+            Core.copyMakeBorder(
+                resized, padded, borderSize, borderSize, borderSize, borderSize,
+                Core.BORDER_CONSTANT, org.opencv.core.Scalar(0.0, 0.0, 0.0),
+            )
+            Imgproc.medianBlur(padded, median, 9)
+
+            val w = padded.cols().toDouble()
+            val h = padded.rows().toDouble()
+            val totalArea = w * h
+            val innerArea = (w - 2.0 * borderSize) * (h - 2.0 * borderSize)
+            val minArea = totalArea * maxOf(0.04, minCoverage * 0.5)
+            val maxAllowedArea = innerArea * 0.92
+            val expectedArea = totalArea * 0.20
+            val expectedMaxCos = 0.40
+            val expectedOptCos = 0.30
+
+            fun scanBinary(binary: Mat, weight: Double): Boolean {
+                val contours = ArrayList<MatOfPoint>()
+                val hierarchy = Mat()
+                try {
+                    Imgproc.findContours(binary, contours, hierarchy, Imgproc.RETR_TREE, Imgproc.CHAIN_APPROX_SIMPLE)
+                    for (contour in contours.sortedByDescending { CvGeometry.contourArea(it) }) {
+                        context?.ensureActive()
+                        val area = CvGeometry.contourArea(contour)
+                        if (area < minArea || area >= maxAllowedArea) continue
+                        val c2f = MatOfPoint2f(*contour.toArray())
+                        val arcLen = CvGeometry.arcLength(c2f, true)
+                        val approx2f = MatOfPoint2f()
+                        val pts = try {
+                            if (arcLen < 100.0) emptyList() else {
+                                CvGeometry.approxPolyDP(c2f, approx2f, arcLen * 0.02, true)
+                                approx2f.toList()
+                            }
+                        } finally {
+                            approx2f.release()
+                            c2f.release()
+                        }
+                        if (pts.size != 4) continue
+                        val poly = MatOfPoint(*pts.toTypedArray())
+                        val convex = try { CvGeometry.isContourConvex(poly) } finally { poly.release() }
+                        if (!convex) continue
+                        if (pts.any {
+                                it.x < borderSize || it.x >= w - borderSize ||
+                                    it.y < borderSize || it.y >= h - borderSize
+                            }
+                        ) continue
+                        var maxCos = 0.0
+                        for (j in 2 until 6) {
+                            val cos = absCornerCosine(pts[j % 4], pts[j - 2], pts[(j - 1) % 4])
+                            if (cos > maxCos) maxCos = cos
+                        }
+                        if (maxCos < expectedMaxCos) {
+                            candidates.add(OssCandidate(pts, area, maxCos, weight))
+                        }
+                    }
+                } finally {
+                    hierarchy.release()
+                    contours.forEach { it.release() }
+                }
+                val best = candidates.maxByOrNull { ossCandidateScore(it.area, it.weight, it.maxCos) } ?: return false
+                return best.maxCos < expectedOptCos && best.area > expectedArea
+            }
+
+            val channels = minOf(median.channels(), 3)
+            var weight = 3_000_000.0
+            for (ch in channels - 1 downTo 0) {
+                context?.ensureActive()
+                Core.extractChannel(median, channel, ch)
+                Imgproc.threshold(channel, edged, 160.0, 255.0, Imgproc.THRESH_BINARY)
+                Imgproc.morphologyEx(edged, edged, Imgproc.MORPH_CLOSE, morphKernel)
+                Imgproc.dilate(edged, edged, dilateKernel)
+                if (scanBinary(edged, weight--)) break
+
+                var t = 60
+                var foundOptimal = false
+                while (t >= 10) {
+                    context?.ensureActive()
+                    Imgproc.Canny(channel, edged, t * 2.0, t * 4.0)
+                    Imgproc.dilate(edged, edged, dilateKernel)
+                    if (scanBinary(edged, weight--)) {
+                        foundOptimal = true
+                        break
+                    }
+                    t -= 10
+                }
+                if (foundOptimal) break
+            }
+
+            val best = candidates.maxByOrNull { ossCandidateScore(it.area, it.weight, it.maxCos) } ?: return null
+            val unpadded = best.corners.map {
+                Point(
+                    ((it.x - borderSize) * resizeScale).coerceIn(0.0, srcW.toDouble()),
+                    ((it.y - borderSize) * resizeScale).coerceIn(0.0, srcH.toDouble()),
+                )
+            }
+            val ordered = Geometry.ordered(unpadded)
+            if (!Geometry.isValidQuad(ordered)) return null
+            val areaSrc = Geometry.quadArea(ordered)
+            val coverage = (areaSrc / (srcW.toDouble() * srcH.toDouble())).coerceIn(0.0, 1.0)
+            if (coverage < minCoverage || coverage > 0.98) return null
+            return Detection(
+                corners = ordered,
+                coverage = coverage,
+                confidence = shapeConfidence(ordered, areaSrc),
+                workingScale = resizeScale,
+            )
+        } finally {
+            dilateKernel.release()
+            morphKernel.release()
+            edged.release()
+            channel.release()
+            median.release()
+            padded.release()
+            resized.release()
         }
     }
 

@@ -31,6 +31,7 @@ import com.veilframe.app.ui.compose.scanner.DocumentScannerComposeScreen
 import com.veilframe.app.ui.compose.scanner.DocumentScannerUiState
 import com.veilframe.app.ui.compose.scanner.FocusRingEvent
 import com.veilframe.app.ui.compose.scanner.ScannerFilterOption
+import com.veilframe.app.ui.compose.scanner.ScannerFlashMode
 import com.veilframe.app.ui.compose.scanner.ScannerShutterState
 import com.veilframe.app.ui.compose.scanner.ScannerThumbnailUiItem
 import com.veilframe.app.ui.compose.scanner.ScannerTrackingState
@@ -113,6 +114,7 @@ internal val ScannerFilterOption.documentMode: DocumentScanner.DocumentMode
         ScannerFilterOption.GRAYSCALE -> DocumentScanner.DocumentMode.GRAYSCALE
         ScannerFilterOption.RECEIPT -> DocumentScanner.DocumentMode.RECEIPT
         ScannerFilterOption.ID_DOC -> DocumentScanner.DocumentMode.ID_DOCUMENT
+        ScannerFilterOption.WHITEBOARD -> DocumentScanner.DocumentMode.WHITEBOARD
         ScannerFilterOption.ORIGINAL, ScannerFilterOption.SEPIA, ScannerFilterOption.VINTAGE,
         ScannerFilterOption.COOL, ScannerFilterOption.WARM -> DocumentScanner.DocumentMode.ORIGINAL
     }
@@ -120,7 +122,7 @@ internal val ScannerFilterOption.documentMode: DocumentScanner.DocumentMode
 internal fun scannerFilterFor(mode: DocumentScanner.DocumentMode, preset: String): ScannerFilterOption =
     ScannerFilterOption.entries.firstOrNull { it.preset != "None" && it.preset == preset }
         ?: ScannerFilterOption.entries.firstOrNull { it.preset == "None" && it.documentMode == mode }
-        ?: ScannerFilterOption.ENHANCED
+        ?: ScannerFilterOption.ORIGINAL
 
 /**
  * Controller orchestrating the dedicated Document Scanner workspace:
@@ -180,9 +182,21 @@ class DocumentScannerController(
     private val attemptedRecoveryRenders = mutableSetOf<String>()
     private var camera: Camera? = null
     private var isFlashOn = false
+    private var flashMode = ScannerFlashMode.OFF
     private var isBackCamera = true
     private var currentZoomRatio = 1.0f
     private var focusRingSeq = 0L
+    private var autoScanJob: Job? = null
+    private var autoScanCooldownUntilMs = 0L
+    private var autoScanDipStartMs = 0L
+    private var autoScanMissStreak = 0
+    @Volatile private var lastStableHapticMs = 0L
+    private var lastAutoScanCorners: List<Point>? = null
+    private var lastAutoScanFrameW = 0
+    private var lastAutoScanFrameH = 0
+    private var latchedAutoScanCorners: List<Point>? = null
+    private var latchedFrameW = 0
+    private var latchedFrameH = 0
     private var scaleGestureDetector: ScaleGestureDetector? = null
     private val cameraExecutor: java.util.concurrent.ExecutorService =
         com.veilframe.app.cv.core.CvRuntime.cameraExecutor
@@ -249,6 +263,15 @@ class DocumentScannerController(
 
         val callbacks = DocumentScannerCallbacks(
             onBack = onNavigateBack,
+            onRenameTitle = { newTitle ->
+                val trimmed = newTitle.trim().take(100)
+                if (trimmed.isNotEmpty() && trimmed != session.title) {
+                    session.title = trimmed
+                    session.lastModifiedAt = System.currentTimeMillis()
+                    persistSession()
+                    uiState = uiState.copy(documentTitle = trimmed)
+                }
+            },
             onExport = { if (!session.isEmpty && restoringSessionId == null) showExportOptionsDialog() },
             onOpenCamera = ::openCameraViewfinder,
             onImportPhotos = {
@@ -293,6 +316,8 @@ class DocumentScannerController(
                 }
                 renderPage(page, candidate = candidate)
             },
+            onSplitSpread = ::splitCurrentPageSpread,
+            onApplyLookToAll = ::applyCurrentLookToAllPages,
             onOpenCropEditor = { requestCrop(::showCropEditorDialog) },
             onResetCrop = ::resetCropOnCurrentPage,
             onDuplicatePage = {
@@ -353,7 +378,7 @@ class DocumentScannerController(
             onResetAdjustments = {
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
                 val candidate = detachedCandidate(page) {
-                    mode = DocumentScanner.DocumentMode.ENHANCED
+                    mode = DocumentScanner.DocumentMode.ORIGINAL
                     filterPreset = "None"
                     exposureStops = 0.0
                     contrast = 1.0
@@ -380,11 +405,15 @@ class DocumentScannerController(
             },
             onCloseCamera = ::closeCameraViewfinder,
             onToggleFlash = ::toggleFlash,
+            onCycleFlashMode = ::cycleFlashMode,
+            onToggleAutoScan = ::toggleAutoScan,
             onFlipCamera = flip@{
                 if (isCapturing) return@flip
+                cancelAutoScanCountdown()
                 isBackCamera = !isBackCamera
+                flashMode = ScannerFlashMode.OFF
                 isFlashOn = false
-                uiState = uiState.copy(isFlashOn = false)
+                uiState = uiState.copy(isFlashOn = false, flashMode = ScannerFlashMode.OFF)
                 bindCameraUseCases()
             },
             onShutter = ::takeCameraScan,
@@ -542,17 +571,36 @@ class DocumentScannerController(
 
     private fun retireCameraBinding() {
         viewfinderSessionId.incrementAndGet()
+        cancelAutoScanCountdown()
         activeAnalysisJob?.cancel()
         activeAnalysisJob = null
         // The previous frame owns the single-flight flag until its completion handler exits.
         // Resetting that flag here would allow an old worker to unlock a newer frame.
         quadStabilizer.reset()
+        maskTemporalFilter.reset()
+        lastRotDegrees = -1
         lastStabState = QuadStabilizer.State.SEARCHING
+        lastStableHapticMs = 0L
+        lastAutoScanCorners = null
+        lastAutoScanFrameW = 0
+        lastAutoScanFrameH = 0
+        latchedAutoScanCorners = null
+        latchedFrameW = 0
+        latchedFrameH = 0
+        autoScanMissStreak = 0
+        autoScanDipStartMs = 0L
         activeCapture = null
         meteringJob?.cancel()
         meteringJob = null
         cameraMetering = null
-        uiState = uiState.copy(shutterState = ScannerShutterState.UNBOUND, stabilizerState = ScannerTrackingState.SEARCHING, focusRing = null)
+        uiState = uiState.copy(
+            shutterState = ScannerShutterState.UNBOUND,
+            stabilizerState = ScannerTrackingState.SEARCHING,
+            focusRing = null,
+            autoScanProgress = 0f,
+            autoScanWaitingFocus = false,
+            autoScanLatched = false,
+        )
         runCatching { camera?.cameraControl?.enableTorch(false) }
         val cases = ownedCameraCases
         ownedCameraCases = emptyList()
@@ -567,8 +615,9 @@ class DocumentScannerController(
             cameraIntrinsics = null
             canUseFocusDistance = false
             lastFocusDistanceDiopters = null
+            flashMode = ScannerFlashMode.OFF
             isFlashOn = false
-            uiState = uiState.copy(isFlashOn = false)
+            uiState = uiState.copy(isFlashOn = false, flashMode = ScannerFlashMode.OFF)
         }
     }
 
@@ -666,8 +715,16 @@ class DocumentScannerController(
             camera = cam
             imageCapture = capture
             updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
+            val zs = cam.cameraInfo.zoomState.value
+            val minZ = zs?.minZoomRatio ?: 1f
+            val maxZ = zs?.maxZoomRatio ?: 4f
+            uiState = uiState.copy(
+                minZoomRatio = minZ,
+                maxZoomRatio = maxZ,
+                shutterState = ScannerShutterState.READY,
+            )
+            applyFlashMode()
             setCameraZoom(currentZoomRatio)
-            uiState = uiState.copy(shutterState = ScannerShutterState.READY)
         } catch (fallbackEx: Exception) {
             retireCameraBinding()
             Toast.makeText(activity, "Camera binding error: ${fallbackEx.message}", Toast.LENGTH_SHORT).show()
@@ -721,14 +778,18 @@ class DocumentScannerController(
         val cam = camera ?: return
         val zoomState = cam.cameraInfo.zoomState.value ?: return
         val clamped = ratio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
-        if (clamped != currentZoomRatio) invalidateMetering()
+        if (clamped != currentZoomRatio) {
+            invalidateMetering()
+            cancelAutoScanCountdown()
+            maskTemporalFilter.reset()
+        }
         cam.cameraControl.setZoomRatio(clamped)
         currentZoomRatio = clamped
-        updateZoomButtons(clamped)
-    }
-
-    private fun updateZoomButtons(ratio: Float) {
-        uiState = uiState.copy(zoomRatio = ratio)
+        uiState = uiState.copy(
+            zoomRatio = clamped,
+            minZoomRatio = zoomState.minZoomRatio,
+            maxZoomRatio = zoomState.maxZoomRatio,
+        )
     }
 
     private fun handleTapToFocus(x: Float, y: Float) {
@@ -760,6 +821,169 @@ class DocumentScannerController(
                     QuadStabilizer.State.SEARCHING -> ScannerTrackingState.SEARCHING
                 }
                 uiState = uiState.copy(stabilizerState = tracking)
+                updateAutoScanProgress(
+                    tracking = tracking,
+                    corners = result.corners,
+                    frameWidth = result.frameWidth,
+                    frameHeight = result.frameHeight,
+                    generation = result.cameraGeneration,
+                )
+            }
+        }
+    }
+
+    private fun toggleAutoScan() {
+        val next = !uiState.autoScanEnabled
+        cancelAutoScanCountdown()
+        latchedAutoScanCorners = null
+        latchedFrameW = 0
+        latchedFrameH = 0
+        autoScanMissStreak = 0
+        uiState = uiState.copy(
+            autoScanEnabled = next,
+            autoScanProgress = 0f,
+            autoScanWaitingFocus = false,
+            autoScanLatched = false,
+        )
+        if (next && uiState.stabilizerState == ScannerTrackingState.STABLE && lastAutoScanCorners != null) {
+            updateAutoScanProgress(
+                tracking = uiState.stabilizerState,
+                corners = lastAutoScanCorners,
+                frameWidth = lastAutoScanFrameW,
+                frameHeight = lastAutoScanFrameH,
+                generation = viewfinderSessionId.get(),
+            )
+        }
+    }
+
+    private fun cancelAutoScanCountdown() {
+        autoScanJob?.cancel()
+        autoScanJob = null
+        autoScanDipStartMs = 0L
+        if (uiState.autoScanProgress != 0f) {
+            uiState = uiState.copy(autoScanProgress = 0f)
+        }
+    }
+
+    private fun updateAutoScanProgress(
+        tracking: ScannerTrackingState,
+        corners: List<Point>?,
+        frameWidth: Int,
+        frameHeight: Int,
+        generation: Long,
+    ) {
+        val hasQuad = corners != null && corners.size == 4
+        if (hasQuad) {
+            lastAutoScanCorners = corners
+            lastAutoScanFrameW = frameWidth
+            lastAutoScanFrameH = frameHeight
+            autoScanMissStreak = 0
+            val latched = latchedAutoScanCorners
+            if (latched != null && !isSameAutoScanDocument(
+                    current = corners,
+                    latched = latched,
+                    frameWidth = maxOf(frameWidth, latchedFrameW),
+                    frameHeight = maxOf(frameHeight, latchedFrameH),
+                )
+            ) {
+                latchedAutoScanCorners = null
+                latchedFrameW = 0
+                latchedFrameH = 0
+            }
+        } else {
+            lastAutoScanCorners = null
+            autoScanMissStreak++
+            if (autoScanMissStreak >= AUTO_SCAN_UNLATCH_MISSES) {
+                latchedAutoScanCorners = null
+                latchedFrameW = 0
+                latchedFrameH = 0
+            }
+        }
+
+        val isLatched = latchedAutoScanCorners != null
+        val meteringReady = cameraMetering?.isReady() == true
+        val waitingFocus = uiState.autoScanEnabled &&
+            !isCapturing &&
+            !isLatched &&
+            hasQuad &&
+            tracking == ScannerTrackingState.STABLE &&
+            !meteringReady
+        if (uiState.autoScanLatched != isLatched || uiState.autoScanWaitingFocus != waitingFocus) {
+            uiState = uiState.copy(
+                autoScanLatched = isLatched,
+                autoScanWaitingFocus = waitingFocus,
+            )
+        }
+
+        val eligible = shouldArmAutoScan(
+            autoScanEnabled = uiState.autoScanEnabled,
+            cameraOpen = uiState.isCameraOpen,
+            isCapturing = isCapturing,
+            shutterState = uiState.shutterState,
+            tracking = tracking,
+            hasQuad = hasQuad,
+            nowMs = SystemClock.elapsedRealtime(),
+            cooldownUntilMs = autoScanCooldownUntilMs,
+            meteringReady = meteringReady,
+            isLatched = isLatched,
+        )
+        if (!eligible) {
+            // Allow a brief single-frame TRACKING dip during an active countdown instead of
+            // violently resetting progress to 0% on transient blur or frame jitter.
+            val canGrace = autoScanJob?.isActive == true &&
+                uiState.autoScanEnabled &&
+                uiState.isCameraOpen &&
+                !isCapturing &&
+                !isLatched &&
+                hasQuad &&
+                tracking == ScannerTrackingState.TRACKING
+            if (canGrace) {
+                val now = SystemClock.elapsedRealtime()
+                if (autoScanDipStartMs == 0L) autoScanDipStartMs = now
+                if (now - autoScanDipStartMs <= AUTO_SCAN_TRACKING_GRACE_MS) return
+            }
+            cancelAutoScanCountdown()
+            return
+        }
+        autoScanDipStartMs = 0L
+        if (autoScanJob?.isActive == true) return
+        autoScanJob = scope.launch(Dispatchers.Main) {
+            try {
+                kotlinx.coroutines.delay(AUTO_SCAN_PRE_DELAY_MS)
+                val stepMs = 50L
+                val steps = (AUTO_SCAN_DURATION_MS / stepMs).coerceAtLeast(1L)
+                for (i in 1..steps) {
+                    val now = SystemClock.elapsedRealtime()
+                    val stableOrGrace = uiState.stabilizerState == ScannerTrackingState.STABLE ||
+                        (uiState.stabilizerState == ScannerTrackingState.TRACKING &&
+                            autoScanDipStartMs != 0L && now - autoScanDipStartMs <= AUTO_SCAN_TRACKING_GRACE_MS)
+                    if (!acceptsCamera(generation) || !uiState.autoScanEnabled || isCapturing ||
+                        latchedAutoScanCorners != null || !stableOrGrace
+                    ) {
+                        uiState = uiState.copy(autoScanProgress = 0f)
+                        return@launch
+                    }
+                    uiState = uiState.copy(autoScanProgress = i.toFloat() / steps.toFloat())
+                    kotlinx.coroutines.delay(stepMs)
+                }
+                if (acceptsCamera(generation) && uiState.autoScanEnabled && !isCapturing &&
+                    latchedAutoScanCorners == null &&
+                    uiState.shutterState.canCapture &&
+                    uiState.stabilizerState == ScannerTrackingState.STABLE &&
+                    cameraMetering?.isReady() == true
+                ) {
+                    // Latch the current document BEFORE shooting so neither success nor a
+                    // metering retry can ever loop continuously on the same page.
+                    latchedAutoScanCorners = lastAutoScanCorners?.map { Point(it.x, it.y) }
+                    latchedFrameW = lastAutoScanFrameW
+                    latchedFrameH = lastAutoScanFrameH
+                    autoScanCooldownUntilMs = SystemClock.elapsedRealtime() + AUTO_SCAN_COOLDOWN_MS
+                    uiState = uiState.copy(autoScanProgress = 0f, autoScanLatched = latchedAutoScanCorners != null, autoScanWaitingFocus = false)
+                    takeCameraScan()
+                }
+            } finally {
+                autoScanDipStartMs = 0L
+                if (uiState.autoScanProgress != 0f) uiState = uiState.copy(autoScanProgress = 0f)
             }
         }
     }
@@ -813,10 +1037,16 @@ class DocumentScannerController(
             return
         }
 
-        val frameBitmap = prepareAnalysisBitmap(rawBitmap, rotation)
+        // Match upstream FairScan CameraViewModel: keep raw sensor orientation for LiteRT
+        // (avoids per-frame 90/270 bitmap rotation blur and GC churn in portrait),
+        // then rotate the 4 detected corner points into upright preview coordinates.
+        val frameBitmap = prepareAnalysisBitmap(rawBitmap, 0)
 
         val width = frameBitmap.width
         val height = frameBitmap.height
+        val normalizedRot = ((rotation % 360) + 360) % 360
+        val outWidth = if (normalizedRot == 90 || normalizedRot == 270) height else width
+        val outHeight = if (normalizedRot == 90 || normalizedRot == 270) width else height
 
         val frameReleased = AtomicBoolean(false)
         fun releaseFrameResources() {
@@ -840,13 +1070,29 @@ class DocumentScannerController(
                     return@launch
                 }
 
-                val corners = if (segResult != null) {
+                // Reset temporal mask smoothing whenever display rotation changes (portrait <-> landscape)
+                if (lastRotDegrees != normalizedRot) {
+                    lastRotDegrees = normalizedRot
+                    maskTemporalFilter.reset()
+                    quadStabilizer.reset()
+                }
+                val rawCorners = if (segResult != null) {
+                    val seg = segResult.segmentation
+                    val smoothedProb = maskTemporalFilter.smooth(seg.probmap, seg.width, seg.height)
+                    val smoothedSeg = com.veilframe.app.cv.segmentation.DocumentSegmentation(
+                        probmap = smoothedProb,
+                        width = seg.width,
+                        height = seg.height,
+                    )
                     com.veilframe.app.cv.geometry.QuadDetector.detectFromSegmentation(
-                        segmentation = segResult.segmentation,
+                        segmentation = smoothedSeg,
                         originalWidth = width,
                         originalHeight = height,
                         isCaptureMode = false
                     )
+                } else null
+                val corners = if (rawCorners != null && rawCorners.size == 4) {
+                    rotateCornersClockwise(rawCorners, width, height, normalizedRot)
                 } else null
 
                 // FairScan live quad stabilization with EMA smoothing
@@ -857,8 +1103,12 @@ class DocumentScannerController(
                 lastStabState = stabState
 
                 if (becameStable) {
-                    withContext(Dispatchers.Main) {
-                        if (acceptsCamera(currentSession)) quadOverlayView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (nowMs - lastStableHapticMs >= AUTO_SCAN_HAPTIC_COOLDOWN_MS) {
+                        lastStableHapticMs = nowMs
+                        withContext(Dispatchers.Main) {
+                            if (acceptsCamera(currentSession)) quadOverlayView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        }
                     }
                 }
 
@@ -870,8 +1120,8 @@ class DocumentScannerController(
                     ScanResult(
                         corners = stable,
                         frameId = currentFrameId,
-                        frameWidth = width,
-                        frameHeight = height,
+                        frameWidth = outWidth,
+                        frameHeight = outHeight,
                         stabilizerState = stabState,
                         cameraGeneration = currentSession,
                     )
@@ -899,9 +1149,20 @@ class DocumentScannerController(
 
     private var frameSeq = 0L
 
-    // Phase 3: temporal stabilization of the live quad (anti-flicker +
-    // hit-count hysteresis before "Ready").
-    private val quadStabilizer = QuadStabilizer()
+    // Temporal smoothing of the raw 256x256 segmentation map + glitch-resistant quad stabilizer.
+    private val maskTemporalFilter = com.veilframe.app.cv.document.MaskTemporalFilter()
+    @Volatile private var lastRotDegrees = -1
+    private val quadStabilizer = QuadStabilizer(
+        alpha = 0.30f,
+        stableAlpha = 0.12f,
+        matchTolerancePx = 42.0,
+        stableHits = 4,
+        maxConsecutiveMisses = 4,
+        maxAgeMs = 800L,
+        deadbandPx = 6.0,
+        holdStableMisses = 1,
+        outlierResetFrames = 2,
+    )
     private var lastStabState = QuadStabilizer.State.SEARCHING
 
     // Main owns the ticket. The analyzer and the still worker only read it.
@@ -910,17 +1171,43 @@ class DocumentScannerController(
 
     private fun toggleFlash() {
         if (isCapturing) return
+        flashMode = if (flashMode == ScannerFlashMode.TORCH) ScannerFlashMode.OFF else ScannerFlashMode.TORCH
+        applyFlashMode()
+    }
+
+    private fun cycleFlashMode() {
+        if (isCapturing) return
+        flashMode = flashMode.next()
+        applyFlashMode()
+    }
+
+    private fun applyFlashMode() {
         val cam = camera ?: return
+        val capture = imageCapture
         invalidateMetering()
-        isFlashOn = !isFlashOn
-        cam.cameraControl.enableTorch(isFlashOn)
-        uiState = uiState.copy(isFlashOn = isFlashOn)
+        val torch = flashMode == ScannerFlashMode.TORCH
+        val capMode = when (flashMode) {
+            ScannerFlashMode.OFF, ScannerFlashMode.TORCH -> ImageCapture.FLASH_MODE_OFF
+            ScannerFlashMode.AUTO -> ImageCapture.FLASH_MODE_AUTO
+            ScannerFlashMode.ON -> ImageCapture.FLASH_MODE_ON
+        }
+        runCatching { capture?.flashMode = capMode }
+        runCatching { cam.cameraControl.enableTorch(torch) }
+        isFlashOn = torch
+        uiState = uiState.copy(isFlashOn = torch, flashMode = flashMode)
     }
 
     private fun takeCameraScan() {
+        cancelAutoScanCountdown()
         val capture = imageCapture ?: return
         val metering = cameraMetering ?: return
         if (isCapturing) return
+        if (uiState.autoScanEnabled && lastAutoScanCorners != null) {
+            latchedAutoScanCorners = lastAutoScanCorners?.map { Point(it.x, it.y) }
+            latchedFrameW = lastAutoScanFrameW
+            latchedFrameH = lastAutoScanFrameH
+            uiState = uiState.copy(autoScanLatched = true, autoScanWaitingFocus = false)
+        }
         val tappedAt = SystemClock.elapsedRealtime()
         val ticket = Any()
         val cameraGeneration = viewfinderSessionId.get()
@@ -1112,26 +1399,21 @@ class DocumentScannerController(
                         com.veilframe.app.cv.geometry.QuadDetector.detect(srcMat, context = ctx)?.corners
                     }
                     if (resolvedCorners != null && resolvedCorners.size == 4) {
-                        // Step 3: 3-tier HSV/Gray-World content classification
-                        val contentClass = com.veilframe.app.cv.document.ColorDetector.classifyDocumentContent(srcMat, resolvedCorners)
-                        ctx.ensureActive()
-
-                        // Step 4: Single-View Metrology & Perspective Rectification
+                        // Perspective-rectify the detected document, but NEVER silently apply a filter
+                        // the user did not select. Keep ORIGINAL so dark screens, colored graphics,
+                        // and photos are preserved until the user explicitly chooses a look.
                         val warpedMat = com.veilframe.app.cv.geometry.PerspectiveCorrector.correct(
                             image = srcMat,
                             sourceCorners = resolvedCorners,
                             opticalMeasures = opticalMeasures,
                         )
-
                         try {
                             ctx.ensureActive()
-                            val docMode = DocumentScanner.autoModeFor(contentClass)
-                            val enhancedMat = DocumentScanner.enhance(warpedMat, docMode, ctx)
-                            try {
-                                Triple(resolvedCorners, docMode, BitmapBridge.toBitmap(enhancedMat).also(produced::record))
-                            } finally {
-                                if (enhancedMat !== warpedMat && enhancedMat !== srcMat) enhancedMat.release()
-                            }
+                            Triple(
+                                resolvedCorners,
+                                DocumentScanner.DocumentMode.ORIGINAL,
+                                BitmapBridge.toBitmap(warpedMat).also(produced::record),
+                            )
                         } finally {
                             if (warpedMat !== srcMat) warpedMat.release()
                         }
@@ -1683,6 +1965,110 @@ class DocumentScannerController(
         renderPage(page, candidate = candidate)
     }
 
+    private fun applyCurrentLookToAllPages() {
+        val active = session.currentPage ?: return
+        val source = pendingCandidates[active.id] ?: active
+        val targets = session.pages.filter { it.id != active.id }
+        if (targets.isEmpty()) return
+        for (other in targets) {
+            val candidate = detachedCandidate(other) {
+                mode = source.mode
+                filterPreset = source.filterPreset
+                exposureStops = source.exposureStops
+                contrast = source.contrast
+                saturation = source.saturation
+                warmth = source.warmth
+                adjustSharpen = source.adjustSharpen
+                adjustDenoise = source.adjustDenoise
+                generalUnblurApplied = source.generalUnblurApplied
+            }
+            renderPage(other, candidate = candidate)
+        }
+        Toast.makeText(activity, R.string.vf_ds_apply_all_done, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun splitCurrentPageSpread() {
+        if (uiState.isSplittingSpread || restoringSessionId != null) return
+        val page = session.currentPage ?: return
+        if (pageJobs.isPending(page.id)) {
+            Toast.makeText(activity, R.string.vf_ds_wait_for_unblur, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val expectedSessionId = session.id
+        val expectedPageId = page.id
+        val generation = sessionGeneration
+        uiState = uiState.copy(isSplittingSpread = true)
+        scope.launch {
+            var leftBmp: Bitmap? = null
+            var rightBmp: Bitmap? = null
+            var committed = false
+            try {
+                val splitResult = withContext(Dispatchers.Default) {
+                    val src = page.openBitmapForExport(activity) ?: return@withContext null
+                    src.use { opened ->
+                        val mat = BitmapBridge.toMat(opened.bitmap)
+                        try {
+                            val split = com.veilframe.app.cv.document.BookGutterSplitter.detect(mat)
+                            if (!split.canSplit) return@withContext null
+                            val lRect = checkNotNull(split.leftPage)
+                            val rRect = checkNotNull(split.rightPage)
+                            val lb = Bitmap.createBitmap(opened.bitmap, lRect.x, lRect.y, lRect.width, lRect.height)
+                            val rb = Bitmap.createBitmap(opened.bitmap, rRect.x, rRect.y, rRect.width, rRect.height)
+                            lb to rb
+                        } finally {
+                            mat.release()
+                        }
+                    }
+                }
+                if (splitResult == null) {
+                    if (generation == sessionGeneration) {
+                        Toast.makeText(activity, R.string.vf_ds_split_none, Toast.LENGTH_SHORT).show()
+                    }
+                    return@launch
+                }
+                leftBmp = splitResult.first
+                rightBmp = splitResult.second
+                if (generation != sessionGeneration || session.id != expectedSessionId) return@launch
+                val leftPage = ScannedPage(
+                    originalBitmapCache = leftBmp,
+                    processedBitmapCache = leftBmp,
+                    mode = DocumentScanner.DocumentMode.ORIGINAL,
+                    renderedVersion = 0L,
+                    persistedRenderVersion = -1L,
+                )
+                val rightPage = ScannedPage(
+                    originalBitmapCache = rightBmp,
+                    processedBitmapCache = rightBmp,
+                    mode = DocumentScanner.DocumentMode.ORIGINAL,
+                    renderedVersion = 0L,
+                    persistedRenderVersion = -1L,
+                )
+                if (session.replacePageWithSplit(expectedPageId, leftPage, rightPage)) {
+                    committed = true
+                    pageJobs.cancel(expectedPageId)
+                    pendingCandidates.remove(expectedPageId)
+                    pendingEditTokens.remove(expectedPageId)
+                    attemptedRecoveryRenders.remove(expectedPageId)
+                    persistSession()
+                    updateUi()
+                    Toast.makeText(activity, R.string.vf_ds_split_done, Toast.LENGTH_SHORT).show()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (generation == sessionGeneration) {
+                    Toast.makeText(activity, "Could not split spread: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                if (!committed) {
+                    leftBmp?.takeUnless { it.isRecycled }?.recycle()
+                    rightBmp?.takeUnless { it.isRecycled }?.recycle()
+                }
+                uiState = uiState.copy(isSplittingSpread = false)
+            }
+        }
+    }
+
 
 
     internal fun requestCheckpoint() = persistSession()
@@ -1844,13 +2230,14 @@ class DocumentScannerController(
             currentPage?.watermarkOpacity ?: 0.6f
         }
         uiState = uiState.copy(
+            documentTitle = session.title,
             pageCount = session.pageCount,
             activePageIndex = session.activePageIndex,
             canMoveLeft = session.activePageIndex > 0,
             canMoveRight = session.activePageIndex < session.pageCount - 1,
             rotationDegrees = currentPage?.rotationDegrees ?: 0,
             filterOption = currentPage?.let { scannerFilterFor(it.mode, it.filterPreset) }
-                ?: ScannerFilterOption.ENHANCED,
+                ?: ScannerFilterOption.ORIGINAL,
             exposureStops = currentPage?.exposureStops?.toFloat()?.coerceIn(-2f, 2f) ?: 0f,
             contrast = currentPage?.contrast?.toFloat()?.coerceIn(0.5f, 2f) ?: 1f,
             saturation = currentPage?.saturation?.toFloat()?.coerceIn(0f, 2f) ?: 1f,
@@ -1926,6 +2313,79 @@ class DocumentScannerController(
 
     companion object {
         internal const val ANALYSIS_MAX_EDGE = 640
+        internal const val AUTO_SCAN_PRE_DELAY_MS = 650L
+        internal const val AUTO_SCAN_DURATION_MS = 850L
+        internal const val AUTO_SCAN_COOLDOWN_MS = 1800L
+        internal const val AUTO_SCAN_HAPTIC_COOLDOWN_MS = 1500L
+        internal const val AUTO_SCAN_UNLATCH_MISSES = 3
+        internal const val AUTO_SCAN_TRACKING_GRACE_MS = 250L
+        internal const val AUTO_SCAN_SAME_DOC_RATIO = 0.10
+
+        internal fun shouldArmAutoScan(
+            autoScanEnabled: Boolean,
+            cameraOpen: Boolean,
+            isCapturing: Boolean,
+            shutterState: ScannerShutterState,
+            tracking: ScannerTrackingState,
+            hasQuad: Boolean,
+            nowMs: Long,
+            cooldownUntilMs: Long,
+            meteringReady: Boolean = true,
+            isLatched: Boolean = false,
+        ): Boolean =
+            autoScanEnabled &&
+                cameraOpen &&
+                !isCapturing &&
+                shutterState == ScannerShutterState.READY &&
+                tracking == ScannerTrackingState.STABLE &&
+                hasQuad &&
+                meteringReady &&
+                !isLatched &&
+                nowMs >= cooldownUntilMs
+
+        internal fun isSameAutoScanDocument(
+            current: List<Point>,
+            latched: List<Point>,
+            frameWidth: Int,
+            frameHeight: Int,
+            maxDiagRatio: Double = AUTO_SCAN_SAME_DOC_RATIO,
+        ): Boolean {
+            if (current.size != 4 || latched.size != 4) return false
+            val fw = frameWidth.coerceAtLeast(1).toDouble()
+            val fh = frameHeight.coerceAtLeast(1).toDouble()
+            val maxAllowed = kotlin.math.hypot(fw, fh) * maxDiagRatio
+            for (i in 0 until 4) {
+                if (kotlin.math.hypot(current[i].x - latched[i].x, current[i].y - latched[i].y) > maxAllowed) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        /**
+         * Rotates 4 detected corners clockwise from a raw sensor frame ([srcWidth] x [srcHeight])
+         * into upright display coordinates matching [rotationDegrees], preserving TL/TR/BR/BL order.
+         */
+        internal fun rotateCornersClockwise(
+            corners: List<Point>,
+            srcWidth: Int,
+            srcHeight: Int,
+            rotationDegrees: Int,
+        ): List<Point> {
+            if (corners.size != 4) return corners
+            val rot = ((rotationDegrees % 360) + 360) % 360
+            val w = srcWidth.toDouble()
+            val h = srcHeight.toDouble()
+            val rotated = corners.map { p ->
+                when (rot) {
+                    90 -> Point(h - p.y, p.x)
+                    180 -> Point(w - p.x, h - p.y)
+                    270 -> Point(p.y, w - p.x)
+                    else -> Point(p.x, p.y)
+                }
+            }
+            return com.veilframe.app.cv.geometry.Geometry.orderCorners(rotated)
+        }
 
         /**
          * Rotates and bounds live camera analysis bitmaps to [maxEdge] on the long edge
