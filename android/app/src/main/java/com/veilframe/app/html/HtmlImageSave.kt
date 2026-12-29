@@ -52,6 +52,8 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
     val ticketTool = remember(requestId) { "html_img_$requestId" }
     val key = remember(requestId) { "html-picture-$requestId" }
     var activeTicketId by rememberSaveable(requestId) { mutableStateOf<String?>(null) }
+    var unverifiedTicketId by rememberSaveable(requestId) { mutableStateOf<String?>(null) }
+    var unverifiedReason by rememberSaveable(requestId) { mutableStateOf<String?>(null) }
     var picker by remember(key) { mutableStateOf<ActivityResultLauncher<String>?>(null) }
     fun message(id: Int) = Toast.makeText(context, id, Toast.LENGTH_SHORT).show()
 
@@ -93,16 +95,16 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                         if (result is com.veilframe.app.pdf.PdfFileExport.VerifiedWriteResult.Verified) {
                             com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, ticket.id, deleteFile = false)
                             activeTicketId = null
+                            unverifiedTicketId = null
+                            unverifiedReason = null
                             message(R.string.vf_html_saved_png)
                         } else {
-                            // S03: Keep ticket indexed and report unverified outcome honestly.
+                            // S03: Keep ticket indexed and expose an explicit Retry/Discard dialog.
                             val reason = (result as? com.veilframe.app.pdf.PdfFileExport.VerifiedWriteResult.Unverified)?.reason
                                 ?: "readback unavailable"
-                            Toast.makeText(
-                                context,
-                                "Saved without verification ($reason). Retry copy retained.",
-                                Toast.LENGTH_LONG,
-                            ).show()
+                            activeTicketId = ticket.id
+                            unverifiedTicketId = ticket.id
+                            unverifiedReason = reason
                         }
                     } catch (cancelled: CancellationException) {
                         activeTicketId = null
@@ -137,6 +139,8 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
                 }
                 activeTicketId?.let { com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, it, deleteFile = true) }
                 activeTicketId = null
+                unverifiedTicketId = null
+                unverifiedReason = null
                 com.veilframe.app.pdf.PdfPendingSaveStore.removeByTool(context, ticketTool, deleteFile = true)
                 busy = false
             }
@@ -190,9 +194,50 @@ internal fun rememberHtmlImageSave(document: HtmlDocument): (String?) -> Unit {
             },
         )
     }
+    if (unverifiedTicketId != null && pending == null && !busy) {
+        val retryTicketId = unverifiedTicketId
+        val reason = unverifiedReason ?: "readback unavailable"
+        val discardRetry = {
+            if (retryTicketId != null) {
+                com.veilframe.app.pdf.PdfPendingSaveStore.consume(context, retryTicketId, deleteFile = true)
+            }
+            activeTicketId = null
+            unverifiedTicketId = null
+            unverifiedReason = null
+            Toast.makeText(context, "Retry copy discarded.", Toast.LENGTH_SHORT).show()
+        }
+        AlertDialog(
+            onDismissRequest = discardRetry,
+            title = { Text("Save could not be verified") },
+            text = {
+                Text("${document.stem}.png was written, but readback verification failed ($reason). A temporary retry copy is retained.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val ticket = retryTicketId?.let { com.veilframe.app.pdf.PdfPendingSaveStore.peek(context, it) }
+                    val currentPicker = picker
+                    if (ticket == null || currentPicker == null) {
+                        activeTicketId = null
+                        unverifiedTicketId = null
+                        unverifiedReason = null
+                        Toast.makeText(context, "Pending image expired; please save again.", Toast.LENGTH_LONG).show()
+                        return@TextButton
+                    }
+                    busy = true
+                    activeTicketId = ticket.id
+                    unverifiedTicketId = null
+                    unverifiedReason = null
+                    currentPicker.launch(document.stem + ".png")
+                }) { Text("Retry save") }
+            },
+            dismissButton = {
+                TextButton(onClick = discardRetry) { Text("Discard") }
+            },
+        )
+    }
     return remember(key) {
         { url: String? ->
-            if (!busy && pending == null) {
+            if (!busy && pending == null && unverifiedTicketId == null) {
                 if (!HtmlImageSave.accepts(url)) message(R.string.vf_html_png_only)
                 else {
                     busy = true

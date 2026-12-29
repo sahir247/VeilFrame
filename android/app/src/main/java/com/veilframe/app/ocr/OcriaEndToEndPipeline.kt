@@ -1074,12 +1074,9 @@ class OcriaEndToEndPipeline(
         val detMeta = readMeta("det.meta.json", OcrPackId.CORE_LATIN, snapshots)
         val latinMeta = readMeta("rec_latin.meta.json", OcrPackId.CORE_LATIN, snapshots)
         val latinCharset = readCharset("rec_latin.charset.json", OcrPackId.CORE_LATIN, snapshots)
-        val worldMeta = readMetaOrNull("rec_world.meta.json", OcrPackId.LANG_WORLD, snapshots)
-        val worldCharset = readCharsetOrNull("rec_world.charset.json", OcrPackId.LANG_WORLD, snapshots)
-        val cjkMeta = readMetaOrNull("rec_cjk.meta.json", OcrPackId.LANG_CJK, snapshots)
-        val cjkCharset = readCharsetOrNull("rec_cjk.charset.json", OcrPackId.LANG_CJK, snapshots)
-        val rtlMeta = readMetaOrNull("rec_rtl.meta.json", OcrPackId.LANG_RTL, snapshots)
-        val rtlCharset = readCharsetOrNull("rec_rtl.charset.json", OcrPackId.LANG_RTL, snapshots)
+        val (worldMeta, worldCharset) = loadOptionalPackMeta("rec_world", OcrPackId.LANG_WORLD, snapshots)
+        val (cjkMeta, cjkCharset) = loadOptionalPackMeta("rec_cjk", OcrPackId.LANG_CJK, snapshots)
+        val (rtlMeta, rtlCharset) = loadOptionalPackMeta("rec_rtl", OcrPackId.LANG_RTL, snapshots)
         val hasTable = resolveFile("tablenet_E_attn_ffn_int8_v152.onnx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
         val hasAxial =
             resolveFile("tablenet_axial_E_keep_heads_proj_v152.tnmx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
@@ -1694,6 +1691,19 @@ class OcriaEndToEndPipeline(
         snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
     ): JSONObject =
         JSONObject(requireNotNull(resolveFile(name, packId, snapshots)) { "Missing $name" }.readText(Charsets.UTF_8))
+
+    private fun loadOptionalPackMeta(
+        stem: String,
+        packId: OcrPackId,
+        snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
+    ): Pair<JSONObject?, List<String>?> = try {
+        val meta = readMetaOrNull("$stem.meta.json", packId, snapshots)
+        val charset = readCharsetOrNull("$stem.charset.json", packId, snapshots)
+        if (meta != null && charset != null) meta to charset else null to null
+    } catch (e: Exception) {
+        Log.w(TAG, "Ignoring unreadable optional OCR pack metadata for $packId ($stem): ${e.message}")
+        null to null
+    }
 
     private fun readMetaOrNull(
         name: String,

@@ -80,6 +80,7 @@ fun showVfExpressiveDialogWindow(
     activity: Activity,
     cancelable: Boolean = true,
     horizontalPadding: Dp = 24.dp,
+    onCancel: (() -> Unit)? = null,
     content: @Composable (ComponentDialog) -> Unit,
 ): ComponentDialog? {
     if (activity.isDestroyed || activity.isFinishing) return null
@@ -87,6 +88,9 @@ fun showVfExpressiveDialogWindow(
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setCancelable(cancelable)
         setCanceledOnTouchOutside(cancelable)
+        if (onCancel != null) {
+            setOnCancelListener { onCancel() }
+        }
     }
     val composeView = ComposeView(activity).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -247,8 +251,12 @@ fun showVfConfirmDialog(
     selectable: Boolean = false,
     onNeutral: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
+    callOnCancelOnDismiss: Boolean = false,
     onConfirm: () -> Unit,
-): ComponentDialog? = showVfExpressiveDialogWindow(activity) { dialog ->
+): ComponentDialog? = showVfExpressiveDialogWindow(
+    activity = activity,
+    onCancel = if (callOnCancelOnDismiss) onCancel else null,
+) { dialog ->
     val colors = MaterialTheme.colorScheme
     val messageStyle = if (monospace) {
         MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)

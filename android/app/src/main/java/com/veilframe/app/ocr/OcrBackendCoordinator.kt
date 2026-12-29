@@ -1,5 +1,6 @@
 package com.veilframe.app.ocr
 
+import android.annotation.SuppressLint
 import android.content.Context
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.ocr.packs.DocumentStructureAssessment
@@ -82,7 +83,10 @@ object OcrBackendCoordinator {
     private var sharedSession: OcrNativeOcriaSessionManager? = null
     private var sharedModelsDir: File? = null
     private var sessionRefCount: Int = 0
+    // Both singletons are constructed strictly with context.applicationContext below.
+    @SuppressLint("StaticFieldLeak")
     @Volatile private var sharedPackRepo: OcrPackRepository? = null
+    @SuppressLint("StaticFieldLeak")
     @Volatile private var sharedPackDownloader: OcrPackDownloadManager? = null
     /** Process-scoped thermal scheduler preserving cooldown/hysteresis across pages & sessions. */
     val sharedThermalScheduler: OcrThermalThreadScheduler = OcrThermalThreadScheduler()

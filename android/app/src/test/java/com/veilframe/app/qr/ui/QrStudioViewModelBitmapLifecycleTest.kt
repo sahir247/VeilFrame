@@ -300,4 +300,46 @@ class QrStudioViewModelBitmapLifecycleTest {
         assertEquals(0,vm.getActiveExportCount())
         assertFalse(vm.isBitmapQueuedForRetirement(bmp))
     }
+
+    @Test
+    fun exportFrameHelpers_preserveLogoDelays_andAttachStaticVideoHoldFrames() {
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        try {
+            val f1 = createTestBitmap()
+            val f2 = createTestBitmap()
+            val f3 = createTestBitmap()
+            vm.updateLogoAnimatedFrames(listOf(f1, f2, f3), listOf(40, 180))
+            val logoState = vm.state.value
+            val logoDef = com.veilframe.app.qr.registry.QrStyleRegistry.get(logoState.style)
+            val resolvedLogo = vm.resolveExportFrames(logoState, logoDef)
+            assertEquals(listOf(40, 180, 180), resolvedLogo.map { it.durationMs })
+
+            val staticBmp = createTestBitmap()
+            val imageDef = com.veilframe.app.qr.registry.QrStyleRegistry.get(com.veilframe.app.qr.QrStyle.IMAGE_RESAMPLE)
+            val staticState = vm.state.value.copy(
+                style = com.veilframe.app.qr.QrStyle.IMAGE_RESAMPLE,
+                sourceImage = staticBmp,
+                logoAnimatedFrames = emptyList(),
+                logoFrameDelaysMs = emptyList(),
+                animatedFrames = emptyList(),
+            )
+            val holdFrames = vm.resolveExportFrames(staticState, imageDef, repeatStaticCount = 15, repeatStaticDurationMs = 66)
+            assertEquals(15, holdFrames.size)
+            assertTrue(holdFrames.all { it.durationMs == 66 && it.bitmap === staticBmp })
+
+            val attached = vm.attachExportSourceFrames(
+                exportDesign = com.veilframe.app.qr.model.QrDesign(),
+                frames = holdFrames,
+                hasSourceAnim = false,
+                hasLogoAnim = false,
+                attachStaticHold = true,
+            )
+            val anim = attached.imageSource.source as? com.veilframe.app.qr.model.ImageSource.Animated
+            assertNotNull("Static MP4 export must attach 15-frame Animated source", anim)
+            assertEquals(15, anim!!.frames.size)
+            assertEquals(List(15) { 66 }, anim.delaysMs)
+        } finally {
+            vm.terminateSession()
+        }
+    }
 }

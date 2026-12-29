@@ -914,6 +914,7 @@ class ImageStudioController(
                         message = "Existing $priorCount mask(s) use solid redaction. Switching to ${chosenStyle.label} applies visual obfuscation to ALL masks, and details may remain recoverable.",
                         confirmLabel = "Downgrade all to ${chosenStyle.label}",
                         cancelLabel = "Keep solid masks",
+                        callOnCancelOnDismiss = true,
                         onConfirm = {
                             if (isCurrent()) applySelection(chosenStyle)
                         },
@@ -1357,7 +1358,7 @@ class ImageStudioController(
                         lastResultFile = resultArtifact
                         committed = true
                         if (staleDir != null && staleDir != ownedDir) {
-                            staleDir.deleteRecursively()
+                            scope.launch(Dispatchers.IO) { staleDir.deleteRecursively() }
                         }
                         val oldResult = currentResultPreviewBitmap
                         val oldEditing = currentEditingPreviewBitmap
@@ -1380,7 +1381,10 @@ class ImageStudioController(
                             "Processed $successCount of $total • Exported $exportedCount • $delta"
                         }
                         // S08: Preserve per-item PII coverage/incomplete-scan warnings across export completion.
-                        val coverageWarnings = itemsToProcess.mapNotNull { it.piiCoverageNote }.distinct()
+                        val coverageWarnings = itemsToProcess.mapNotNull { item ->
+                            val note = item.piiCoverageNote?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            if (total > 1) "${item.displayName}: $note" else note
+                        }.distinct()
                         val stats = if (coverageWarnings.isNotEmpty()) {
                             "$baseStats\n${coverageWarnings.joinToString(" • ")}"
                         } else {

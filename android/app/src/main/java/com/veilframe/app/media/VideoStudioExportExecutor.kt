@@ -125,26 +125,46 @@ internal fun VideoStudioController.handleShareResult() {
 private fun VideoStudioController.prepareVideoBatchZip(onReady: (File) -> Unit) {
     val files = lastResultFiles.filter { it.isFile && it.length() > 0L }
     val dir = lastResultDir ?: return
+    val candidateZip = lastResultZipFile
+    if (candidateZip == null && files.size < 2) return
     val expectedNames = files.map { it.name }.toSet()
-    val existingZip = lastResultZipFile?.takeIf { zip ->
-        zip.isFile && zip.length() > 0L && runCatching {
-            java.util.zip.ZipFile(zip).use { zf ->
-                zf.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toSet() == expectedNames
-            }
-        }.getOrDefault(false)
-    }
-    if (existingZip != null) {
-        onReady(existingZip)
-        return
-    }
-    // Invalidate stale cached ZIP when remaining file membership changed (S02).
-    lastResultZipFile = null
-    if (files.size < 2) return
+    val baseName = lastResultBaseName
     val generation = activeGeneration
-    uiState = uiState.copy(isProcessing = true, processingStatus = "Creating verified ZIP archive…")
+    uiState = uiState.copy(isProcessing = true, processingStatus = "Checking ZIP archive…")
     batchActionJob = scope.launch(Dispatchers.IO) {
         try {
-            val archive = File(dir, "$lastResultBaseName.zip")
+            val existingZip = candidateZip?.takeIf { zip ->
+                zip.isFile && zip.length() > 0L && runCatching {
+                    java.util.zip.ZipFile(zip).use { zf ->
+                        zf.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toSet() == expectedNames
+                    }
+                }.getOrDefault(false)
+            }
+            if (existingZip != null) {
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration) return@withContext
+                    uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    onReady(existingZip)
+                }
+                return@launch
+            }
+            if (files.size < 2) {
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration) return@withContext
+                    lastResultZipFile = null
+                    uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                }
+                return@launch
+            }
+            val stillActive = withContext(Dispatchers.Main) {
+                if (released || generation != activeGeneration) return@withContext false
+                // Invalidate stale cached ZIP when remaining file membership changed (S02).
+                lastResultZipFile = null
+                uiState = uiState.copy(processingStatus = "Creating verified ZIP archive…")
+                true
+            }
+            if (!stillActive) return@launch
+            val archive = File(dir, "$baseName.zip")
             if (archive.exists()) archive.delete()
             ImageStudioBatchArchive.writeVerified(files, archive) {
                 coroutineContext.ensureActive()
@@ -401,7 +421,7 @@ internal fun VideoStudioController.executeCompression() {
                     lastResultCompressedBytes = totalCompressedBytes
                     lastResultFile = lastSavedFile
                     if (staleDir != null && staleDir != outDir) {
-                        staleDir.deleteRecursively()
+                        scope.launch(Dispatchers.IO) { staleDir.deleteRecursively() }
                     }
                     val delta = ImageCompressionEngine.formatSizeDeltaPercent(totalOriginalBytes, totalCompressedBytes)
                     afterStatsCache = if (encodedFiles.size > 1) {
@@ -430,7 +450,7 @@ internal fun VideoStudioController.executeCompression() {
                     }
                     Toast.makeText(activity, "Compressed $successCount of $total video(s) ($delta)$destMsg", Toast.LENGTH_LONG).show()
                 } else {
-                    outDir.deleteRecursively()
+                    scope.launch(Dispatchers.IO) { outDir.deleteRecursively() }
                     VideoStudioForegroundService.stop(activity)
                     Toast.makeText(activity, "Video compression failed to produce output", Toast.LENGTH_LONG).show()
                     syncUiState()

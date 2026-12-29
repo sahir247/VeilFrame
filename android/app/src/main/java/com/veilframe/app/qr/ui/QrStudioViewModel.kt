@@ -2156,6 +2156,47 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun resolveExportFrames(
+        s: UiState,
+        def: com.veilframe.app.qr.registry.QrStyleDefinition,
+        repeatStaticCount: Int = 1,
+        repeatStaticDurationMs: Int = 100,
+    ): List<QrFrame> {
+        val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+        val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
+        return when {
+            hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
+            hasLogoAnim -> s.logoAnimatedFrames.mapIndexed { idx, bmp ->
+                QrFrame(bmp, s.logoFrameDelaysMs.getOrElse(idx) { s.logoFrameDelaysMs.lastOrNull() ?: 100 })
+            }.take(s.maxAnimationFrames)
+            else -> {
+                val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
+                if (baseBmp != null) List(repeatStaticCount) { QrFrame(baseBmp, repeatStaticDurationMs) } else emptyList()
+            }
+        }
+    }
+
+    internal fun attachExportSourceFrames(
+        exportDesign: QrDesign,
+        frames: List<QrFrame>,
+        hasSourceAnim: Boolean,
+        hasLogoAnim: Boolean,
+        attachStaticHold: Boolean,
+    ): QrDesign {
+        // Q01: Always apply the immutable capped frame plan (and static-photo hold frames for MP4 export).
+        val shouldAttach = hasSourceAnim || (attachStaticHold && !hasLogoAnim && frames.isNotEmpty())
+        return if (shouldAttach) {
+            exportDesign.copy(
+                imageSource = exportDesign.imageSource.copy(
+                    source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs }),
+                    overrideAnimatedFrames = null,
+                )
+            )
+        } else {
+            exportDesign
+        }
+    }
+
     fun saveGif() {
         val requested = _state.value
         val content = requested.content
@@ -2173,14 +2214,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             val exportDesign = buildDesignFromState(s, isPreview = false)
             val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
-            val frames = when {
-                hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
-                hasLogoAnim -> s.logoAnimatedFrames.map { QrFrame(it, 100) }.take(s.maxAnimationFrames)
-                else -> {
-                    val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
-                    if (baseBmp != null) listOf(QrFrame(baseBmp, 100)) else emptyList()
-                }
-            }
+            val frames = resolveExportFrames(s, def)
 
             if (frames.isEmpty()) {
                 _state.value = _state.value.copy(
@@ -2189,21 +2223,24 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
 
-            // Q01: Always apply the immutable capped frame plan even if design already carries an Animated source.
-            val designWithFrames = if (hasSourceAnim) {
-                exportDesign.copy(
-                    imageSource = exportDesign.imageSource.copy(
-                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs }),
-                        overrideAnimatedFrames = null,
-                    )
-                )
-            } else exportDesign
+            val designWithFrames = attachExportSourceFrames(
+                exportDesign = exportDesign,
+                frames = frames,
+                hasSourceAnim = hasSourceAnim,
+                hasLogoAnim = hasLogoAnim,
+                attachStaticHold = false,
+            )
 
             val exportResult = withContext(Dispatchers.IO) {
                 QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Gif(), mode = s.generationMode)
             }
+            val gifMsg = when {
+                !exportResult.isSuccess -> "GIF export failed: ${exportResult.errorOrNull()?.description}"
+                hasSourceAnim && hasLogoAnim -> "Animated GIF saved to Gallery"
+                else -> "Animated GIF saved to Gallery (${frames.size} frames)"
+            }
             _state.value = _state.value.copy(
-                saveResult = if (exportResult.isSuccess) "Animated GIF saved to Gallery (${frames.size} frames)" else "GIF export failed: ${exportResult.errorOrNull()?.description}",
+                saveResult = gifMsg,
                 lastSavedUri = exportResult.getOrNull(),
                 exportedRevision = if (exportResult.isSuccess) requested.draftRevision else _state.value.exportedRevision,
             )
@@ -2227,14 +2264,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             val exportDesign = buildDesignFromState(s, isPreview = false)
             val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
-            val frames = when {
-                hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
-                hasLogoAnim -> s.logoAnimatedFrames.map { QrFrame(it, 100) }.take(s.maxAnimationFrames)
-                else -> {
-                    val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
-                    if (baseBmp != null) (0 until 15).map { QrFrame(baseBmp, 66) } else emptyList()
-                }
-            }
+            val frames = resolveExportFrames(s, def, repeatStaticCount = 15, repeatStaticDurationMs = 66)
 
             if (frames.isEmpty()) {
                 _state.value = _state.value.copy(
@@ -2243,15 +2273,13 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
 
-            // Q01: Always apply the immutable capped frame plan even if design already carries an Animated source.
-            val designWithFrames = if (hasSourceAnim) {
-                exportDesign.copy(
-                    imageSource = exportDesign.imageSource.copy(
-                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs }),
-                        overrideAnimatedFrames = null,
-                    )
-                )
-            } else exportDesign
+            val designWithFrames = attachExportSourceFrames(
+                exportDesign = exportDesign,
+                frames = frames,
+                hasSourceAnim = hasSourceAnim,
+                hasLogoAnim = hasLogoAnim,
+                attachStaticHold = true,
+            )
 
             val exportResult = withContext(Dispatchers.IO) {
                 QrExporter.exportTyped(
@@ -2287,14 +2315,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             val exportDesign = buildDesignFromState(s, isPreview = false)
             val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
-            val frames = when {
-                hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
-                hasLogoAnim -> s.logoAnimatedFrames.map { QrFrame(it, 100) }.take(s.maxAnimationFrames)
-                else -> {
-                    val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
-                    if (baseBmp != null) listOf(QrFrame(baseBmp, 100)) else emptyList()
-                }
-            }
+            val frames = resolveExportFrames(s, def)
 
             if (frames.isEmpty()) {
                 _state.value = _state.value.copy(
