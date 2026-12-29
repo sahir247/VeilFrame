@@ -1,145 +1,211 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-labelledby="title desc">
-  <title id="title">VeilFrame — Your world. Your control.</title>
-  <desc id="desc">Sleek dark obsidian VeilFrame hero banner featuring the H4 Bone Monolith VF emblem with signal-orange F-cap.</desc>
+  <title id="title">VeilFrame — Media, documents &amp; privacy — entirely on your device.</title>
+  <desc id="desc">Animated VeilFrame hero banner where the bare VF monogram drops, bounces in the center, glides left, and sweeps open the rest of the wordmark once on load.</desc>
   <defs>
-    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#09090B"/>
-      <stop offset="55%" stop-color="#0E0E11"/>
+    <linearGradient id="dvBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#08080A"/>
+      <stop offset="55%" stop-color="#0C0C0F"/>
       <stop offset="100%" stop-color="#131317"/>
     </linearGradient>
-    <radialGradient id="amberAmbient" cx="76%" cy="48%" r="42%">
+    <radialGradient id="dvAmbient" cx="50%" cy="48%" r="48%">
       <stop offset="0%" stop-color="#FF5520" stop-opacity="0.11"/>
-      <stop offset="48%" stop-color="#FF5520" stop-opacity="0.03"/>
-      <stop offset="100%" stop-color="#09090B" stop-opacity="0"/>
+      <stop offset="48%" stop-color="#F4F4F5" stop-opacity="0.035"/>
+      <stop offset="100%" stop-color="#08080A" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="platinumBloom" cx="76%" cy="48%" r="36%">
-      <stop offset="0%" stop-color="#F4F4F5" stop-opacity="0.08"/>
-      <stop offset="100%" stop-color="#09090B" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="tileBg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#17171B"/>
-      <stop offset="100%" stop-color="#0B0B0E"/>
+    <linearGradient id="dvCap" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF6736"/>
+      <stop offset="100%" stop-color="#FF4B19"/>
     </linearGradient>
-    <linearGradient id="tileRim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#52525B"/>
-      <stop offset="45%" stop-color="#27272A"/>
-      <stop offset="100%" stop-color="#18181B"/>
+    <linearGradient id="dvRule" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF5520" stop-opacity="0.92"/>
+      <stop offset="40%" stop-color="#FF5520" stop-opacity="0.48"/>
+      <stop offset="78%" stop-color="#52525B" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#52525B" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="headlineSub" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#E4E4E7"/>
-      <stop offset="100%" stop-color="#71717A"/>
+    <linearGradient id="dvFloor" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF5520" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FF5520" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="#FF5520" stop-opacity="0"/>
     </linearGradient>
-    <linearGradient id="orangeCap" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#FF622E"/>
-      <stop offset="100%" stop-color="#FF4F1F"/>
+    <linearGradient id="dvSheen" x1="0" y1="0" x2="1" y2="0.2">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
-    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
-      <circle cx="1" cy="1" r="0.9" fill="#E4E4E7" fill-opacity="0.09"/>
-    </pattern>
-    <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="170%">
-      <feDropShadow dx="0" dy="22" stdDeviation="24" flood-color="#000000" flood-opacity="0.72"/>
-    </filter>
-    <filter id="capGlow" x="-40%" y="-120%" width="180%" height="340%">
-      <feGaussianBlur stdDeviation="5" result="blur"/>
+    <filter id="dvCapGlow" x="-60%" y="-180%" width="220%" height="460%">
+      <feGaussianBlur stdDeviation="5.5" result="b"/>
       <feMerge>
-        <feMergeNode in="blur"/>
+        <feMergeNode in="b"/>
         <feMergeNode in="SourceGraphic"/>
       </feMerge>
     </filter>
+    <!-- Clip path lives in lockup-local coords inside dv-v-slide so it rides with the sliding VF mark -->
+    <clipPath id="dvNameClip">
+      <rect class="dv-wipe" x="88" y="-140" width="560" height="162"/>
+    </clipPath>
+    <clipPath id="dvSubClip">
+      <rect x="200" y="276" width="800" height="60"/>
+    </clipPath>
+    <clipPath id="dvLogoClip">
+      <path d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z"/>
+      <path d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z"/>
+      <path d="M55,30 H78 V37.5 H55 Z"/>
+    </clipPath>
   </defs>
 
-  <!-- Outer obsidian card -->
-  <rect x="1" y="1" width="1198" height="438" rx="24" fill="url(#canvas)" stroke="#27272A" stroke-width="1.5"/>
-  <rect x="1" y="1" width="1198" height="438" rx="24" fill="url(#dots)"/>
-  <rect x="1" y="1" width="1198" height="438" rx="24" fill="url(#platinumBloom)"/>
-  <rect x="1" y="1" width="1198" height="438" rx="24" fill="url(#amberAmbient)"/>
-
-  <!-- Subtle top specular hairline -->
-  <line x1="64" y1="1.5" x2="1136" y2="1.5" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
-  <!-- Architectural baseline divider -->
-  <line x1="76" y1="364" x2="1124" y2="364" stroke="#27272A" stroke-width="1"/>
-
-  <!-- Left column: identity & copy -->
-  <g transform="translate(76 62)">
-    <rect width="164" height="28" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1"/>
-    <circle cx="16" cy="14" r="3.5" fill="#FF5520">
-      <animate attributeName="opacity" values="1;0.45;1" dur="2.8s" repeatCount="indefinite"/>
-    </circle>
-    <text x="29" y="18.5" fill="#E4E4E7" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="10.5" font-weight="600" letter-spacing="1.8">VEILFRAME · V2.3.2</text>
-  </g>
-
-  <text x="74" y="176" fill="#F4F4F5" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="66" font-weight="700" letter-spacing="-2.4">Your world.</text>
-  <text x="74" y="246" fill="url(#headlineSub)" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="66" font-weight="700" letter-spacing="-2.4">Your control.</text>
-
-  <!-- Signature F-cap accent rule -->
-  <rect x="76" y="274" width="52" height="6" fill="url(#orangeCap)"/>
-
-  <text x="76" y="314" fill="#D4D4D8" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="19" font-weight="400">Offline-first privacy, media &amp; document studio.</text>
-  <text x="76" y="340" fill="#71717A" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="15.5" font-weight="400">On-device processing. Verified exports. Zero clutter.</text>
-
-  <!-- Footer metadata strip -->
-  <g transform="translate(76 398)" fill="#71717A" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600" letter-spacing="1.6">
-    <text x="0" y="0">ANDROID 13+</text>
-    <rect x="112" y="-6.5" width="4" height="4" fill="#FF5520"/>
-    <text x="134" y="0">ON-DEVICE AI</text>
-    <rect x="249" y="-6.5" width="4" height="4" fill="#FF5520"/>
-    <text x="271" y="0">DESKTOP &amp; CLI</text>
-    <rect x="394" y="-6.5" width="4" height="4" fill="#FF5520"/>
-    <text x="416" y="0">GPL-3.0</text>
-  </g>
-
-  <!-- Right column: sculptural H4 Bone Monolith VF icon inside viewfinder marks -->
-  <g transform="translate(918 196)">
-    <!-- Subtle precision dashed orbit -->
-    <circle r="154" fill="none" stroke="#3F3F46" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="2 10"/>
-    <circle r="154" fill="none" stroke="#FF5520" stroke-opacity="0.45" stroke-width="1.25" stroke-dasharray="44 924" stroke-linecap="round">
-      <animateTransform attributeName="transform" type="rotate" from="-45" to="315" dur="28s" repeatCount="indefinite"/>
-    </circle>
-
-    <!-- Viewfinder corner brackets -->
-    <g fill="none" stroke="#52525B" stroke-width="1.75" stroke-linecap="square" opacity="0.72">
-      <path d="M-136 -108 V-136 H-108"/>
-      <path d="M108 -136 H136 V-108"/>
-      <path d="M-136 108 V136 H-108"/>
-      <path d="M136 108 V136 H108"/>
-    </g>
-
-    <!-- Hero H4 Obsidian Stealth squircle (exact production geometry) -->
-    <g filter="url(#tileShadow)">
-      <rect x="-106" y="-106" width="212" height="212" rx="48" fill="url(#tileBg)" stroke="url(#tileRim)" stroke-width="1.5"/>
-      <!-- Exact flushed VF vectors mapped from 108x108 adaptive viewport centered at (54,54) -->
-      <g transform="scale(2.38) translate(-54 -54)">
-        <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z"/>
-        <path fill="#F4F4F5" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z"/>
-        <path fill="url(#orangeCap)" d="M55,30 H78 V37.5 H55 Z" filter="url(#capGlow)"/>
-      </g>
-    </g>
-
-    <!-- Subtle launcher-edition palette swatches below hero icon (centered at x=0, bottom flush at y=136) -->
-    <g transform="translate(0 131)">
-      <!-- Active halo around H4 Obsidian -->
-      <rect x="-53" y="-8" width="16" height="16" rx="4" fill="none" stroke="#FF5520" stroke-opacity="0.45" stroke-width="1"/>
-      <!-- H4 Obsidian (default) -->
-      <rect x="-50" y="-5" width="10" height="10" rx="2.5" fill="#111115" stroke="#FF5520" stroke-width="1.2"/>
-      <!-- H1 Bone -->
-      <rect x="-32" y="-5" width="10" height="10" rx="2.5" fill="#F2F1EB" stroke="#52525B" stroke-width="0.75"/>
-      <!-- H2 Floating -->
-      <rect x="-14" y="-5" width="10" height="10" rx="2.5" fill="#E6E4DD" stroke="#52525B" stroke-width="0.75"/>
-      <!-- H5 Capsule -->
-      <rect x="4" y="-5" width="10" height="10" rx="2.5" fill="#F4F4F5" stroke="#FF3B30" stroke-width="0.9"/>
-      <!-- G4 Leica -->
-      <rect x="22" y="-5" width="10" height="10" rx="2.5" fill="#141418" stroke="#FF453A" stroke-width="0.9"/>
-      <!-- 04I Mono -->
-      <rect x="40" y="-5" width="10" height="10" rx="2.5" fill="#141418" stroke="#71717A" stroke-width="0.9"/>
-    </g>
-  </g>
-
-  <!-- Right-aligned footer mark spec -->
-  <text x="1124" y="398" text-anchor="end" fill="#52525B" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="11" font-weight="500" letter-spacing="1.4">H4 OBSIDIAN · 06 ICON EDITIONS</text>
-
   <style>
+    /* One-shot landing sequence — no infinite or repeating animations */
+    .dv-v-slide {
+      animation: dvSlideLeft 0.58s cubic-bezier(0.65, 0, 0.35, 1) 1.02s 1 both;
+    }
+    .dv-v-drop {
+      transform-origin: 51.6px 0px;
+      animation: dvDropBounce 0.92s linear 0.05s 1 both;
+    }
+    .dv-cap-lag {
+      transform-origin: 66.5px 33.75px;
+      animation: dvCapFollow 0.92s linear 0.09s 1 both;
+    }
+    .dv-impact {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dvRipple 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.40s 1 both;
+    }
+    .dv-ambient {
+      animation: dvGlowIn 0.78s ease-out 0.38s 1 both;
+    }
+    .dv-wipe {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: dvWipeReveal 0.58s cubic-bezier(0.65, 0, 0.35, 1) 1.04s 1 both;
+    }
+    .dv-name {
+      animation: dvNameUnfurl 0.58s cubic-bezier(0.16, 1, 0.3, 1) 1.04s 1 both;
+    }
+    .dv-tl { animation: dvBrTL 0.60s cubic-bezier(0.16, 1, 0.3, 1) 1.54s 1 both; }
+    .dv-tr { animation: dvBrTR 0.60s cubic-bezier(0.16, 1, 0.3, 1) 1.54s 1 both; }
+    .dv-bl { animation: dvBrBL 0.60s cubic-bezier(0.16, 1, 0.3, 1) 1.54s 1 both; }
+    .dv-br { animation: dvBrBR 0.60s cubic-bezier(0.16, 1, 0.3, 1) 1.54s 1 both; }
+    .dv-rule {
+      transform-box: fill-box;
+      transform-origin: left center;
+      animation: dvRuleDraw 0.62s cubic-bezier(0.16, 1, 0.3, 1) 1.60s 1 both;
+    }
+    .dv-sub {
+      animation: dvSubUp 0.62s cubic-bezier(0.16, 1, 0.3, 1) 1.72s 1 both;
+    }
+    .dv-hud {
+      animation: dvFade 0.55s ease-out 1.98s 1 both;
+    }
+    .dv-sheen {
+      animation: dvSheenPass 0.85s cubic-bezier(0.25, 0.46, 0.45, 0.94) 2.18s 1 both;
+    }
+
+    @keyframes dvSlideLeft {
+      0%   { transform: translateX(264.4px); }
+      14%  { transform: translateX(274px); }
+      100% { transform: translateX(0px); }
+    }
+    @keyframes dvDropBounce {
+      0%   { transform: translateY(-235px) scaleX(0.94) scaleY(1.07); opacity: 0; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+      12%  { opacity: 1; }
+      38%  { transform: translateY(0px) scaleX(0.95) scaleY(1.05); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+      46%  { transform: translateY(0px) scaleX(1.13) scaleY(0.88); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+      62%  { transform: translateY(-42px) scaleX(0.96) scaleY(1.05); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+      74%  { transform: translateY(0px) scaleX(1.06) scaleY(0.94); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+      84%  { transform: translateY(-11px) scaleX(0.99) scaleY(1.01); animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+      94%  { transform: translateY(0px) scaleX(1.02) scaleY(0.98); }
+      100% { transform: translateY(0px) scaleX(1) scaleY(1); opacity: 1; }
+    }
+    @keyframes dvCapFollow {
+      0%, 36% { transform: translateY(0px); }
+      46%     { transform: translateY(4.5px); }
+      62%     { transform: translateY(-3.8px); }
+      76%     { transform: translateY(1.8px); }
+      88%     { transform: translateY(-0.8px); }
+      100%    { transform: translateY(0px); }
+    }
+    @keyframes dvRipple {
+      0%   { opacity: 0; transform: scaleX(0.06); }
+      20%  { opacity: 0.92; }
+      100% { opacity: 0; transform: scaleX(1); }
+    }
+    @keyframes dvGlowIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes dvWipeReveal {
+      0%   { transform: scaleX(0); opacity: 0; }
+      10%  { opacity: 1; }
+      100% { transform: scaleX(1); opacity: 1; }
+    }
+    @keyframes dvNameUnfurl {
+      0%   { transform: translateX(-28px); opacity: 0; }
+      18%  { opacity: 1; }
+      100% { transform: translateX(0px); opacity: 1; }
+    }
+    @keyframes dvBrTL { from { opacity: 0; transform: translate(38px, 28px); } to { opacity: 1; transform: translate(0, 0); } }
+    @keyframes dvBrTR { from { opacity: 0; transform: translate(-38px, 28px); } to { opacity: 1; transform: translate(0, 0); } }
+    @keyframes dvBrBL { from { opacity: 0; transform: translate(38px, -28px); } to { opacity: 1; transform: translate(0, 0); } }
+    @keyframes dvBrBR { from { opacity: 0; transform: translate(-38px, -28px); } to { opacity: 1; transform: translate(0, 0); } }
+    @keyframes dvRuleDraw { from { opacity: 0; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
+    @keyframes dvSubUp { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes dvFade { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes dvSheenPass {
+      from { transform: translateX(-44px); opacity: 0; }
+      25%  { opacity: 1; }
+      100% { transform: translateX(68px); opacity: 0; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
-      animate, animateTransform { display: none; }
+      .dv-v-slide, .dv-v-drop, .dv-cap-lag, .dv-wipe, .dv-name,
+      .dv-tl, .dv-tr, .dv-bl, .dv-br, .dv-rule, .dv-sub, .dv-hud, .dv-ambient {
+        animation: none !important; opacity: 1 !important; transform: none !important;
+      }
+      .dv-impact, .dv-sheen { display: none; }
     }
   </style>
+
+  <!-- Canvas -->
+  <rect x="1" y="1" width="1198" height="438" rx="28" fill="url(#dvBg)" stroke="#232327" stroke-width="1"/>
+  <rect class="dv-ambient" x="1" y="1" width="1198" height="438" rx="28" fill="url(#dvAmbient)"/>
+  <line x1="90" y1="1.5" x2="1110" y2="1.5" stroke="#FFFFFF" stroke-opacity="0.10" stroke-width="1"/>
+
+  <!-- Optical viewfinder corner brackets -->
+  <g fill="none" stroke="#3F3F46" stroke-width="1.5" stroke-linecap="square">
+    <path class="dv-tl" d="M44 68 V44 H68"/>
+    <path class="dv-tr" d="M1132 44 H1156 V68"/>
+    <path class="dv-bl" d="M44 372 V396 H68"/>
+    <path class="dv-br" d="M1132 396 H1156 V372"/>
+  </g>
+
+  <!-- Version stamp -->
+  <text class="dv-hud" x="1124" y="64" text-anchor="end" fill="#71717A" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600" letter-spacing="2.4">V2.3.2</text>
+
+  <!-- Subtle orange impact floor ripple under center bounce -->
+  <rect class="dv-impact" x="430" y="239" width="340" height="2" rx="1" fill="url(#dvFloor)"/>
+
+  <!-- Centered wordmark lockup: bare VF monolith IS the "V" in VeilFrame -->
+  <g transform="translate(284 240)">
+    <g class="dv-v-slide">
+      <g clip-path="url(#dvNameClip)">
+        <text class="dv-name" x="96" y="0" fill="#F4F4F5" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="142" font-weight="700" letter-spacing="-5.2">eilFrame</text>
+      </g>
+
+      <g class="dv-v-drop">
+        <g transform="scale(2.15) translate(-30 -78)">
+          <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z"/>
+          <path fill="#F4F4F5" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z"/>
+          <path class="dv-cap-lag" fill="url(#dvCap)" d="M55,30 H78 V37.5 H55 Z" filter="url(#dvCapGlow)"/>
+          <g clip-path="url(#dvLogoClip)">
+            <rect class="dv-sheen" x="26" y="26" width="16" height="58" fill="url(#dvSheen)" transform="skewX(-18)"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- Balanced hairline rule matching centered lockup width -->
+  <rect class="dv-rule" x="286" y="266" width="628" height="1.25" fill="url(#dvRule)"/>
+
+  <g clip-path="url(#dvSubClip)">
+    <text class="dv-sub" x="600" y="312" text-anchor="middle" fill="#A1A1AA" font-family="Inter,-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif" font-size="21.5" font-weight="400" letter-spacing="0.25">Media, documents &amp; privacy — <tspan fill="#E4E4E7" font-weight="500">entirely on your device.</tspan></text>
+  </g>
 </svg>
