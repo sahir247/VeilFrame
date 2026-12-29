@@ -292,6 +292,27 @@ class ReleaseArtifactGateTests(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("failed verification", (bad.stderr + bad.stdout).lower())
 
+    def test_extract_notes_bullets_strips_inline_markdown(self):
+        from scripts.assemble_release_assets import extract_notes_bullets
+
+        notes = self.root / "NOTES.md"
+        notes.write_text(
+            "## v2.3.2\n"
+            "- **Brand & Icons:** Bone Monolith `VF` identity with *clean* [docs](https://example.com/d).\n"
+            "- Models on [`ocria-models-v1.5.2`](https://example.com/m) and **plain** `flag`.\n"
+            "## v2.3.1\n"
+            "- Old item\n",
+            encoding="utf-8",
+        )
+        bullets = extract_notes_bullets(notes, "2.3.2")
+        self.assertEqual(
+            bullets,
+            [
+                "Brand & Icons: Bone Monolith VF identity with clean docs.",
+                "Models on ocria-models-v1.5.2 and plain flag.",
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

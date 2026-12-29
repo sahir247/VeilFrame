@@ -49,6 +49,14 @@ def read_repo_versions(repo: Path) -> tuple[str, int]:
     return version, int(code.group(1))
 
 
+def _strip_inline_markdown(text: str) -> str:
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text)
+    text = re.sub(r"(?<!\w)\*([^*\n]+)\*(?!\w)", r"\1", text)
+    return text.strip()
+
+
 def extract_notes_bullets(notes_path: Path | None, version: str) -> list[str]:
     if notes_path is None or not notes_path.is_file():
         return [f"VeilFrame {version} release"]
@@ -75,7 +83,7 @@ def extract_notes_bullets(notes_path: Path | None, version: str) -> list[str]:
     for raw_line in lines:
         line = raw_line.strip()
         if line.startswith(("- ", "* ")):
-            text = line[2:].strip()
+            text = _strip_inline_markdown(line[2:].strip())
             if text:
                 bullets.append(text)
         if len(bullets) >= 20:
