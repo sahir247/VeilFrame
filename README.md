@@ -6,15 +6,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sahir247/VeilFrame/releases"><img src="https://img.shields.io/badge/Android%20source-2.3.2-blue.svg" alt="Android source version 2.3.2" /></a>
-  <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform Support" /></a>
-  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-Android%20SDK%2037-purple.svg" alt="Kotlin Android SDK 37" /></a>
-  <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.11%2B-green.svg" alt="Python 3.11+" /></a>
-  <a href="https://github.com/Tencent/ncnn"><img src="https://img.shields.io/badge/inference-Tencent%20NCNN%20Native%20C%2B%2B-orange.svg" alt="Tencent NCNN C++" /></a>
-  <a href="https://www.vulkan.org/"><img src="https://img.shields.io/badge/compute-Vulkan%20GPU%20Accelerated-red.svg" alt="Vulkan Compute" /></a>
-  <a href="https://ed25519.cr.yp.to/"><img src="https://img.shields.io/badge/provenance-update--manifest%20verification-purple.svg" alt="Ed25519 Signatures" /></a>
-  <a href="https://datatracker.ietf.org/doc/html/rfc8785"><img src="https://img.shields.io/badge/spec-RFC%208785%20JCS-blueviolet.svg" alt="RFC 8785" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="GPL-3.0 License" /></a>
+  <a href="https://github.com/sahir247/VeilFrame/releases"><img src="https://img.shields.io/badge/Android%20source-2.3.2-FF5520?style=flat-square&labelColor=18181B" alt="Android source version 2.3.2" /></a>
+  <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Desktop%20%7C%20CLI-27272A?style=flat-square&labelColor=18181B" alt="Platform Support" /></a>
+  <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-API%2037-27272A?style=flat-square&labelColor=18181B" alt="Kotlin Android SDK 37" /></a>
+  <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.11%2B-27272A?style=flat-square&labelColor=18181B" alt="Python 3.11+" /></a>
+  <a href="https://github.com/Tencent/ncnn"><img src="https://img.shields.io/badge/inference-NCNN%20%C2%B7%20Vulkan%20%C2%B7%20LiteRT-27272A?style=flat-square&labelColor=18181B" alt="Tencent NCNN, Vulkan, LiteRT" /></a>
+  <a href="https://ed25519.cr.yp.to/"><img src="https://img.shields.io/badge/updates-Ed25519%20Signed-27272A?style=flat-square&labelColor=18181B" alt="Ed25519 Signed Updates" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-FF5520?style=flat-square&labelColor=18181B" alt="GPL-3.0 License" /></a>
 </p>
 
 ---
@@ -153,7 +151,7 @@ Artistic QR code generation and decoding:
 * **ASCII** defaults to **Letter**. Choose **Plain `##`** for pairs of hashes. Both are rendered images, so the spacing and dark centres survive export. ASCII defaults to 2048 px and supports 4096 px. There is no TXT export.
 * **ASCII Image** turns a picture into a QR. Choose a protection level or let Auto try ⅓, ½, ½ + 25% tint, ⅔ and ⅔ + 40% tint in order. Manual settings stay locked. The export is checked again at the requested size. Leaving this style clears the source image.
 * **Controls and media.** Swipe horizontally between tabs. Sliders and other draggable controls keep their gestures. Still image inputs filter out videos. Animated inputs accept supported animations and videos.
-* **Verification.** The scanner compares decoded content with the original payload. It can retry at another size and use a fallback decoder. This includes checks on encoded animation frames. Use a full-size PNG when fine characters matter.
+* **Verification.** The scanner compares decoded content with the original payload. It can retry at another size and use a fallback decoder. This includes checks on encoded animation frames, preserving exact APNG/MP4 frame durations and rejecting incomplete dual-track animation cycles. Use a full-size PNG when fine characters matter.
 * **Live CameraX Scanner:** Real-time WeChatQRCode CNN detector with animated corner-bracket reticle (`QrScanOverlayView`) and safe payload parsing across 11 formats (Wi-Fi, UPI payments, URLs with query strings, contact cards, and plain text).
 
 ### 5. <img src="docs/images/icons/document.svg" width="20" height="20" alt="" /> PDF Studio Hub, Print Studio & Smooth Vector Signature Pad
@@ -181,7 +179,7 @@ For high-resolution PDF to Image export, PNG and JPEG use 8 MiB raster strips wi
 ### 6. <img src="docs/images/icons/document.svg" width="20" height="20" alt="" /> Document Scanner & Progressive PDF Exporter
 The camera submits immediately when focus and exposure are stable. Otherwise it allows up to 250 ms for metering. If the camera still reports a problem, refocus and tap again. The indicator continues through image capture and processing.
 
-* **Page editing.** Rotate left or right, press and hold to compare with the original, or enable Deep Unblur for a specific page. A failed render leaves the previous adjustment intact.
+* **Page editing.** Rotate left or right and press and hold to compare with the original. General-purpose deblur runs first; **Deep Unblur** is an optional secondary per-page pass. A failed render leaves the previous adjustment intact, and export waits for all pending page edits.
 * **Real-Time QuadStabilizer:** Exponential Moving Average (EMA, $\alpha=0.4$) corner filtering with 48px tolerance and 4-hit hysteresis, eliminating viewfinder quad jitter and strobing.
 * **Per-Page Image Adjust Dialog:** Interactive adjustment for Exposure (−2..+2 stops), Contrast (0.5..2×), and Saturation (0..2×) backed by `cv/color/ColorEngine`.
 * **Progressive Multi-Page PDF:** Configurable page dimensions (A4, Letter, Legal), margins, and orientation.
@@ -193,6 +191,8 @@ Dedicated video compression, editing, and privacy protection powered by FFmpegKi
 * **Two-Pass Pro EIS (`VideoStabilizerEngine` / `VideoEisDialog`):** Full two-pass FFmpeg `libvidstab` pipeline (`vidstabdetect` motion scan → `.trf` trajectory file → `vidstabtransform` + `unsharp` sharpening) with presets (`Handheld Walk`, `Action / Run`, `Cinema Pan`, `Tripod Lock`, `Fast 540p Mode`), tunable shakiness/accuracy/step size, smoothing (`0–30`), adaptive edge zoom (`optzoom`), `gauss`/`opt` camera path solvers, border keep/black fill, `bilinear`/`bicubic` warping, and virtual tripod lock.
 * **Source-Aware Smart AI Auto-Reframe (`VideoReframeEngine` / `VideoReframeDialog`):** Evaluates source dimensions before tracking, disables redundant targets already matching source aspect within 2.5% (e.g., skipping 9:16 on native 9:16 vertical video), recommends alternate ratios (`4:5`, `1:1`, `3:4`, `4:3`, `16:9`, `9:16`), and generates quoted piecewise FFmpeg `crop` trajectories.
 * **Tracked Video PII Auto-Redaction (`VideoPiiRedactionEngine`):** Samples adaptive keyframes (`6–48` frames) across NCNN UltraFace/YOLOv8n, WeChatQRCode/ML Kit barcodes, and ML Kit OCR `PiiTextClassifier`, associates moving detections into identity tracks, bridges short dropouts, coalesces static boxes, subdivides moving targets with velocity-swept intervals, and compresses safely within filter budgets without dropping late-video timestamps.
+* **Audio Extractor & Multi-Track Mixer:** Extract a selected time range of audio directly from video, or mix one or more added audio tracks onto a video with independent video/added-track volume controls and drag placement along the exported timeline. When playback speed differs from `1×`, speed is applied to both source video and source audio before mixing added tracks so audio stays synced on the final timeline.
+* **Verified Exports & Retry Safety:** Document, HTML-image, and batch ZIP exports validate staged outputs before publication and retain retry state honestly when readback cannot be verified.
 * **Visual Scrubber & Presets:** Dual-thumb timeline trimmer and target size budget presets (WhatsApp 16 MB, Discord 25/50 MB, Email 8/25 MB, Web faststart).
 * **Multi-Codec Support:** H.264, H.265, VP9, and AV1 in MP4, MKV, WebM, MOV, and AVI containers.
 
@@ -201,11 +201,12 @@ Deep image transformation, compression, and offline PII sanitization studio:
 * **Continuous Quality Compression:** Precision quality scaling (1% to 100%) with empirical output size estimation.
 * **Dimension Scaling & Cropping:** Multi-lobe Lanczos-3 resampling, arbitrary scaling, and aspect-ratio cropping (Free, 1:1, 4:3, 16:9, 9:16).
 * **Multi-Modal On-Device PII Auto-Redactor (`PiiMultiModalDetector`):** Combines **UltraFace RFB-320** (faces), **YOLOv8n** (people, vehicles/plates, monitors/TVs/laptop screens, phones/documents), **WeChatQRCode + ML Kit** (QR/barcodes), and **ML Kit TextRecognition + `PiiTextClassifier`** (emails, phones, Luhn-verified card numbers, UPI handles, SSN/PAN/national IDs, API keys/tokens, IPv4 addresses).
-* **Selectable Redaction Styles & Verification (`PiiRedactionDialog`):** Supports Solid Black & Solid White (Layer C with `QualityGate` zero-residual verification) plus Pixelate & Blur obfuscation, alongside isolated studio tooling.
+* **Selectable Redaction Styles & Verification (`PiiRedactionDialog`):** Supports Solid Black & Solid White (Layer C with `QualityGate` zero-residual verification) plus Pixelate & Blur obfuscation, with explicit confirmation before downgrading solid masks to visual obfuscation and per-item coverage notes retained across export.
 * **Official Passport Preset & EXIF Scrubbing:** Dedicated 600×600 px 1:1 export preset, tone grading filters, and zero-leakage metadata scrubbing.
 
-### 8b. <img src="docs/images/icons/overview.svg" width="20" height="20" alt="" /> Material 3 Expressive Tonal Hierarchy & Predictive Stacked Navigation
+### 8b. <img src="docs/images/icons/overview.svg" width="20" height="20" alt="" /> Bone Monolith Brand Identity, Material 3 Expressive Hierarchy & Predictive Navigation
 Modernized Android shell aligning tactile physics with visual hierarchy:
+* **New `VF` Identity & 6 Selectable Launcher Icons:** Ships the **H4 Obsidian** Bone Monolith mark by default alongside **Bone**, **Floating**, **Capsule**, **Leica**, and **Mono** launcher icons selectable in Settings (`AppIconManager`), paired with an automatic light/dark in-app emblem (`ic_veilframe_brand.xml`).
 * **4-Tier Borderless Tonal Ladder:** Structured `vf_container_lowest` → `vf_container_highest` surface separation with section headings and balanced card containment across studios, PDF tools, dashboards, and settings (`values/colors.xml`, `values-night/colors.xml`).
 * **Stacked Card Navigation & Predictive Back:** `NavigationMotionController` delivers parallax-depth stacked page transitions synced with Android Predictive Back swipe previews across tool screens and nested studio modes.
 
@@ -275,6 +276,15 @@ git clone https://github.com/sahir247/VeilFrame.git
 cd VeilFrame
 pip install -e .
 ```
+
+### Optional Model Downloads (verified live 2026-12-29)
+
+| Model Family | Delivery | Verified Status |
+|---|---|---|
+| **U^2-Net-P, Document Segmentation (`fairscan-segmentation-model.tflite`), Deep Unblur (`Deblurring_0209_BCHW.tflite`)** | Bundled in APK | Ready offline with no download |
+| **OCRia-nano v1.5.2 (5 packs, 17 artifacts)** | [`ocria-models-v1.5.2`](https://github.com/sahir247/VeilFrame/releases/tag/ocria-models-v1.5.2) + pinned Hugging Face fallback | All `17/17` GitHub Release assets match expected byte sizes & SHA-256 digests; `15/15` HF fallbacks return `HTTP 200` (`DOC_INTELLIGENCE` is GitHub Release only). ML Kit stays default OCR backend. |
+| **ColorOS Lift & Shift (`image_matting_mobile.tflite`) & MODNet (`modnet.ncnn.bin`/`.param`)** | On-demand pinned raw GitHub primary + release fallback | Primary URLs return `HTTP 200` with exact byte sizes. Current `v2.3.1` release fallback URLs return `HTTP 404` because those files were not uploaded to `v2.3.1` (release CI attaches them for future `v2.3.2` publication). |
+| **RIFE v4 (4 packs + fallback) & Real-ESRGAN / Upscale NCNN models** | On-demand Hugging Face / GitHub | All checked primary and fallback URLs return `HTTP 200`. |
 
 ---
 
