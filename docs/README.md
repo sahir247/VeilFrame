@@ -2,6 +2,13 @@
 
 Start with the [README](../README.md), [release notes](../RELEASE_NOTES.md), [architecture](../ARCHITECTURE.md), [roadmap](../ROADMAP.md), [security policy](../SECURITY.md) or [third-party notices](../THIRD_PARTY_LICENSES.md).
 
+## Feature & User Guides
+
+- [Android Workspaces & Studios](guides/ANDROID_WORKSPACES.md) — 17 routes, 24 PDF tools, HTML viewer guide, QR Studio, Audio Extractor/Mixer, launcher icons
+- [Downloads, Models & Build Guide](guides/MODELS_AND_DOWNLOADS.md) — release packages, live-verified model URLs, build/test commands
+- [Desktop GUI, CLI & Developer Tools](guides/DESKTOP_AND_CLI.md) — PySide6 GUI, CLI command reference, Folder Forensics, `.aibundle`, Markdown Studio
+- [Privacy, Forensics & System Architecture](guides/PRIVACY_AND_ARCHITECTURE.md) — `QualityGate` pipeline, policy presets, manifest caveat, limitations
+
 ## Android 2.3.2
 
 - [PR 47 overview](audits/PR47_DESCRIPTION.md) and [GitHub checks](https://github.com/sahir247/VeilFrame/pull/47/checks)
