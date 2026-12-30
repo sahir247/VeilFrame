@@ -123,6 +123,36 @@ class AppUpdateManager(
             return canonicalJsonObject(json, isRoot = true).toByteArray(Charsets.UTF_8)
         }
 
+        /**
+         * Quotes a JSON string matching Python `json.dumps(s, ensure_ascii=False)` byte-for-byte.
+         * Never delegates to `org.json.JSONObject.quote(...)` because Android libcore's
+         * `JSONStringer` escapes '/' as '\/', which breaks Ed25519 signature verification on device
+         * while passing JVM tests backed by `org.json:json`.
+         */
+        internal fun quoteCanonicalJsonString(value: String): String {
+            val sb = StringBuilder(value.length + 2)
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> if (ch.code < 0x20) {
+                        sb.append("\\u")
+                        sb.append(String.format(Locale.ROOT, "%04x", ch.code))
+                    } else {
+                        sb.append(ch)
+                    }
+                }
+            }
+            sb.append('"')
+            return sb.toString()
+        }
+
         private fun canonicalJsonObject(obj: JSONObject, isRoot: Boolean): String {
             val sortedKeys = obj.keys().asSequence()
                 .filter { !isRoot || it != "signature" }
@@ -131,7 +161,7 @@ class AppUpdateManager(
             val sb = StringBuilder("{")
             sortedKeys.forEachIndexed { index, key ->
                 if (index > 0) sb.append(",")
-                sb.append(JSONObject.quote(key)).append(":")
+                sb.append(quoteCanonicalJsonString(key)).append(":")
                 val value = if (obj.isNull(key)) null else obj.opt(key)
                 sb.append(canonicalJsonValue(value))
             }
@@ -152,7 +182,7 @@ class AppUpdateManager(
                     }
                     sb.append("]").toString()
                 }
-                is String -> JSONObject.quote(value)
+                is String -> quoteCanonicalJsonString(value)
                 is Boolean -> if (value) "true" else "false"
                 is Long, is Int, is Short, is Byte -> value.toString()
                 is Double -> {
@@ -173,7 +203,7 @@ class AppUpdateManager(
                     }
                 }
                 is Number -> value.toString()
-                else -> JSONObject.quote(value.toString())
+                else -> quoteCanonicalJsonString(value.toString())
             }
         }
 
@@ -203,22 +233,27 @@ class AppUpdateManager(
 
         /**
          * Verifies an Ed25519 signature over [message] using [publicKeyX509] SPKI bytes
-         * via platform-native Android 13+ (API 33+) JCA Ed25519.
+         * via bundled BouncyCastle `Ed25519Signer`, avoiding Android JCA provider variance
+         * across API 33–37 / OEM builds.
          */
         internal fun verifyEd25519Bytes(
             publicKeyX509: ByteArray,
             message: ByteArray,
             signatureBytes: ByteArray
         ): Boolean {
-            if (signatureBytes.size != 64 || publicKeyX509.isEmpty()) return false
-            if (!isValidEd25519PublicKey(publicKeyX509)) return false
+            if (signatureBytes.size != 64 || publicKeyX509.size < 44) return false
+            val pubParams = try {
+                org.bouncycastle.crypto.util.PublicKeyFactory.createKey(publicKeyX509)
+                    as? org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+            } catch (_: Exception) {
+                null
+            } ?: return false
             return try {
-                val kf = java.security.KeyFactory.getInstance("Ed25519")
-                val pubKey = kf.generatePublic(java.security.spec.X509EncodedKeySpec(publicKeyX509))
-                val verifier = java.security.Signature.getInstance("Ed25519")
-                verifier.initVerify(pubKey)
-                verifier.update(message)
-                verifier.verify(signatureBytes)
+                val verifier = org.bouncycastle.crypto.signers.Ed25519Signer().apply {
+                    init(false, pubParams)
+                    update(message, 0, message.size)
+                }
+                verifier.verifySignature(signatureBytes)
             } catch (_: Exception) {
                 false
             }

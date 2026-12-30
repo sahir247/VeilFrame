@@ -97,6 +97,17 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun testCanonicalizeJsonForSigning_MatchesPythonEnsureAsciiFalseForSlashesControlAndUnicode() {
+        val json = JSONObject().apply {
+            put("path/key", "a/b \"q\" \\ \b\u000C\n\r\t\u0007\u001B 0.5×–2× ⅓ ½ ⅔ ≤ →")
+        }
+        val canonicalStr = String(AppUpdateManager.canonicalizeJsonForSigning(json), Charsets.UTF_8)
+        val expected = "{\"path/key\":\"a/b \\\"q\\\" \\\\ \\b\\f\\n\\r\\t\\u0007\\u001b 0.5×–2× ⅓ ½ ⅔ ≤ →\"}"
+        assertEquals("Forward slashes must NOT be escaped as \\/ (matches Python json.dumps)", expected, canonicalStr)
+        assertFalse(canonicalStr.contains("\\/"))
+    }
+
+    @Test
     fun testIsAllowedUpdateUrl_RepositoryPinning() {
         // Valid official VeilFrame repository URLs
         assertTrue(AppUpdateManager.isAllowedUpdateUrl("https://raw.githubusercontent.com/sahir247/VeilFrame/main/android/update.json"))
