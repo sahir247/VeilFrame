@@ -79,8 +79,32 @@
       <image:title>VeilFrame Bubble Dense Mono QR Code</image:title>
     </image:image>
     <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-qr.png</image:loc>
+      <image:title>VeilFrame v2.3.2 QR Code Studio</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-qr-line.png</image:loc>
+      <image:title>VeilFrame v2.3.2 QR Line Studio Preview</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-qr-bubble.png</image:loc>
+      <image:title>VeilFrame v2.3.2 QR Bubble Studio Preview</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-settings.png</image:loc>
+      <image:title>VeilFrame v2.3.2 Settings Screen and Selectable App Icons</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/bg-before.jpg</image:loc>
+      <image:title>Original Photo Before VeilFrame Background Removal</image:title>
+    </image:image>
+    <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/bg-after.jpg</image:loc>
       <image:title>VeilFrame U2-Net-P Background Remover Cutout Sample</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/upscale-before.jpg</image:loc>
+      <image:title>Original Low-Resolution Photo Before 4x Upscaling</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/upscale-after.jpg</image:loc>
