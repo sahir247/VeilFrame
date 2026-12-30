@@ -3,7 +3,7 @@
   "versionName": "2.3.2",
   "tag": "v2.3.2",
   "apk": "VeilFrame-android-arm64-v8a.apk",
-  "sha256": "0c1bb9e4a45ac6aa5f27ae024e2c04ed0ea56d7fc7c84373ce0ed2b2dcfc835e",
+  "sha256": "9f30ca0cffcee6a82597d27c461c42a636f82a91f06e7dd5f999a0df7a58e5f7",
   "mandatory": false,
   "changelog": [
     "Brand & Icons: Bone Monolith VF identity with 6 selectable launcher icons (Obsidian default, Bone, Floating, Capsule, Leica, Mono) and an automatic light/dark in-app emblem.",
@@ -23,5 +23,5 @@
     "Settings & Updater: Lowered the Cache limit connected toggle-row threshold to 280.dp (with 1.55 weight for Unlimited) so all five options align on one row on 360 dp-class phones. Replaced JSONObject.quote(...) with quoteCanonicalJsonString(...) (avoiding Android libcore \\/ escaping) and switched Ed25519 manifest verification to bundled BouncyCastle Ed25519Signer.",
     "Models & Updates: Deblurring_0209_BCHW.tflite ships in the APK; optional OCRia-nano 1.5.2 packs live on ocria-models-v1.5.2. Release automation attaches Lift & Shift and MODNet separately on release builds, queries draft releases by databaseId before publishing, and signs the raw update.json manifest with Ed25519."
   ],
-  "signature": "zApKFkpLKTwhh8en4MDq73vzr+ptclXYD07YZNsLidaq8v7pxSBbNnKLO5iE9RvBXfZnpll9k9p3e9gw/PBkBw=="
+  "signature": "tEaz3KjAYgioBI/ufvdWu8sHGBq0mi3I1aAYQneI1YOBl/IPEb44EUnsZHI36QEbKyA9LtzolFvJe1G12G3vDA=="
 }
