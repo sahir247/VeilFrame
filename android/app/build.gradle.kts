@@ -42,8 +42,8 @@ android {
         applicationId = "com.veilframe.app"
         minSdk = 33
         targetSdk = 36
-        versionCode = 233
-        versionName = "2.3.3"
+        versionCode = 232
+        versionName = "2.3.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

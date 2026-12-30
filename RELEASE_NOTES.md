@@ -1,28 +1,8 @@
 <p align="center">
-  <img src="docs/images/veilframe_release_v233.svg" width="100%" alt="VeilFrame v2.3.3 Release — Android 13+, ARM64-v8a, Build 233" />
+  <img src="docs/images/veilframe_release_v232.svg" width="100%" alt="VeilFrame v2.3.2 Release — Android 13+, ARM64-v8a, Build 232" />
 </p>
 
 # VeilFrame Release Notes
-
-## v2.3.3 — Android 13 and later
-
-> [!IMPORTANT]
-> **One-time manual upgrade from v2.3.2:** `v2.3.2` escapes `/` characters inside canonical update JSON strings via Android `libcore`, so installed `v2.3.2` builds reject valid Ed25519 update manifests. Install `VeilFrame-android-arm64-v8a.apk` from GitHub Releases once; from `v2.3.3` onward, in-app update verification uses canonical quoting and BouncyCastle `Ed25519Signer`. Android remains **Android 13 (API 33+)** on **ARM64-v8a** (build `233`).
-
-### Highlights
-
-- **In-App Updater Ed25519 Verification:** Replaced `JSONObject.quote(...)` with `quoteCanonicalJsonString(...)` matching Python `json.dumps(..., ensure_ascii=False)` byte-for-byte without `\/` escaping, and switched signature verification to bundled BouncyCastle `Ed25519Signer`.
-- **Document Scanner Dark-Screen Guard:** Added post-flatten background validation (`isFlattenedBackgroundPaperLike`) in `DocumentPostProcessor` so cropped backlit dark-mode screens and IDEs are no longer washed out by paper-illumination normalization in `Crisp`, `Sharp`, `Receipt`, `Whiteboard`, `Grayscale`, or `Ink Saver` (with `Ink Saver` also skipping its concave tone lift when no paper background is found).
-- **Document Scanner Color Presets:** Scaled `Sepia` row sums to prevent highlight clipping, capped `Cool` and `Warm` channel gains at `1.0`, and updated `Vintage` to preserve the blue channel instead of discarding it.
-- **Document Scanner Review UX:** Added leading and trailing horizontal scroll fades plus automatic scroll-to-selected-chip on the filter palette row, and sized portrait preview cards more compactly for landscape scans so the filter palette stays visible alongside the image.
-- **Settings Cache Limit Alignment:** Lowered the `Cache limit` `ResponsiveConnectedToggleGroup` full-row threshold to `280.dp` (with `1.55` weight for `Unlimited` and tighter button padding) so all five options stay aligned on one connected row on `360 dp`-class phones.
-- **Release Automation:** Release publication now queries draft releases by `databaseId` before publishing instead of the tag endpoint.
-
-### Distribution
-
-Download published builds from [GitHub Releases](https://github.com/sahir247/VeilFrame/releases). Android `2.3.3` publishes as `VeilFrame-android-arm64-v8a.apk` alongside signed `update.json` and checksums. Desktop, macOS, and Python packaging remains paused unless those sources change; [v2.3.1](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1) holds earlier installers and the wheel.
-
----
 
 ## v2.3.2 — Android 13 and later
 
