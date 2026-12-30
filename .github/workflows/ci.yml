@@ -1396,13 +1396,20 @@ jobs:
             exit 1
           fi
 
-          # Verify WorkDatabase_Impl is retained in mapping.txt
-          grep -q "androidx.work.impl.WorkDatabase_Impl -> androidx.work.impl.WorkDatabase_Impl:" "$MAPPING" || {
-            echo "::error::WorkDatabase_Impl was not retained in mapping.txt!"
-            exit 1
-          }
-
-          echo "==> WorkDatabase_Impl and no-arg constructor successfully preserved against R8 stripping."
+          # LiteRT 2.5.0 dropped its transitive androidx.work/Room dependency.
+          # Capture the dependency graph explicitly so a Gradle error fails closed
+          # instead of taking the absent-WorkManager branch silently.
+          RELEASE_DEPS=$(./android/gradlew -p android :app:dependencies --configuration releaseRuntimeClasspath --no-daemon --console=plain)
+          if grep -q "androidx\.work:" <<< "$RELEASE_DEPS"; then
+            # Verify WorkDatabase_Impl is retained in mapping.txt whenever WorkManager is present
+            grep -q "androidx.work.impl.WorkDatabase_Impl -> androidx.work.impl.WorkDatabase_Impl:" "$MAPPING" || {
+              echo "::error::WorkDatabase_Impl was not retained in mapping.txt!"
+              exit 1
+            }
+            echo "==> WorkDatabase_Impl and no-arg constructor successfully preserved against R8 stripping."
+          else
+            echo "==> androidx.work is not on releaseRuntimeClasspath (LiteRT 2.5.0+ dropped transitive WorkManager/Room); defensive ProGuard rules remain active."
+          fi
 
       - name: Stage Android Artifacts
         run: |
