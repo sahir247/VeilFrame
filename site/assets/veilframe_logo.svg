@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="VeilFrame Logo">
+  <defs>
+    <linearGradient id="vfBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0C0C0F"/>
+      <stop offset="100%" stop-color="#18181D"/>
+    </linearGradient>
+    <linearGradient id="vfRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3F3F46"/>
+      <stop offset="100%" stop-color="#18181B"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#vfBg)" stroke="url(#vfRim)" stroke-width="6"/>
+  <g transform="scale(5.4) translate(-6.6 -6.6)">
+    <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z"/>
+    <path fill="#F4F4F5" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z"/>
+    <path fill="#FF5520" d="M55,30 H78 V37.5 H55 Z"/>
+  </g>
+</svg>

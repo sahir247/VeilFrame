@@ -1,0 +1,23 @@
+{
+  "name": "VeilFrame — Free Offline Android Utility App",
+  "short_name": "VeilFrame",
+  "id": "./",
+  "lang": "en",
+  "description": "Free, open-source, ad-free Android 13+ app for PDFs, signature checks, document scanning, privacy cleaning, background removal, photo upscaling, video editing, and scannable QR art.",
+  "categories": [
+    "utilities",
+    "productivity",
+    "photo"
+  ],
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#08080A",
+  "theme_color": "#08080A",
+  "icons": [
+    {
+      "src": "assets/veilframe_logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+# VeilFrame
+
+> Free, open-source (GPL-3.0), ad-free Android 13+ app that processes PDFs, scans, photos, videos, privacy cleaning, AI upscaling, background removal, and artistic QR codes directly on your phone — no uploads, no accounts, no tracking.
+
+## Quick Facts
+
+- **Latest release:** v2.3.2 (Build 232, Android 13+ / API 33+, ARM64-v8a)
+- **Download:** https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk (169.9 MiB / 178,126,604 bytes)
+- **SHA-256:** `9f30ca0cffcee6a82597d27c461c42a636f82a91f06e7dd5f999a0df7a58e5f7`
+- **License:** GPL-3.0 (full source on GitHub)
+- **Offline:** All 41 tools work offline, including Airplane Mode.
+- **Internet permission:** Used only for three user-initiated actions — checking GitHub Releases for Ed25519-signed updates, downloading optional SHA-256-verified AI/OCR models, and loading external links in a saved HTML file only when the user opts in for that file.
+- **Limits & honesty:** Cloud backups are disabled (`allowBackup="false"`). Metadata scrubbing and PII masks help protect privacy, though no tool can guarantee complete anonymity.
+
+## What VeilFrame Includes (41 Offline Tools)
+
+- **PDF Studio (24 tools):** Merge, Split, Reorder, Rotate, Delete, Extract, Compress, PDF to Image (PNG/JPEG up to 72 MP, WebP up to 40 MP), Image to PDF, Extract Text (OCR), PDF/Image to Excel (XLSX), PDF/Image to Word (DOCX), Image to Searchable PDF, HTML to PDF, Office to PDF (DOCX/XLSX/PPTX/TXT), Lock PDF (AES-128/256), Unlock PDF, Watermark Studio, Flatten PDF, PDF Metadata, Print Studio (N-up, booklets, Cut & Stack, zines), Fill Forms, Visual Signature (ink stamp), and **Verify PDF** (validates PKIX digital signatures and saves a print-ready copy turning an unverified yellow `?` into a green checkmark).
+- **Document Scanner:** Live corner detection, 3× corner zoom loupe, 10 scan modes with shadow flattening, rotate, hold-to-compare, and optional Deep Unblur.
+- **Video Studio:** Trim, two-pass stabilization (`libvidstab`), AI auto-reframe, range audio extractor & multi-track mixer, tracked PII redaction, and size targets (WhatsApp, Discord, Email).
+- **Image Studio & PII Redactor:** Crop, resize, filter, blur, watermark, compress, and auto-detect/mask faces, license plates, QR codes, emails, phone numbers, and IDs (solid black/white, pixelate, blur).
+- **Background Remover:** Bundled `U²-Net-P` cutout matting, optional downloadable `MODNet` & `Lift & Shift`, plus touch refine brush.
+- **AI Image Upscaler:** Tiled 2× / 3× / 4× NCNN super-resolution (`Real-ESRGAN`, `RealSR`, `AnimeVideoV3`) with compatible Vulkan GPU acceleration.
+- **Motion Lab:** Optical flow and optional downloadable `RIFE v4` frame interpolation (2× / 4×, up to 60 FPS).
+- **QR Code Studio:** 14 modes (Basic, Bubble, 2.5D Isometric, DSJ Cross, Image Fill, Image Overlay, Image Resample & Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), 6 dot/corner shapes, GIF/APNG/MP4/SVG animation, live CameraX WeChatQR scanner, and readback checks before saving.
+- **Privacy Cleaners:** Image Cleaner (strips EXIF, GPS, camera serials, embedded thumbnails with verification) & Video Cleaner (purges container metadata, chapters, encoder tags, optional PRNU noise pass), plus Redact Personal Info and Remove Location Data shortcuts.
+- **Analyze & Developer / Readers:** Folder Scanner (sizes & duplicate finder), Image Quality (Beta), Code Bundler (`.aibundle` with `jtokkit` limits), Markdown Studio (GFM, KaTeX, Write/Preview, PDF/DOCX export), Offline HTML Viewer (local `.html`/`.htm`/`.xhtml` offline by default, per-file internet opt-in, print to PDF), and Provenance & Verify (Ed25519 & SHA-256).
+
+## Official Links
+
+- [Website](https://sahir247.github.io/VeilFrame/): Overview, real examples, all 41 tools, QR gallery, download & FAQ.
+- [GitHub Repository](https://github.com/sahir247/VeilFrame): Full GPL-3.0 source code, issues, and documentation.
+- [v2.3.2 Release Notes](https://github.com/sahir247/VeilFrame/blob/main/RELEASE_NOTES.md): Changes and compatibility details.
+- [SHA256SUMS.txt](https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/SHA256SUMS.txt): Checksums for verifying the v2.3.2 APK.
+- [Optional OCR Pack (ocria-models-v1.5.2)](https://github.com/sahir247/VeilFrame/releases/tag/ocria-models-v1.5.2): Extra offline text-reading models (ML Kit remains default).
+- [Desktop Archive (v2.3.1)](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1): Earlier Windows, Linux, and macOS installers plus Python wheel.
+- [Security Policy](https://github.com/sahir247/VeilFrame/blob/main/SECURITY.md): Reporting and signature verification info.
+- [Architecture](https://github.com/sahir247/VeilFrame/blob/main/ARCHITECTURE.md): Technical overview of native engines and modules.
+- [GPL-3.0 License](https://github.com/sahir247/VeilFrame/blob/main/LICENSE): Software license.

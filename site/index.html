@@ -1,0 +1,1835 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#08080A" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="author" content="sahir247" />
+
+  <title>VeilFrame — Free Offline PDF, Photo, Video, Scanner &amp; QR App for Android</title>
+  <meta name="description"
+    content="A free, private, ad-free Android app that keeps your files on your phone. 41 offline tools including 24 PDF tools, PDF signature verification, document scanner, GPS &amp; metadata cleaner, background remover, photo upscaler, video trimmer, Markdown &amp; HTML viewers, and 14 scannable QR art styles. No uploads, no accounts." />
+  <meta name="keywords"
+    content="free offline PDF app Android, verify PDF digital signature Android, eAadhaar PDF signature tick Android, merge split compress OCR PDF Android, private document scanner no ads, remove photo GPS EXIF metadata Android, video metadata cleaner offline, remove background offline Android, upscale photo 4x offline Android, artistic QR code generator Android, coloured dither QR, DSJ cross QR, bubble QR, ASCII image QR, offline HTML viewer Android, Markdown viewer editor Android, open source Android utility app GPL-3.0" />
+  <meta property="article:modified_time" content="2026-12-31T03:30:00+05:30" />
+  <link rel="canonical" href="https://sahir247.github.io/VeilFrame/" />
+  <link rel="manifest" href="site.webmanifest" />
+  <link rel="sitemap" type="application/xml" title="Sitemap" href="sitemap.xml" />
+  <link rel="alternate" type="text/plain" title="LLMs summary" href="llms.txt" />
+  <link rel="preload" as="image" type="image/avif" href="assets/app-home.avif" fetchpriority="high" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="VeilFrame" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="VeilFrame — Keep private files on your phone." />
+  <meta property="og:description"
+    content="Free, open-source, ad-free Android 13+ app: 24 PDF tools, PDF signature verification, scanner, GPS/metadata cleaners, background remover, photo upscaler, video editor, and 14 scannable QR art styles." />
+  <meta property="og:url" content="https://sahir247.github.io/VeilFrame/" />
+  <meta property="og:image" content="https://sahir247.github.io/VeilFrame/assets/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt"
+    content="VeilFrame v2.3.2 dark obsidian Android app home screen beside an artistic obsidian orange QR code." />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="VeilFrame — Free Offline Android Utility Suite" />
+  <meta name="twitter:description"
+    content="41 offline Android tools: 24 PDF tools, signature verify, scanner, privacy cleaners, photo upscaler, background remover &amp; QR art. No uploads, no ads." />
+  <meta name="twitter:image" content="https://sahir247.github.io/VeilFrame/assets/og-card.png" />
+  <meta name="twitter:image:alt" content="VeilFrame v2.3.2 Android home screen and verified artistic QR code." />
+
+  <link rel="icon" type="image/svg+xml" href="assets/veilframe_logo.svg" />
+  <link rel="apple-touch-icon" href="assets/veilframe_logo.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap"
+    rel="stylesheet" />
+
+  <link rel="stylesheet" href="styles.css" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "name": "VeilFrame",
+        "url": "https://sahir247.github.io/VeilFrame/",
+        "description": "Free, open-source, offline-first Android 13+ utility suite for PDFs, scanning, media editing, privacy scrubbing, AI upscaling, and artistic QR codes."
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "VeilFrame",
+        "description": "Free, open-source (GPL-3.0), offline-first Android 13+ ARM64 utility suite with 24 PDF tools, document scanner, video studio, image PII redactor, background remover, AI upscaler, Motion Lab frame interpolation, and 14-mode QR studio.",
+        "operatingSystem": "Android 13+ (API 33+, ARM64-v8a)",
+        "applicationCategory": "UtilitiesApplication",
+        "softwareVersion": "2.3.2",
+        "datePublished": "2026-12-30",
+        "dateModified": "2026-12-31",
+        "fileSize": "178126604",
+        "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "url": "https://sahir247.github.io/VeilFrame/",
+        "mainEntityOfPage": "https://sahir247.github.io/VeilFrame/",
+        "sameAs": [
+          "https://github.com/sahir247/VeilFrame",
+          "https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2"
+        ],
+        "downloadUrl": "https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk",
+        "installUrl": "https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2",
+        "releaseNotes": "https://github.com/sahir247/VeilFrame/blob/main/RELEASE_NOTES.md",
+        "codeRepository": "https://github.com/sahir247/VeilFrame",
+        "image": "https://sahir247.github.io/VeilFrame/assets/og-card.png",
+        "screenshot": [
+          "https://sahir247.github.io/VeilFrame/assets/app-home.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-tools.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-pdf-hub.png",
+          "https://sahir247.github.io/VeilFrame/assets/pdf-verify-after.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-qr.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-upscale.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-markdown.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-html.png",
+          "https://sahir247.github.io/VeilFrame/assets/app-settings.png"
+        ],
+        "featureList": [
+          "41 offline Android tools across core studios and privacy cleaners with zero cloud uploads",
+          "24 PDF Studio Hub tools: Merge, Split, Reorder, Rotate, Delete, Extract, Compress, PDF to Image, Image to PDF, OCR, Excel/Word conversion, Searchable PDF, HTML & Office to PDF, AES Lock/Unlock, Watermark, Flatten, Metadata, Print Studio imposition, Fill Forms, Visual Signature, and Verify PDF",
+          "Verify PDF digital signatures offline and save a print-ready copy turning an unverified yellow question mark into a verified green checkmark",
+          "Document scanner with live quad detection, 3x corner magnifier loupe, 10 shadow-flattened filters, rotate, and Deep Unblur",
+          "Background Remover with bundled U2-Net-P matting, optional MODNet & Lift & Shift, and touch refine brush",
+          "AI Image Upscaler running tiled 2x/3x/4x NCNN models (Real-ESRGAN, RealSR, AnimeVideoV3) with Vulkan support",
+          "Video Studio (FFmpegKit 8.1.9) with two-pass libvidstab EIS, AI Auto-Reframe, Audio Extractor/Mixer, tracked PII redaction, and size targets",
+          "Motion Lab frame interpolation (2x/4x, up to 60 FPS) via optical flow and optional RIFE v4",
+          "QR Code Studio with 14 modes (Basic, Bubble, 2.5D, DSJ Cross, Image Fill, Image, Image Resample + Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), GIF/APNG/MP4/SVG animation, and WeChatQR scanner",
+          "Image Cleaner and Video Cleaner to strip EXIF, GPS, thumbnails, chapters, encoder tags, and optional PRNU noise pass",
+          "Folder Scanner (sizes & duplicates), Image Quality (Beta), Code Bundler (.aibundle), and Provenance & Verify (Ed25519 / SHA-256)",
+          "Offline-by-default HTML viewer and GFM + KaTeX Markdown Studio with live Write/Preview editing, TOC, and PDF/DOCX export"
+        ],
+        "author": {
+          "@type": "Person",
+          "name": "sahir247",
+          "url": "https://github.com/sahir247"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      },
+      {
+        "@type": "ItemList",
+        "name": "VeilFrame Artistic QR Code Styles",
+        "numberOfItems": 14,
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Basic" },
+          { "@type": "ListItem", "position": 2, "name": "Bubble" },
+          { "@type": "ListItem", "position": 3, "name": "2.5D Isometric" },
+          { "@type": "ListItem", "position": 4, "name": "DSJ Cross" },
+          { "@type": "ListItem", "position": 5, "name": "Image Fill" },
+          { "@type": "ListItem", "position": 6, "name": "Image Overlay" },
+          { "@type": "ListItem", "position": 7, "name": "Image Resample & Coloured Dither" },
+          { "@type": "ListItem", "position": 8, "name": "Line" },
+          { "@type": "ListItem", "position": 9, "name": "Random Rectangle" },
+          { "@type": "ListItem", "position": 10, "name": "Function" },
+          { "@type": "ListItem", "position": 11, "name": "Style Function" },
+          { "@type": "ListItem", "position": 12, "name": "Connected Organic" },
+          { "@type": "ListItem", "position": 13, "name": "ASCII (Plain & Letter Tiles)" },
+          { "@type": "ListItem", "position": 14, "name": "ASCII Image" }
+        ]
+      },
+      {
+        "@type": "HowTo",
+        "name": "How to verify the VeilFrame Android APK SHA-256 checksum",
+        "step": [
+          { "@type": "HowToStep", "name": "Download APK and SHA256SUMS.txt", "text": "Fetch VeilFrame-android-arm64-v8a.apk and SHA256SUMS.txt from the official v2.3.2 GitHub Release." },
+          { "@type": "HowToStep", "name": "Run local SHA-256 check", "text": "Execute sha256sum -c SHA256SUMS.txt --ignore-missing in bash or Get-FileHash VeilFrame-android-arm64-v8a.apk -Algorithm SHA256 in PowerShell." },
+          { "@type": "HowToStep", "name": "Compare exact digest", "text": "Confirm the computed hash matches 9f30ca0cffcee6a82597d27c461c42a636f82a91f06e7dd5f999a0df7a58e5f7 before installing." }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is VeilFrame really free and safe?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. VeilFrame is free, open source, and licensed under GPL-3.0 on GitHub. There are no ads, no tracking, no accounts, and no paid upgrades."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does VeilFrame need internet?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No — every editing, scanning, and cleaning tool works offline, even in Airplane Mode. It only uses the internet when you check for app updates, download an optional AI extra, or allow a saved web page to load online links."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why is the download 169.9 MiB?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Apps that upload your files to a server can be tiny. VeilFrame does all the work on your own phone, so it comes packed with its own PDF, video, photo, scanner, font, and starter AI tools ready to use right away."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Will it work on my phone?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Most modern Android phones work — you just need Android 13 or newer on a standard 64-bit phone (ARM64). Phones with compatible graphics chips can also speed up AI photo sharpening and video smoothing."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I know the download hasn’t been tampered with?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every release includes signed update files and a digital fingerprint (checksums) that the app checks automatically before updating. You can also view independent VirusTotal scan results above."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is there a version for Windows, Mac, or Linux?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "New releases focus on Android. Earlier desktop installers are still available to download in the v2.3.1 archive on GitHub."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-heading">Skip to content</a>
+
+  <!-- Navbar -->
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="VeilFrame home">
+        <svg class="brand-mark" id="nav-brand-svg" viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg"
+          shape-rendering="geometricPrecision" aria-hidden="true">
+          <defs>
+            <linearGradient id="navIconBg" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#0C0C0F" />
+              <stop offset="100%" stop-color="#18181D" />
+            </linearGradient>
+          </defs>
+          <path id="nav-icon-shield"
+            d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+            fill="url(#navIconBg)" stroke="#2D2D34" stroke-width="3" />
+          <g id="nav-icon-glyph">
+            <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+            <path fill="#F4F4F5" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+            <path fill="#FF5520" d="M55,30 H78 V37.5 H55 Z" />
+          </g>
+        </svg>
+        <span class="brand-name">VeilFrame</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#showcase">Showcase</a>
+        <a class="nav-link" href="#qr-gallery">QR Art</a>
+        <a class="nav-link" href="#all-tools">All Tools</a>
+        <a class="nav-link" href="#compare">Compare</a>
+        <a class="nav-link" href="#download">Download</a>
+        <a class="nav-link" href="#faq">FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="nav-github" href="https://github.com/sahir247/VeilFrame" target="_blank"
+          rel="noopener noreferrer">GitHub</a>
+        <a class="btn btn-primary btn-sm nav-cta"
+          href="https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk">Download
+          v2.3.2</a>
+        <button class="mobile-toggle" type="button" id="mobile-menu-open" aria-label="Open menu" aria-expanded="false"
+          aria-controls="mobile-drawer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7" />
+            <line x1="4" y1="12" x2="20" y2="12" />
+            <line x1="4" y1="17" x2="20" y2="17" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Native Modal Navigation Drawer -->
+  <dialog class="mobile-drawer" id="mobile-drawer" aria-label="Navigation menu">
+    <div class="mobile-panel">
+      <div class="mobile-panel-head">
+        <span class="brand-name">VeilFrame <span class="mono"
+            style="font-size:0.75rem;color:var(--muted);font-weight:500;">v2.3.2</span></span>
+        <button class="mobile-toggle" style="display:inline-flex" type="button" id="mobile-menu-close"
+          aria-label="Close menu" autofocus>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <nav class="mobile-nav-list" aria-label="Mobile">
+        <a href="#showcase">Showcase <span aria-hidden="true">→</span></a>
+        <a href="#qr-gallery">QR Art <span aria-hidden="true">→</span></a>
+        <a href="#all-tools">All 41 Tools <span aria-hidden="true">→</span></a>
+        <a href="#compare">Compare <span aria-hidden="true">→</span></a>
+        <a href="#download">Download &amp; Verify <span aria-hidden="true">→</span></a>
+        <a href="#faq">FAQ <span aria-hidden="true">→</span></a>
+        <a href="https://github.com/sahir247/VeilFrame" target="_blank" rel="noopener noreferrer">GitHub Source <span
+            aria-hidden="true">↗</span></a>
+      </nav>
+      <a class="btn btn-primary" style="width:100%"
+        href="https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk">Download
+        APK (169.9 MiB)</a>
+    </div>
+  </dialog>
+
+  <main id="main">
+    <!-- Hero: Open Canvas + Real Live Emulator App Frame -->
+    <section class="hero-section" id="top">
+      <div class="container">
+        <div class="hero-split">
+          <div class="hero-copy">
+            <p class="hero-kicker">VeilFrame 2.3.2 for Android</p>
+            <h1 class="hero-title" id="main-heading" tabindex="-1">Keep private files on your phone.</h1>
+            <p class="hero-lead">
+              Merge PDFs, scan receipts, compress videos, remove backgrounds, upscale photos, and craft scannable QR art
+              — all offline, with no ads, no accounts, and nothing uploaded.
+            </p>
+
+            <div class="hero-ctas">
+              <a class="btn btn-primary btn-lg"
+                href="https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                  stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 20h14" />
+                </svg>
+                <span>Download APK</span>
+              </a>
+              <a class="btn btn-secondary btn-lg" href="https://github.com/sahir247/VeilFrame" target="_blank"
+                rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path
+                    d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.15-1.11-1.46-1.11-1.46-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.5 9.5 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85V21c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
+                </svg>
+                <span>Source on GitHub</span>
+              </a>
+            </div>
+
+            <p class="hero-note">
+              <span>Free · Android 13+ · Works completely offline</span>
+              <a href="#download">Verify download &amp; auto-updates →</a>
+            </p>
+          </div>
+
+          <figure class="hero-device">
+            <div class="device-glow" aria-hidden="true"></div>
+            <div class="phone-frame">
+              <div class="phone-camera" aria-hidden="true"></div>
+              <div class="phone-screen">
+                <picture>
+                  <source type="image/avif" srcset="assets/app-home.avif" />
+                  <source type="image/webp" srcset="assets/app-home.webp" />
+                  <img class="app-shot is-active" id="shot-home" src="assets/app-home.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 Home screen on Android 17 showing Photo, Video, Document, Browse files, and Quick tools."
+                    fetchpriority="high" loading="eager" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-tools.avif" />
+                  <source type="image/webp" srcset="assets/app-tools.webp" />
+                  <img class="app-shot" id="shot-tools" src="assets/app-tools.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 Tools screen listing Image Studio, Video Studio, QR Code Studio, Document Scanner, BG Remover, AI Image Upscaler, and Motion Lab."
+                    fetchpriority="low" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-pdf-hub.avif" />
+                  <source type="image/webp" srcset="assets/app-pdf-hub.webp" />
+                  <img class="app-shot" id="shot-pdf" src="assets/app-pdf-hub.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 PDF Studio Hub showing 24 offline PDF tools including Merge, Split, Reorder, Rotate, Delete, Extract, Compress, and PDF to Image."
+                    fetchpriority="low" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-qr.avif" />
+                  <source type="image/webp" srcset="assets/app-qr.webp" />
+                  <img class="app-shot" id="shot-qr" src="assets/app-qr.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 QR Studio rendering a verified DSJ Cross QR code with live color and cross-arm controls."
+                    fetchpriority="low" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-upscale.avif" />
+                  <source type="image/webp" srcset="assets/app-upscale.webp" />
+                  <img class="app-shot" id="shot-upscale" src="assets/app-upscale.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 AI Image Upscaler showing Real-ESRGAN x4plus NCNN 4x upscale of a vintage rangefinder camera from 312x208 to 1248x832."
+                    fetchpriority="low" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-markdown.avif" />
+                  <source type="image/webp" srcset="assets/app-markdown.webp" />
+                  <img class="app-shot" id="shot-markdown" src="assets/app-markdown.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 Markdown Studio showing Preview and Write tabs, YAML front matter card, KaTeX math formula, GFM table, TOC, search, and export controls."
+                    fetchpriority="low" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-html.avif" />
+                  <source type="image/webp" srcset="assets/app-html.webp" />
+                  <img class="app-shot" id="shot-html" src="assets/app-html.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 HTML Viewer with green Offline status badge, search, print-to-PDF, inline SVG donut chart, ARM64 engine bars, and interactive bitrate slider."
+                    fetchpriority="low" />
+                </picture>
+                <picture>
+                  <source type="image/avif" srcset="assets/app-settings.avif" />
+                  <source type="image/webp" srcset="assets/app-settings.webp" />
+                  <img class="app-shot" id="shot-settings" src="assets/app-settings.png" width="540" height="1130"
+                    alt="VeilFrame v2.3.2 Settings screen showing Appearance (OLED), Dynamic color, Palette swatches, Font selector, all 6 selectable app icons (Obsidian, Bone, Floating, Capsule, Leica, Mono), and Cache limit controls."
+                    fetchpriority="low" />
+                </picture>
+              </div>
+            </div>
+            <figcaption class="device-controls">
+              <div class="shot-switch" role="group" aria-label="Preview latest Android screens">
+                <button class="shot-btn is-active" type="button" data-shot="home" aria-pressed="true">Home</button>
+                <button class="shot-btn" type="button" data-shot="tools" aria-pressed="false">Tools</button>
+                <button class="shot-btn" type="button" data-shot="pdf" aria-pressed="false"
+                  aria-label="PDF Studio Hub">PDF</button>
+                <button class="shot-btn" type="button" data-shot="qr" aria-pressed="false"
+                  aria-label="QR Code Studio">QR</button>
+                <button class="shot-btn" type="button" data-shot="upscale" aria-pressed="false"
+                  aria-label="AI Image Upscaler">Upscale</button>
+                <button class="shot-btn" type="button" data-shot="markdown" aria-pressed="false"
+                  aria-label="Markdown Studio">MD</button>
+                <button class="shot-btn" type="button" data-shot="html" aria-pressed="false"
+                  aria-label="HTML Viewer">HTML</button>
+                <button class="shot-btn" type="button" data-shot="settings" aria-pressed="false">Settings</button>
+              </div>
+              <span class="device-caption">Real screenshots from VeilFrame 2.3.2 on Android</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quiet Fact Bar -->
+    <section class="trust-strip" aria-label="Key guarantees">
+      <div class="container">
+        <ul class="trust-grid">
+          <li>Nothing ever uploaded</li>
+          <li>No ads or tracking</li>
+          <li>Free &amp; open source</li>
+          <li>Signed, safe updates</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Real Output Showcase: Upscaler Slider + Live App Strip -->
+    <section class="section deferred-section" id="showcase">
+      <div class="container">
+        <div class="section-intro reveal">
+          <p class="eyebrow">Real Examples</p>
+          <h2 class="section-title">See what it can do.</h2>
+          <p class="section-sub">Drag either slider to compare before and after — sharpen a small blurry photo or lift a
+            subject cleanly off its background right on your phone.</p>
+        </div>
+
+        <div class="showcase-sliders">
+          <!-- Interactive Before/After Upscale Comparator -->
+          <figure class="compare-card reveal" style="--delay:0ms">
+            <div class="ba-stage" id="ba-stage" style="--split:52%">
+              <picture>
+                <source type="image/avif" srcset="assets/upscale-after.avif" />
+                <source type="image/webp" srcset="assets/upscale-after.webp" />
+                <img class="ba-img" src="assets/upscale-after.jpg" width="896" height="600" loading="lazy"
+                  alt="Vintage rangefinder camera after VeilFrame Real-ESRGAN x4plus NCNN 4x upscale showing crisp pebble leatherette, knurled brass rings, and multi-coated glass reflections." />
+              </picture>
+              <div class="ba-before-layer">
+                <picture>
+                  <source type="image/avif" srcset="assets/upscale-before.avif" />
+                  <source type="image/webp" srcset="assets/upscale-before.webp" />
+                  <img class="ba-img" src="assets/upscale-before.jpg" width="896" height="600" loading="lazy"
+                    alt="Low-resolution 224 by 150 bilinear crop of the vintage rangefinder camera scaled to 896 by 600 for comparison." />
+                </picture>
+              </div>
+              <span class="ba-pill left">Before</span>
+              <span class="ba-pill right">4× Sharper</span>
+              <div class="ba-divider" aria-hidden="true">
+                <span class="ba-handle">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m9 18-6-6 6-6" />
+                    <path d="m15 6 6 6-6 6" />
+                  </svg>
+                </span>
+              </div>
+              <label class="sr-only" for="ba-range">Compare original 1× input and Real-ESRGAN x4plus 4× upscale</label>
+              <input class="ba-range" id="ba-range" type="range" min="4" max="96" value="52" />
+            </div>
+            <figcaption class="card-caption">
+              <strong>Photo Upscaler (4×)</strong>
+              <span>Enlarged straight from a small low-res photo — drag to compare.</span>
+            </figcaption>
+          </figure>
+
+          <!-- Interactive Before/After BG Remover Comparator -->
+          <figure class="compare-card reveal" style="--delay:60ms">
+            <div class="ba-stage ba-stage-square" id="bg-stage" style="--split:50%">
+              <picture>
+                <source type="image/avif" srcset="assets/bg-after.avif" />
+                <source type="image/webp" srcset="assets/bg-after.webp" />
+                <img class="ba-img" src="assets/bg-after.jpg" width="600" height="600" loading="lazy"
+                  alt="Charcoal armchair after VeilFrame U2-Net-P background removal, showing true RGBA cutout composited on a dark transparency checkerboard." />
+              </picture>
+              <div class="ba-before-layer">
+                <picture>
+                  <source type="image/avif" srcset="assets/bg-before.avif" />
+                  <source type="image/webp" srcset="assets/bg-before.webp" />
+                  <img class="ba-img" src="assets/bg-before.jpg" width="600" height="600" loading="lazy"
+                    alt="Original charcoal armchair against peach studio wall before background removal." />
+                </picture>
+              </div>
+              <span class="ba-pill left">Original</span>
+              <span class="ba-pill right">Cutout</span>
+              <div class="ba-divider" aria-hidden="true">
+                <span class="ba-handle">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="m9 18-6-6 6-6" />
+                    <path d="m15 6 6 6-6 6" />
+                  </svg>
+                </span>
+              </div>
+              <label class="sr-only" for="bg-range">Compare original photo and U2-Net-P background removal
+                cutout</label>
+              <input class="ba-range" id="bg-range" type="range" min="4" max="96" value="50" />
+            </div>
+            <figcaption class="card-caption">
+              <strong>Background Remover</strong>
+              <span>Clean transparent cutout — ready for slides, stickers, or shops.</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <!-- Verify PDF: Question Mark to Verified Tick Showcase -->
+        <div class="verify-showcase reveal" style="--delay:75ms">
+          <div class="verify-showcase-copy">
+            <p class="eyebrow">Verify PDF</p>
+            <h3>Turn an unverified <span>?</span> into a green <span>✓</span>.</h3>
+            <p>Check digitally signed certificates and government PDFs offline right on your phone, then save a clean
+              print-ready copy with the verified green tick. Personal details below are blurred for privacy.</p>
+          </div>
+          <div class="verify-pair">
+            <figure class="verify-shot">
+              <div class="verify-img-wrap is-before">
+                <picture>
+                  <source type="image/avif" srcset="assets/pdf-verify-before.avif" />
+                  <source type="image/webp" srcset="assets/pdf-verify-before.webp" />
+                  <img src="assets/pdf-verify-before.png" width="600" height="320" loading="lazy"
+                    alt="Before verification: PDF signature showing Signature Not Verified with a yellow question mark and blurred personal details." />
+                </picture>
+              </div>
+              <figcaption><span class="v-dot is-warn" aria-hidden="true"></span>Before · Yellow question mark
+              </figcaption>
+            </figure>
+
+            <div class="verify-arrow" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14" />
+                <path d="m13 6 6 6-6 6" />
+              </svg>
+            </div>
+
+            <figure class="verify-shot">
+              <div class="verify-img-wrap is-after">
+                <picture>
+                  <source type="image/avif" srcset="assets/pdf-verify-after.avif" />
+                  <source type="image/webp" srcset="assets/pdf-verify-after.webp" />
+                  <img src="assets/pdf-verify-after.png" width="600" height="320" loading="lazy"
+                    alt="After verification in VeilFrame: PDF signature showing Signature valid with a green checkmark tick and blurred personal details." />
+                </picture>
+              </div>
+              <figcaption><span class="v-dot is-ok" aria-hidden="true"></span>After · Verified green tick</figcaption>
+            </figure>
+          </div>
+        </div>
+
+        <!-- Full-Width Live v2.3.2 App Screens Strip -->
+        <div class="live-screens-card live-screens-wide reveal" style="--delay:90ms">
+          <div class="live-screens-head">
+            <strong>Inside the App · v2.3.2</strong>
+            <div class="live-mode-switch" role="group" aria-label="Switch live app screen set">
+              <button class="live-mode-btn is-active" type="button" data-live-group="docs" aria-pressed="true">Docs
+                &amp; AI</button>
+              <button class="live-mode-btn" type="button" data-live-group="qr" aria-pressed="false">QR Studio</button>
+            </div>
+          </div>
+          <div class="live-screens-row live-row-4" id="live-row-docs">
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-markdown.avif" />
+                <source type="image/webp" srcset="assets/app-markdown.webp" />
+                <img src="assets/app-markdown.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame Markdown Studio rendering YAML front matter, KaTeX math, GFM table, and Preview/Write editor toolbar." />
+              </picture>
+              <figcaption>Markdown Studio</figcaption>
+            </figure>
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-html.avif" />
+                <source type="image/webp" srcset="assets/app-html.webp" />
+                <img src="assets/app-html.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame HTML Viewer with Offline badge, SVG donut chart, ARM64 bars, and interactive bitrate slider." />
+              </picture>
+              <figcaption>HTML Viewer</figcaption>
+            </figure>
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-pdf-hub.avif" />
+                <source type="image/webp" srcset="assets/app-pdf-hub.webp" />
+                <img src="assets/app-pdf-hub.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame PDF Studio Hub displaying 24 offline PDF tools." />
+              </picture>
+              <figcaption>PDF Studio Hub</figcaption>
+            </figure>
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-upscale.avif" />
+                <source type="image/webp" srcset="assets/app-upscale.webp" />
+                <img src="assets/app-upscale.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame Image Upscaler displaying the saved 4x Real-ESRGAN rangefinder result." />
+              </picture>
+              <figcaption>Upscaler 4×</figcaption>
+            </figure>
+          </div>
+          <div class="live-screens-row" id="live-row-qr" hidden>
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-qr-bubble.avif" />
+                <source type="image/webp" srcset="assets/app-qr-bubble.webp" />
+                <img src="assets/app-qr-bubble.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame QR Studio live Bubble style encoding github.com/sahir247/VeilFrame with Preview scanned badge." />
+              </picture>
+              <figcaption>Bubble</figcaption>
+            </figure>
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-qr.avif" />
+                <source type="image/webp" srcset="assets/app-qr.webp" />
+                <img src="assets/app-qr.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame QR Studio live DSJ Cross style with gold, red, and blue geometric cross controls." />
+              </picture>
+              <figcaption>DSJ Cross</figcaption>
+            </figure>
+            <figure class="mini-phone">
+              <picture>
+                <source type="image/avif" srcset="assets/app-qr-line.avif" />
+                <source type="image/webp" srcset="assets/app-qr-line.webp" />
+                <img src="assets/app-qr-line.png" width="540" height="1130" loading="lazy"
+                  alt="VeilFrame QR Studio live Circuit Line style with circular Planets finder eyes." />
+              </picture>
+              <figcaption>Circuit Line</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Sexy Scannable QR Gallery -->
+    <section class="section section-alt deferred-section" id="qr-gallery">
+      <div class="container">
+        <div class="section-intro reveal">
+          <p class="eyebrow">QR Code Art</p>
+          <h2 class="section-title">Every QR style. Built to scan.</h2>
+          <p class="section-sub">Every code below really scans and opens our GitHub page — from bold lines and coloured
+            portrait blends to bubbles, scenic text art, and letter tiles.</p>
+        </div>
+
+        <!-- Featured Row: Obsidian Line, Coloured Dither, Bubble Obsidian, ASCII Image -->
+        <div class="qr-grid qr-grid-featured">
+          <figure class="qr-card reveal" style="--delay:0ms">
+            <div class="qr-media dark">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-obsidian-line.avif" />
+                <source type="image/webp" srcset="assets/qr-obsidian-line.webp" />
+                <img src="assets/qr-obsidian-line.png" width="720" height="720" loading="lazy"
+                  alt="Obsidian Line-Stripe artistic QR code with glowing peach capsule modules and centered VeilFrame monogram linking to github.com/sahir247/VeilFrame." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>Obsidian Line</strong>
+                <span>Connected lines · Center logo</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:50ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-color-dither.avif" />
+                <source type="image/webp" srcset="assets/qr-color-dither.webp" />
+                <img src="assets/qr-color-dither.png" width="738" height="738" loading="lazy"
+                  alt="Coloured Dither QR code using Floyd-Steinberg 3x3 subpixels with luma-capped source hue over a vivid neon portrait, encoding github.com/sahir247/VeilFrame." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>Coloured Dither</strong>
+                <span>Full-color portrait blend</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:100ms">
+            <div class="qr-media dark">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-bubble-obsidian.avif" />
+                <source type="image/webp" srcset="assets/qr-bubble-obsidian.webp" />
+                <img src="assets/qr-bubble-obsidian.png" width="720" height="720" loading="lazy"
+                  alt="Bubble Obsidian Ember dark mode QR code with warm peach rings, dark ambient micro-bubbles, and bone finder frames." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>Bubble · Obsidian Ember</strong>
+                <span>Dark theme · Warm glowing dots</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:150ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-ascii-html.avif" />
+                <source type="image/webp" srcset="assets/qr-ascii-html.webp" />
+                <img src="assets/qr-ascii-html.png" width="732" height="732" loading="lazy"
+                  alt="VeilFrame ASCII Image QR code rendering a sunset mountain lake reflection using monochrome ASCII halftone glyphs, encoding github.com/sahir247/VeilFrame." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>ASCII Image</strong>
+                <span>Scenic text-art portrait</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <!-- DSJ Cross — All Variants -->
+        <div class="qr-subhead reveal">
+          <h3>DSJ Cross — All Looks</h3>
+          <span>Criss-cross patterns, layered bars, and bold corner frames</span>
+        </div>
+        <div class="qr-grid qr-grid-3">
+          <figure class="qr-card reveal" style="--delay:0ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-dsj-classic.avif" />
+                <source type="image/webp" srcset="assets/qr-dsj-classic.webp" />
+                <img src="assets/qr-dsj-classic.png" width="720" height="720" loading="lazy"
+                  alt="DSJ Cross Classic Tri-Color QR code with amber horizontal bars, crimson vertical bars, and cobalt diagonal X crosses." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>DSJ · Classic Tri-Color</strong>
+                <span>Amber, red &amp; blue cross pattern</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:50ms">
+            <div class="qr-media dark">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-dsj-obsidian.avif" />
+                <source type="image/webp" srcset="assets/qr-dsj-obsidian.webp" />
+                <img src="assets/qr-dsj-obsidian.png" width="720" height="720" loading="lazy"
+                  alt="DSJ Cross Obsidian dark mode QR code with bone horizontal bars and warm peach vertical bars and X crosses." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>DSJ · Obsidian Dark</strong>
+                <span>Soft dark mode · Rounded corners</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:100ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-dsj-mono.avif" />
+                <source type="image/webp" srcset="assets/qr-dsj-mono.webp" />
+                <img src="assets/qr-dsj-mono.png" width="720" height="720" loading="lazy"
+                  alt="DSJ Cross Mono Technical QR code with dark charcoal runs, black X crosses, and vermilion finder cores." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>DSJ · Mono Technical</strong>
+                <span>Clean dark print · Red accents</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <!-- Bubble, Backdrop & Letter Tiles -->
+        <div class="qr-subhead reveal">
+          <h3>Bubbles, Photos &amp; Letter Tiles</h3>
+          <span>Playful rings, blended backgrounds, and custom text patterns</span>
+        </div>
+        <div class="qr-grid">
+          <figure class="qr-card reveal" style="--delay:0ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-bubble-classic.avif" />
+                <source type="image/webp" srcset="assets/qr-bubble-classic.webp" />
+                <img src="assets/qr-bubble-classic.png" width="720" height="720" loading="lazy"
+                  alt="Bubble Classic Azure QR code with hollow blue rings, capsule pairs, and subtle sky-blue ambient micro-bubbles." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>Bubble · Classic Azure</strong>
+                <span>Blue rings · Floating dots</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:50ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-bubble-dense.avif" />
+                <source type="image/webp" srcset="assets/qr-bubble-dense.webp" />
+                <img src="assets/qr-bubble-dense.png" width="720" height="720" loading="lazy"
+                  alt="Bubble Dense Mono QR code with slate-black cluster rings, no ambient bubbles, and crisp rectangular finder eyes." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>Bubble · Dense Mono</strong>
+                <span>Minimal black &amp; white rings</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:100ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-cyber-backdrop.avif" />
+                <source type="image/webp" srcset="assets/qr-cyber-backdrop.webp" />
+                <img src="assets/qr-cyber-backdrop.png" width="720" height="720" loading="lazy"
+                  alt="Artistic Image Backdrop QR code blending a neon cyberpunk portrait into rounded high-contrast QR modules." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>Neon Backdrop</strong>
+                <span>Photo behind rounded dots</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+
+          <figure class="qr-card reveal" style="--delay:150ms">
+            <div class="qr-media">
+              <picture>
+                <source type="image/avif" srcset="assets/qr-ascii-glyph.avif" />
+                <source type="image/webp" srcset="assets/qr-ascii-glyph.webp" />
+                <img src="assets/qr-ascii-glyph.png" width="720" height="720" loading="lazy"
+                  alt="Real VeilFrame ASCII Letter Tiles QR code using VF, M, A, X, E and hash glyphs extracted from VeilFrame-ASCII-QR.html." />
+              </picture>
+            </div>
+            <figcaption class="qr-meta">
+              <div>
+                <strong>ASCII Letter Tiles</strong>
+                <span>Built out of tiny letters</span>
+              </div>
+              <span class="qr-badge">✓ Scannable</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <!-- Complete Catalog of All 14 QR Types + Shapes -->
+        <div class="qr-types-panel reveal" style="--delay:60ms">
+          <div class="qr-types-head">
+            <h3>All 14 QR Styles</h3>
+            <span class="mono">12 visual looks · 2 text-art modes · 6 dot shapes</span>
+          </div>
+          <div class="qr-types-groups">
+            <div class="qr-type-group">
+              <span class="qr-type-label mono">Visual Styles (12)</span>
+              <ul class="qr-type-list">
+                <li><strong>Basic</strong><span>Clean squares, dots &amp; rounded corners</span></li>
+                <li><strong>Bubble</strong><span>Playful rings &amp; floating accent dots</span></li>
+                <li><strong>2.5D Isometric</strong><span>Pop-out 3D cube effect</span></li>
+                <li><strong>DSJ Cross</strong><span>Criss-cross X marks &amp; bold bars</span></li>
+                <li><strong>Image Fill</strong><span>Your photo fills the dark pattern</span></li>
+                <li><strong>Image Overlay</strong><span>Photo blended behind the code</span></li>
+                <li><strong>Image Resample</strong><span>Soft photo dots &amp; Coloured Dither</span></li>
+                <li><strong>Line</strong><span>Flowing horizontal, vertical &amp; X lines</span></li>
+                <li><strong>Random Rectangle</strong><span>Playful layered block textures</span></li>
+                <li><strong>Function</strong><span>Smooth faded rings &amp; wave patterns</span></li>
+                <li><strong>Style Function</strong><span>Custom curved &amp; patterned dots</span></li>
+                <li><strong>Connected Organic</strong><span>Liquid ink-style joined shapes</span></li>
+              </ul>
+            </div>
+            <div class="qr-type-group">
+              <span class="qr-type-label mono">Text-Art Modes (2)</span>
+              <ul class="qr-type-list qr-type-list-stack">
+                <li><strong>ASCII</strong><span>Made from simple # blocks or letters</span></li>
+                <li><strong>ASCII Image</strong><span>Turns a photo into scannable text art</span></li>
+              </ul>
+              <span class="qr-type-label mono" style="margin-top:24px">Dot &amp; Corner Shapes (6)</span>
+              <p class="shape-line">Rectangle · Round · Random Round · Rounded · Planets · DSJ</p>
+              <p class="qr-extras">Add your own colors, gradients, borders, and center logo. Export still images or
+                animations (GIF, APNG, MP4, SVG) — and automatically test that they scan before saving.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Studios Showcase -->
+    <section class="section deferred-section" id="studios">
+      <div class="container">
+        <div class="section-intro reveal">
+          <p class="eyebrow">What’s Inside</p>
+          <h2 class="section-title">Everything you need.<br /><span class="dim-text">Right on your phone.</span></h2>
+          <p class="section-sub">Pick a category to explore — every tool runs privately on your phone, even in Airplane
+            Mode.</p>
+        </div>
+
+        <div class="filter-dock reveal" style="--delay:40ms">
+          <div class="tab-bar" role="tablist" aria-label="Filter studios" id="studio-tabs">
+            <div class="tab-indicator" id="tab-indicator" aria-hidden="true"></div>
+            <button class="tab-btn" type="button" role="tab" aria-selected="true" data-filter="all">
+              <span>All</span><span class="tab-count mono" data-count-for="all">14</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-filter="documents">
+              <span>Documents</span><span class="tab-count mono" data-count-for="documents">3</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-filter="media">
+              <span>Media</span><span class="tab-count mono" data-count-for="media">5</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-filter="ai">
+              <span>AI &amp; Vision</span><span class="tab-count mono" data-count-for="ai">5</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-filter="privacy">
+              <span>Privacy</span><span class="tab-count mono" data-count-for="privacy">4</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-filter="dev">
+              <span>Dev &amp; Analyze</span><span class="tab-count mono" data-count-for="dev">5</span>
+            </button>
+          </div>
+          <div class="filter-status mono" id="filter-status" aria-live="polite">
+            <span class="status-sq" aria-hidden="true"></span>
+            <span id="filter-status-text">14 / 14 · ALL</span>
+          </div>
+        </div>
+
+        <div class="studios-grid" id="studios-grid">
+          <article class="studio-card is-wide reveal" style="--delay:0ms" data-category="documents">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>24 Tools</span>
+                <span class="studio-code">Documents</span>
+              </div>
+              <h3>PDF Studio</h3>
+              <p>Merge, split, shrink, password-protect, watermark, fill forms, add signatures, turn Office files or web
+                pages into PDFs, and print booklets or multi-page sheets.</p>
+            </div>
+            <div class="studio-foot">
+              <span>24 tools</span><span>·</span><span>Works offline</span><span>·</span><span>Up to 72 MP images</span>
+            </div>
+          </article>
+
+          <article class="studio-card is-wide reveal" style="--delay:40ms" data-category="documents ai">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Scan &amp; Clean</span>
+                <span class="studio-code">Documents</span>
+              </div>
+              <h3>Document Scanner</h3>
+              <p>Snap receipts, notes, and ID cards. Straightens pages automatically, removes harsh shadows, zooms 3× on
+                corners for easy cropping, and sharpens blurry text.</p>
+            </div>
+            <div class="studio-foot">
+              <span>10 scan looks</span><span>·</span><span>Auto-straighten</span><span>·</span><span>Blur fix</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:80ms" data-category="media privacy ai">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Video</span>
+                <span class="studio-code">Edit &amp; Shrink</span>
+              </div>
+              <h3>Video Studio</h3>
+              <p>Trim clips, steady shaky footage, reframe for vertical apps, extract or mix audio, blur moving faces,
+                and shrink videos for WhatsApp, Discord, or email.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Stabilize</span><span>·</span><span>Audio mixer</span><span>·</span><span>Size presets</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:120ms" data-category="media privacy ai">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Photos</span>
+                <span class="studio-code">Edit &amp; Blur</span>
+              </div>
+              <h3>Image Studio &amp; PII Redactor</h3>
+              <p>Crop, resize, filter, and shrink photos. Automatically spots and hides faces, license plates, QR codes,
+                emails, phone numbers, and ID details.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Smart hide</span><span>·</span><span>Resize</span><span>·</span><span>Compress</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:160ms" data-category="ai media">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>AI Tools</span>
+                <span class="studio-code">2× – 4×</span>
+              </div>
+              <h3>Background Remover &amp; Upscaler</h3>
+              <p>Lift subjects cleanly off their backgrounds with a touch-up brush, or enlarge small and blurry photos
+                up to 4× sharper — right on your phone.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Cutouts</span><span>·</span><span>Touch-up brush</span><span>·</span><span>Up to 4× sharp</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:200ms" data-category="ai media">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Video</span>
+                <span class="studio-code">Up to 60 FPS</span>
+              </div>
+              <h3>Motion Lab</h3>
+              <p>Turn choppy clips or slow-motion videos into smooth 2× or 4× motion using built-in smoothing, plus an
+                optional downloadable AI model.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Smooth motion</span><span>·</span><span>Optional AI boost</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:240ms" data-category="media">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Create &amp; Scan</span>
+                <span class="studio-code">14 styles</span>
+              </div>
+              <h3>QR Code Studio</h3>
+              <p>Design custom QR codes in 12 artistic styles plus text-art modes, save still or animated codes, check
+                they scan cleanly, and scan codes with your camera.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Still &amp; animated</span><span>·</span><span>Live scanner</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:280ms" data-category="documents dev">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Readers</span>
+                <span class="studio-code">Offline first</span>
+              </div>
+              <h3>Offline HTML &amp; Markdown Studio</h3>
+              <p>Open saved web pages safely offline (only go online if you allow it for that file), read or edit
+                Markdown notes with math and tables, and export PDF or Word.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Edit &amp; preview</span><span>·</span><span>Safe offline mode</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:320ms" data-category="privacy">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Privacy</span>
+                <span class="studio-code">Photos</span>
+              </div>
+              <h3>Image Cleaner</h3>
+              <p>Remove hidden details before sharing photos — location (GPS), camera model, serial numbers, and hidden
+                thumbnail previews — then verify they’re gone.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Removes GPS</span><span>·</span><span>Double-checks results</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:360ms" data-category="privacy">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Privacy</span>
+                <span class="studio-code">Videos</span>
+              </div>
+              <h3>Video Cleaner</h3>
+              <p>Strip hidden file details, chapters, and recorder tags before posting videos, with an optional extra
+                privacy-noise pass.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Cleans hidden tags</span><span>·</span><span>Optional extra pass</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:400ms" data-category="dev">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Storage</span>
+                <span class="studio-code">Organize</span>
+              </div>
+              <h3>Folder Scanner</h3>
+              <p>See what’s taking up space inside a folder, find duplicate files, and review file types right on your
+                phone.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Space check</span><span>·</span><span>Duplicate finder</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:440ms" data-category="dev">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Photos</span>
+                <span class="studio-code">Check</span>
+              </div>
+              <h3>Image Quality <em class="beta-tag mono">Beta</em></h3>
+              <p>Check whether a photo is sharp, blurry, noisy, or heavily compressed before you print or share it.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Sharpness</span><span>·</span><span>Noise &amp; blur check</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:480ms" data-category="dev">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>For Devs</span>
+                <span class="studio-code">Bundling</span>
+              </div>
+              <h3>Code Bundler</h3>
+              <p>Pack project files and notes into one tidy file sized to fit inside an AI assistant’s message limit.
+              </p>
+            </div>
+            <div class="studio-foot">
+              <span>Single file</span><span>·</span><span>Size limits</span>
+            </div>
+          </article>
+
+          <article class="studio-card reveal" style="--delay:520ms" data-category="dev">
+            <div>
+              <div class="studio-top">
+                <span class="studio-tag mono"><span class="tag-dot"></span>Security</span>
+                <span class="studio-code">Verify</span>
+              </div>
+              <h3>Provenance &amp; Verify</h3>
+              <p>Double-check that a downloaded file is genuine and untouched by verifying its digital signature and
+                fingerprint.</p>
+            </div>
+            <div class="studio-foot">
+              <span>Signature check</span><span>·</span><span>File fingerprint</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Complete Searchable Directory of All 41 Offline Tools -->
+    <section class="section section-mid deferred-section" id="all-tools">
+      <div class="container">
+        <div class="section-intro reveal">
+          <p class="eyebrow">Full Tool List</p>
+          <h2 class="section-title">All 41 offline tools.<br /><span class="dim-text">PDF, docs, media &amp;
+              privacy.</span></h2>
+          <p class="section-sub">Search for what you want to do — merge a PDF, read text from a scan, remove GPS
+            location, or shrink a video.</p>
+        </div>
+
+        <div class="tools-controls reveal" style="--delay:40ms">
+          <div class="tools-search-wrap">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <label class="sr-only" for="tool-search-input">Search all 41 VeilFrame tools</label>
+            <input type="search" id="tool-search-input" class="tools-search"
+              placeholder="Try: merge, scan, location, resize..." autocomplete="off" />
+          </div>
+          <div class="tools-filter-bar" role="group" aria-label="Filter tool index">
+            <button type="button" class="tool-cat-btn is-active" data-tool-cat="all" aria-pressed="true">All <span
+                class="mono">41</span></button>
+            <button type="button" class="tool-cat-btn" data-tool-cat="pdf" aria-pressed="false">PDF Studio <span
+                class="mono">24</span></button>
+            <button type="button" class="tool-cat-btn" data-tool-cat="create" aria-pressed="false">Create &amp; Edit
+              <span class="mono">7</span></button>
+            <button type="button" class="tool-cat-btn" data-tool-cat="privacy" aria-pressed="false">Privacy <span
+                class="mono">4</span></button>
+            <button type="button" class="tool-cat-btn" data-tool-cat="analyze" aria-pressed="false">Analyze <span
+                class="mono">2</span></button>
+            <button type="button" class="tool-cat-btn" data-tool-cat="dev" aria-pressed="false">Dev &amp; Readers <span
+                class="mono">4</span></button>
+          </div>
+          <div class="tools-count mono" id="tools-match-count" aria-live="polite">41 / 41 tools</div>
+        </div>
+
+        <div class="tools-directory" id="tools-directory">
+          <!-- PDF: Organize (6) -->
+          <div class="tools-group reveal" data-group-cat="pdf">
+            <div class="tools-group-head">
+              <h3>PDF · Organize</h3><span class="mono">6 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="pdf"><strong>Merge PDF</strong><span>Combine multiple PDFs</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Split PDF</strong><span>Separate pages or ranges</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Reorder Pages</strong><span>Rearrange page sequence</span>
+              </li>
+              <li class="tool-item" data-cat="pdf"><strong>Rotate Pages</strong><span>Rotate 90°, 180°, or 270°</span>
+              </li>
+              <li class="tool-item" data-cat="pdf"><strong>Delete Pages</strong><span>Remove unwanted sheets</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Extract Pages</strong><span>Save pages as PDF or
+                  images</span></li>
+            </ul>
+          </div>
+
+          <!-- PDF: Convert & OCR (9) -->
+          <div class="tools-group reveal" data-group-cat="pdf">
+            <div class="tools-group-head">
+              <h3>PDF · Convert &amp; OCR</h3><span class="mono">9 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="pdf"><strong>Compress PDF</strong><span>Reduce file size locally</span>
+              </li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF to Image</strong><span>Save pages as PNG, JPEG, or
+                  WebP</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Image to PDF</strong><span>Turn photos into a clean
+                  PDF</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Extract Text (OCR)</strong><span>Copy text from scans or
+                  PDFs</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF / Image to Excel</strong><span>Turn tables into editable
+                  Excel sheets</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF / Image to Word</strong><span>Export text &amp; tables to
+                  Word files</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Image to Searchable PDF</strong><span>Make scanned pages
+                  selectable &amp; searchable</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>HTML to PDF</strong><span>Save a web page or HTML snippet as
+                  PDF</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Office to PDF</strong><span>Convert Word, Excel, PowerPoint
+                  &amp; text</span></li>
+            </ul>
+          </div>
+
+          <!-- PDF: Security & Verify (5) -->
+          <div class="tools-group reveal" data-group-cat="pdf">
+            <div class="tools-group-head">
+              <h3>PDF · Security &amp; Details</h3><span class="mono">5 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="pdf"><strong>Lock PDF</strong><span>Protect a PDF with a password</span>
+              </li>
+              <li class="tool-item" data-cat="pdf"><strong>Unlock PDF</strong><span>Remove a password you already
+                  know</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Watermark Studio</strong><span>Stamp text or a faint pattern
+                  across pages</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Flatten PDF</strong><span>Lock filled forms and notes onto
+                  the page</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF Metadata</strong><span>View, edit, or clear hidden file
+                  details</span></li>
+            </ul>
+          </div>
+
+          <!-- PDF: Print, Forms & Signatures (4) -->
+          <div class="tools-group reveal" data-group-cat="pdf">
+            <div class="tools-group-head">
+              <h3>PDF · Print, Forms &amp; Signatures</h3><span class="mono">4 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="pdf"><strong>Print Studio</strong><span>Booklets, multi-page sheets &amp;
+                  mini zines</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Fill Forms</strong><span>Type directly into fillable PDF
+                  forms</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Visual Signature</strong><span>Draw your signature image onto
+                  a page</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Verify PDF</strong><span>Check digital signatures and
+                  certificates</span></li>
+            </ul>
+          </div>
+
+          <!-- Create & Edit (7) -->
+          <div class="tools-group reveal" data-group-cat="create">
+            <div class="tools-group-head">
+              <h3>Create &amp; Edit</h3><span class="mono">7 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="create"><strong>Image Studio</strong><span>Crop, resize, filter, blur,
+                  watermark &amp; shrink</span></li>
+              <li class="tool-item" data-cat="create"><strong>Video Studio</strong><span>Trim, steady, reframe, mix
+                  audio &amp; shrink</span></li>
+              <li class="tool-item" data-cat="create"><strong>QR Code Studio</strong><span>14 creative styles,
+                  animations &amp; live scanner</span></li>
+              <li class="tool-item" data-cat="create"><strong>Document Scanner</strong><span>Auto-crop, flatten shadows
+                  &amp; sharpen text</span></li>
+              <li class="tool-item" data-cat="create"><strong>BG Remover</strong><span>Cut out subjects &amp; tidy edges
+                  with a brush</span></li>
+              <li class="tool-item" data-cat="create"><strong>AI Image Upscaler</strong><span>Make small photos 2×, 3×,
+                  or 4× sharper</span></li>
+              <li class="tool-item" data-cat="create"><strong>Motion Lab</strong><span>Smooth choppy clips up to 60
+                  FPS</span></li>
+            </ul>
+          </div>
+
+          <!-- Privacy (4) -->
+          <div class="tools-group reveal" data-group-cat="privacy">
+            <div class="tools-group-head">
+              <h3>Privacy &amp; Cleaning</h3><span class="mono">4 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="privacy"><strong>Image Cleaner</strong><span>Remove GPS location, camera
+                  info &amp; previews</span></li>
+              <li class="tool-item" data-cat="privacy"><strong>Video Cleaner</strong><span>Strip hidden tags, chapters
+                  &amp; optional noise pass</span></li>
+              <li class="tool-item" data-cat="privacy"><strong>Redact Personal Info</strong><span>Find &amp; hide faces,
+                  plates, QR, emails &amp; IDs</span></li>
+              <li class="tool-item" data-cat="privacy"><strong>Remove Location Data</strong><span>Quickly erase GPS data
+                  from a photo</span></li>
+            </ul>
+          </div>
+
+          <!-- Analyze (2) -->
+          <div class="tools-group reveal" data-group-cat="analyze">
+            <div class="tools-group-head">
+              <h3>Check &amp; Organize</h3><span class="mono">2 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="analyze"><strong>Image Quality <em
+                    class="beta-tag mono">Beta</em></strong><span>Check sharpness, blur, noise &amp; exposure</span>
+              </li>
+              <li class="tool-item" data-cat="analyze"><strong>Folder Scanner</strong><span>Inspect folder sizes &amp;
+                  find duplicate files</span></li>
+            </ul>
+          </div>
+
+          <!-- Developer & Readers (4) -->
+          <div class="tools-group reveal" data-group-cat="dev">
+            <div class="tools-group-head">
+              <h3>Readers &amp; Developer Tools</h3><span class="mono">4 tools</span>
+            </div>
+            <ul class="tools-list">
+              <li class="tool-item" data-cat="dev"><strong>Code Bundler</strong><span>Pack code &amp; notes into one
+                  AI-ready file</span></li>
+              <li class="tool-item" data-cat="dev"><strong>Markdown Studio</strong><span>Read, edit &amp; save notes as
+                  PDF or Word</span></li>
+              <li class="tool-item" data-cat="dev"><strong>Offline HTML Viewer</strong><span>Open saved web pages safely
+                  offline</span></li>
+              <li class="tool-item" data-cat="dev"><strong>Provenance &amp; Verify</strong><span>Verify digital
+                  signatures &amp; file fingerprints</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="tools-empty" id="tools-empty" hidden>No matching tools. <button type="button" class="inline-reset-btn"
+            id="tools-reset-btn">Show all 41 tools</button></p>
+      </div>
+    </section>
+
+    <!-- Compare -->
+    <section class="section section-alt deferred-section" id="compare">
+      <div class="container">
+        <div class="section-intro reveal">
+          <p class="eyebrow">Compare</p>
+          <h2 class="section-title">Why keeping it on your phone is better.</h2>
+        </div>
+
+        <div class="table-wrap reveal" style="--delay:60ms">
+          <table class="compare-table">
+            <caption class="sr-only">Comparison of VeilFrame v2.3.2 against typical free online converter sites and
+              cloud paid apps.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col" class="col-vf">VeilFrame</th>
+                <th scope="col">Free Converter Sites</th>
+                <th scope="col">Paid Cloud Apps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Where files are processed</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> Right on your phone</td>
+                <td><span class="cmp-bad">×</span> Someone else’s server</td>
+                <td><span class="cmp-mid">–</span> Company cloud servers</td>
+              </tr>
+              <tr>
+                <th scope="row">Ads &amp; pop-ups</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> None</td>
+                <td><span class="cmp-bad">×</span> Heavy ads &amp; fake buttons</td>
+                <td><span class="cmp-mid">–</span> Upgrade prompts</td>
+              </tr>
+              <tr>
+                <th scope="row">File-size limits</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> No paid limits (phone &amp; safety bounds)</td>
+                <td><span class="cmp-bad">×</span> Strict 10–50 MB caps</td>
+                <td><span class="cmp-mid">–</span> Monthly subscriptions</td>
+              </tr>
+              <tr>
+                <th scope="row">Privacy cleaning</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> GPS remover &amp; blur tools included</td>
+                <td><span class="cmp-bad">×</span> Files may be kept or logged</td>
+                <td><span class="cmp-mid">–</span> Depends on the company</td>
+              </tr>
+              <tr>
+                <th scope="row">Open &amp; transparent</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> Free, open-source code</td>
+                <td><span class="cmp-bad">×</span> Closed black box</td>
+                <td><span class="cmp-mid">–</span> Proprietary</td>
+              </tr>
+              <tr>
+                <th scope="row">Account required</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> No</td>
+                <td><span class="cmp-bad">×</span> Often required to save</td>
+                <td><span class="cmp-mid">–</span> Yes</td>
+              </tr>
+              <tr>
+                <th scope="row">Works offline</th>
+                <td class="col-vf"><span class="cmp-good">✓</span> Even in Airplane Mode</td>
+                <td><span class="cmp-bad">×</span> Never</td>
+                <td><span class="cmp-mid">–</span> Mostly online</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Honest Privacy & Why 169.9 MiB -->
+    <section class="section deferred-section" id="why-offline">
+      <div class="container">
+        <div class="section-intro reveal">
+          <p class="eyebrow">Privacy &amp; App Size</p>
+          <h2 class="section-title">Clear &amp; honest by design.</h2>
+        </div>
+
+        <div class="split-grid">
+          <div class="info-card reveal" style="--delay:0ms">
+            <div>
+              <h3>When does VeilFrame use the internet?</h3>
+              <p>
+                All editing, scanning, and cleaning happen offline on your phone. VeilFrame asks for internet access
+                only for three things you choose:
+              </p>
+              <ul class="check-list">
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+                  </svg>
+                  <span>Checking GitHub for new app updates (verified before installing).</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+                  </svg>
+                  <span>Downloading optional extra AI tools if you want them.</span>
+                </li>
+                <li>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+                  </svg>
+                  <span>Loading online images or links inside a saved web page — only when you tap <em>Allow
+                      internet</em> for that file.</span>
+                </li>
+              </ul>
+            </div>
+            <div class="honest-callout">
+              <strong>Good to know:</strong> Your photos, videos, and documents never leave your phone, and cloud
+              backups are turned off. Just remember that removing hidden details or blurring faces helps protect
+              privacy, though no app can guarantee complete anonymity.
+            </div>
+          </div>
+
+          <div class="info-card info-panel reveal" style="--delay:70ms">
+            <div>
+              <h3>Why is the download 169.9 MiB?</h3>
+              <p>
+                Because everything runs right on your phone instead of on a company’s servers, VeilFrame includes its
+                own built-in tools, fonts, and starter AI models so it works immediately after install.
+              </p>
+
+              <div class="size-bar" id="size-bar" role="img"
+                aria-label="App download breakdown: AI and text-reading engines 43.8 MiB; Video and photo engines 36.0 MiB; Camera and document scanner 27.6 MiB; Starter AI models 16.1 MiB; App code, PDF and Office tools, and fonts approximately 46.4 MiB.">
+                <div class="size-seg" data-seg="ncnn" style="width:25.8%;background:var(--seg-ncnn);--seg-delay:40ms"
+                  title="AI &amp; text-reading engines: 43.8 MiB"></div>
+                <div class="size-seg" data-seg="ffmpeg"
+                  style="width:21.2%;background:var(--seg-ffmpeg);--seg-delay:110ms"
+                  title="Video &amp; photo engines: 36.0 MiB"></div>
+                <div class="size-seg" data-seg="opencv"
+                  style="width:16.2%;background:var(--seg-opencv);--seg-delay:180ms"
+                  title="Camera &amp; document scanner: 27.6 MiB"></div>
+                <div class="size-seg" data-seg="models"
+                  style="width:9.5%;background:var(--seg-models);--seg-delay:250ms" title="Starter AI models: 16.1 MiB">
+                </div>
+                <div class="size-seg" data-seg="code" style="width:27.3%;background:var(--seg-code);--seg-delay:320ms"
+                  title="App code, PDF/Office tools &amp; fonts: ~46.4 MiB"></div>
+              </div>
+
+              <div class="size-legend" id="size-legend">
+                <button class="legend-row" type="button" data-seg="ncnn" aria-pressed="false">
+                  <span class="legend-left"><span class="legend-dot" style="background:var(--seg-ncnn)"></span><span>AI
+                      &amp; text-reading engines</span></span>
+                  <span class="legend-val mono">43.8 MiB</span>
+                </button>
+                <button class="legend-row" type="button" data-seg="ffmpeg" aria-pressed="false">
+                  <span class="legend-left"><span class="legend-dot"
+                      style="background:var(--seg-ffmpeg)"></span><span>Video &amp; photo engines</span></span>
+                  <span class="legend-val mono">36.0 MiB</span>
+                </button>
+                <button class="legend-row" type="button" data-seg="opencv" aria-pressed="false">
+                  <span class="legend-left"><span class="legend-dot"
+                      style="background:var(--seg-opencv)"></span><span>Camera &amp; document scanner</span></span>
+                  <span class="legend-val mono">27.6 MiB</span>
+                </button>
+                <button class="legend-row" type="button" data-seg="models" aria-pressed="false">
+                  <span class="legend-left"><span class="legend-dot"
+                      style="background:var(--seg-models)"></span><span>Built-in starter AI models</span></span>
+                  <span class="legend-val mono">16.1 MiB</span>
+                </button>
+                <button class="legend-row" type="button" data-seg="code" aria-pressed="false">
+                  <span class="legend-left"><span class="legend-dot" style="background:var(--seg-code)"></span><span>App
+                      code, PDF/Office tools &amp; fonts</span></span>
+                  <span class="legend-val mono">~46.4 MiB</span>
+                </button>
+              </div>
+            </div>
+
+            <details class="tech-details">
+              <summary>Technical details for developers</summary>
+              <p class="tech-details-body">
+                Measured from compressed ARM64-v8a <code class="inline-code">app-debug.apk</code> entries (some <code
+                  class="inline-code">.so</code> libraries retain debug symbols; <code
+                  class="inline-code">~46.4 MiB</code> is the approximate remainder inside the 169.9 MiB release APK):
+                NCNN, LiteRT 2.5, ML Kit, OCRia &amp; C++ libs (43.8 MiB); FFmpegKit 8.1.9 &amp; libjpeg-turbo (36.0
+                MiB); OpenCV 5.1.0 &amp; WeChatQR (27.6 MiB); bundled models — YOLOv8n, FairScan, U²-Net-P, Deblur,
+                RFB-320, WeChatQR ONNX, VeilNet-Nano (16.1 MiB); R8 code, PDFBox/POI, Carlito fonts, KaTeX/Mermaid &amp;
+                UI (~46.4 MiB). Cloud backup is disabled via <code class="inline-code">allowBackup="false"</code>.
+              </p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download & Verify + 6 Launcher Icons -->
+    <section class="section section-alt deferred-section" id="download">
+      <div class="container">
+        <div class="download-layout reveal">
+          <div class="download-hero-card">
+            <div class="download-top">
+              <div>
+                <p class="eyebrow">Free Download · Android 13 or newer</p>
+                <h2 class="section-title">VeilFrame 2.3.2</h2>
+                <p class="download-meta">169.9 MiB · Free &amp; open source · No ads or sign-in</p>
+              </div>
+
+              <div class="download-btns">
+                <a class="btn btn-primary btn-lg"
+                  href="https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3v12" />
+                    <path d="m7 10 5 5 5-5" />
+                    <path d="M5 20h14" />
+                  </svg>
+                  <span>Download APK</span>
+                </a>
+                <a class="btn btn-secondary btn-lg"
+                  href="https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/SHA256SUMS.txt" target="_blank"
+                  rel="noopener noreferrer">Checksums</a>
+              </div>
+            </div>
+
+            <details class="verify-disclosure">
+              <summary class="verify-summary">
+                <span>Verify download &amp; technical details</span>
+                <code class="verify-short mono">9f30ca0c…58e5f7</code>
+              </summary>
+              <div class="verify-body">
+                <p class="verify-file-line mono">VeilFrame-android-arm64-v8a.apk · 178,126,604 bytes · Build 232 ·
+                  ARM64-v8a · GPL-3.0</p>
+                <div class="checksum-row">
+                  <code class="checksum-value"
+                    id="sha256-text">9f30ca0cffcee6a82597d27c461c42a636f82a91f06e7dd5f999a0df7a58e5f7</code>
+                  <button class="copy-btn mono" type="button" id="copy-sha-btn" aria-label="Copy SHA-256 checksum">
+                    <svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="11" height="11" rx="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span id="copy-sha-label">Copy</span>
+                  </button>
+                </div>
+
+                <div class="verify-cmd-row mono">
+                  <div class="shell-switch" role="group" aria-label="Verification shell">
+                    <button type="button" class="shell-btn is-active" data-shell="sh" aria-pressed="true">bash</button>
+                    <button type="button" class="shell-btn" data-shell="ps" aria-pressed="false">PowerShell</button>
+                  </div>
+                  <code class="verify-cmd" id="verify-cmd-text">sha256sum -c SHA256SUMS.txt --ignore-missing</code>
+                  <button type="button" class="verify-cmd-copy" id="copy-cmd-btn">Copy</button>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="download-links-row">
+            <button class="dl-link-item" type="button" id="copy-obtainium-btn">
+              <strong>Auto-updates (Obtainium)</strong>
+              <span>Copy link for automatic updates ↗</span>
+            </button>
+
+            <a class="dl-link-item"
+              href="https://www.virustotal.com/gui/file/9f30ca0cffcee6a82597d27c461c42a636f82a91f06e7dd5f999a0df7a58e5f7"
+              target="_blank" rel="noopener noreferrer">
+              <strong>Safety scan (VirusTotal)</strong>
+              <span>See independent scan results ↗</span>
+            </a>
+
+            <a class="dl-link-item" href="https://github.com/sahir247/VeilFrame/releases/tag/ocria-models-v1.5.2"
+              target="_blank" rel="noopener noreferrer">
+              <strong>Extra OCR pack</strong>
+              <span>Optional reading models (default works offline) ↗</span>
+            </a>
+
+            <a class="dl-link-item" href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1" target="_blank"
+              rel="noopener noreferrer">
+              <strong>Older desktop apps</strong>
+              <span>Windows, Linux &amp; macOS archive (v2.3.1) ↗</span>
+            </a>
+          </div>
+
+          <div class="editions-bar">
+            <div class="editions-label">
+              <span class="editions-title">Choose your app icon</span>
+              <span class="editions-hint">Tap any icon to preview it at the top</span>
+            </div>
+
+            <div class="editions-list" role="group" aria-label="Preview launcher icon edition">
+              <button class="edition-chip is-active" type="button" data-edition="obsidian" aria-pressed="true">
+                <svg viewBox="0 0 108 108" shape-rendering="geometricPrecision" aria-hidden="true">
+                  <path
+                    d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+                    fill="#121216" stroke="#32323A" stroke-width="3" />
+                  <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+                  <path fill="#F4F4F5" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+                  <path fill="#FF5520" d="M55,30 H78 V37.5 H55 Z" />
+                </svg>
+                <span>Obsidian</span>
+              </button>
+              <button class="edition-chip" type="button" data-edition="bone" aria-pressed="false">
+                <svg viewBox="0 0 108 108" shape-rendering="geometricPrecision" aria-hidden="true">
+                  <path
+                    d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+                    fill="#F0EFEA" stroke="#D4D3CC" stroke-width="3" />
+                  <path fill="#111113" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+                  <path fill="#111113" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+                  <path fill="#FF4F1F" d="M55,30 H78 V37.5 H55 Z" />
+                </svg>
+                <span>Bone</span>
+              </button>
+              <button class="edition-chip" type="button" data-edition="floating" aria-pressed="false">
+                <svg viewBox="0 0 108 108" shape-rendering="geometricPrecision" aria-hidden="true">
+                  <path
+                    d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+                    fill="#F0EFEA" stroke="#D4D3CC" stroke-width="3" />
+                  <path fill="#111113" d="M30,30 L41,30 L54,64 L57.98,53.6 L68.9,53.6 L59.5,78 L48.5,78 Z" />
+                  <path fill="#111113" d="M63.18,40 L74.15,40 L71.53,46.8 L60.58,46.8 Z" />
+                  <path fill="#FF4F1F"
+                    d="M56.2,29 H76.8 A1.2,1.2 0 0,1 78,30.2 V35.3 A1.2,1.2 0 0,1 76.8,36.5 H56.2 A1.2,1.2 0 0,1 55,35.3 V30.2 A1.2,1.2 0 0,1 56.2,29 Z" />
+                </svg>
+                <span>Floating</span>
+              </button>
+              <button class="edition-chip" type="button" data-edition="capsule" aria-pressed="false">
+                <svg viewBox="0 0 108 108" shape-rendering="geometricPrecision" aria-hidden="true">
+                  <path
+                    d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+                    fill="#ECECEF" stroke="#D4D4D8" stroke-width="3" />
+                  <path fill="#111113" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+                  <path fill="#111113" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+                  <path fill="#FF3B30"
+                    d="M59,29.5 H75 A4,4 0 0,1 79,33.5 V33.5 A4,4 0 0,1 75,37.5 H59 A4,4 0 0,1 55,33.5 V33.5 A4,4 0 0,1 59,29.5 Z" />
+                </svg>
+                <span>Capsule</span>
+              </button>
+              <button class="edition-chip" type="button" data-edition="leica" aria-pressed="false">
+                <svg viewBox="0 0 108 108" shape-rendering="geometricPrecision" aria-hidden="true">
+                  <path
+                    d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+                    fill="#131317" stroke="#32323A" stroke-width="3" />
+                  <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+                  <path fill="#F4F4F5" d="M55,30 L78,30 L71.99,45.6 L61.04,45.6 L64.13,37.5 L55,37.5 Z" />
+                  <path fill="#FF453A" d="M73.1,49 A4.3,4.3 0 1,0 81.7,49 A4.3,4.3 0 1,0 73.1,49 Z" />
+                </svg>
+                <span>Leica</span>
+              </button>
+              <button class="edition-chip" type="button" data-edition="mono" aria-pressed="false">
+                <svg viewBox="0 0 108 108" shape-rendering="geometricPrecision" aria-hidden="true">
+                  <path
+                    d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+                    fill="#131317" stroke="#32323A" stroke-width="3" />
+                  <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+                  <path fill="#F4F4F5" d="M55,30 L78,30 L71.99,45.6 L61.04,45.6 L64.13,37.5 L55,37.5 Z" />
+                </svg>
+                <span>Mono</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section deferred-section" id="faq">
+      <div class="container">
+        <div class="faq-wrap">
+          <div class="faq-aside reveal">
+            <p class="eyebrow">FAQ</p>
+            <h2 class="section-title">Common questions.</h2>
+            <p class="faq-note">Need help or found a bug? Open an issue on <a
+                href="https://github.com/sahir247/VeilFrame/issues" target="_blank"
+                rel="noopener noreferrer">GitHub</a>.</p>
+          </div>
+
+          <div class="faq-list reveal" style="--delay:60ms">
+            <details class="faq-item" open>
+              <summary class="faq-summary">Is VeilFrame really free and safe?</summary>
+              <p class="faq-answer">Yes. VeilFrame is free, open source, and licensed under GPL-3.0 on <a
+                  href="https://github.com/sahir247/VeilFrame" target="_blank" rel="noopener noreferrer">GitHub</a>.
+                There are no ads, no tracking, no accounts, and no paid upgrades.</p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">Does VeilFrame need internet?</summary>
+              <p class="faq-answer">No — every editing, scanning, and cleaning tool works offline, even in Airplane
+                Mode. It only uses the internet when you check for app updates, download an optional AI extra, or allow
+                a saved web page to load online links.</p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">Why is the download 169.9 MiB?</summary>
+              <p class="faq-answer">Apps that upload your files to a server can be tiny. VeilFrame does all the work on
+                your own phone, so it comes packed with its own PDF, video, photo, scanner, font, and starter AI tools
+                ready to use right away.</p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">Will it work on my phone?</summary>
+              <p class="faq-answer">Most modern Android phones work — you just need Android 13 or newer on a standard
+                64-bit phone (ARM64). Phones with compatible graphics chips can also speed up AI photo sharpening and
+                video smoothing.</p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">How do I know the download hasn’t been tampered with?</summary>
+              <p class="faq-answer">Every release includes signed update files and a digital fingerprint (<a
+                  href="https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/SHA256SUMS.txt" target="_blank"
+                  rel="noopener noreferrer">checksums</a>) that the app checks automatically before updating. You can
+                also view independent VirusTotal scan results above.</p>
+            </details>
+
+            <details class="faq-item">
+              <summary class="faq-summary">Is there a version for Windows, Mac, or Linux?</summary>
+              <p class="faq-answer">New releases focus on Android. Earlier desktop installers are still available to
+                download in the <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1" target="_blank"
+                  rel="noopener noreferrer">v2.3.1 archive on GitHub</a>.</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <svg viewBox="0 0 108 108" xmlns="http://www.w3.org/2000/svg" shape-rendering="geometricPrecision"
+          aria-hidden="true">
+          <path d="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z"
+            fill="#131317" stroke="#2D2D34" stroke-width="3" />
+          <path fill="#F4F4F5" d="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
+          <path fill="#F4F4F5" d="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+          <path fill="#FF5520" d="M55,30 H78 V37.5 H55 Z" />
+        </svg>
+        <div>
+          <div class="footer-title">VeilFrame</div>
+          <p class="footer-copy">
+            Free, private Android app · <a href="https://github.com/sahir247/VeilFrame/blob/main/LICENSE"
+              target="_blank" rel="noopener noreferrer">GPL-3.0</a> · Powered by <a
+              href="https://github.com/libjpeg-turbo/libjpeg-turbo/tree/7b4993786d856cbccabfc0ed2f923ba000e326cc"
+              target="_blank" rel="noopener noreferrer">libjpeg-turbo</a>.
+          </p>
+        </div>
+      </div>
+
+      <div class="footer-links mono">
+        <a href="https://github.com/sahir247/VeilFrame" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2" target="_blank"
+          rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/sahir247/VeilFrame/blob/main/RELEASE_NOTES.md" target="_blank"
+          rel="noopener noreferrer">Release Notes</a>
+        <a href="https://github.com/sahir247/VeilFrame/blob/main/SECURITY.md" target="_blank"
+          rel="noopener noreferrer">Security</a>
+        <a href="https://github.com/sahir247/VeilFrame/blob/main/ARCHITECTURE.md" target="_blank"
+          rel="noopener noreferrer">Architecture</a>
+        <a href="https://github.com/sahir247/VeilFrame/blob/main/LICENSE" target="_blank"
+          rel="noopener noreferrer">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast mono" id="toast" role="status" aria-live="polite" aria-atomic="true">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span id="toast-text">Copied</span>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+
+</html>
