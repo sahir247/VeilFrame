@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sahir247/VeilFrame/releases"><img src="https://img.shields.io/badge/Android%20source-2.3.2-FF5520?style=flat-square&labelColor=18181B" alt="Android source version 2.3.2" /></a>
+  <a href="https://github.com/sahir247/VeilFrame/releases"><img src="https://img.shields.io/badge/Android%20source-2.3.3-FF5520?style=flat-square&labelColor=18181B" alt="Android source version 2.3.3" /></a>
   <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Desktop%20%7C%20CLI-27272A?style=flat-square&labelColor=18181B" alt="Platform Support" /></a>
   <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-API%2037-27272A?style=flat-square&labelColor=18181B" alt="Kotlin Android SDK 37" /></a>
   <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.11%2B-27272A?style=flat-square&labelColor=18181B" alt="Python 3.11+" /></a>
@@ -112,7 +112,7 @@ Full system design, threat model, HTML/QR/playback contracts, and CI/CD release 
 
 Get signed packages from [GitHub Releases](https://github.com/sahir247/VeilFrame/releases). See [RELEASE_NOTES.md](RELEASE_NOTES.md) for what changed.
 
-- **Android (2.3.2 source):** `VeilFrame-android-arm64-v8a.apk` — Android 13+ (API 33+, ARM64) after signed release CI.
+- **Android (2.3.3 source):** `VeilFrame-android-arm64-v8a.apk` — Android 13+ (API 33+, ARM64) after signed release CI.
 - **Desktop & Python (last published `v2.3.1`):** Windows `.exe`, Linux `.deb`/`.tar.gz`, macOS `.dmg`/`.tar.gz`, and `veilframe-2.3.1-py3-none-any.whl`.
 - **Models:** `U^2-Net-P`, `fairscan-segmentation-model.tflite`, and `Deblurring_0209_BCHW.tflite` are bundled. OCRia `v1.5.2` (`17/17` GH + `15/15` HF), RIFE v4, and Upscale models are live; Lift & Shift and MODNet primary URLs are live while their `v2.3.1` fallback URLs return `HTTP 404` until `v2.3.2` publishes.
 
@@ -146,7 +146,7 @@ veilframe gui
 | [Downloads, Models & Build](docs/guides/MODELS_AND_DOWNLOADS.md) | Release asset table, live-verified model URLs, build/test commands |
 | [Desktop GUI & CLI](docs/guides/DESKTOP_AND_CLI.md) | PySide6 GUI, complete CLI reference, Folder Forensics, `.aibundle` v1, Markdown Studio |
 | [Privacy & Architecture](docs/guides/PRIVACY_AND_ARCHITECTURE.md) | Sovereign `QualityGate`, policy presets, Ed25519 manifest caveat, limitations |
-| [Release Notes](RELEASE_NOTES.md) | Concise `v2.3.2` highlights and release history |
+| [Release Notes](RELEASE_NOTES.md) | Concise `v2.3.3` highlights and release history |
 | [OCRia Model Notes](docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) | Optional OCRia-nano `v1.5.2` packs and licensing architecture |
 | [Full Docs Index](docs/README.md) | ADRs, audits, CV contracts, and validation reports |
 
