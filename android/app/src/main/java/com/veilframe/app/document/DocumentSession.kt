@@ -427,39 +427,9 @@ data class ScannedPage(
                     val canvas = android.graphics.Canvas(fBmp)
                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
                     val cm = android.graphics.ColorMatrix()
-                    when (filterPreset) {
-                        "Sepia" -> {
-                            cm.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                                0.393f, 0.769f, 0.189f, 0f, 0f,
-                                0.349f, 0.686f, 0.168f, 0f, 0f,
-                                0.272f, 0.534f, 0.131f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            )))
-                        }
-                        "Cool" -> {
-                            cm.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                                0.8f, 0f, 0f, 0f, 0f,
-                                0f, 0.9f, 0f, 0f, 0f,
-                                0f, 0f, 1.2f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            )))
-                        }
-                        "Warm" -> {
-                            cm.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                                1.2f, 0f, 0f, 0f, 0f,
-                                0f, 1.0f, 0f, 0f, 0f,
-                                0f, 0f, 0.8f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            )))
-                        }
-                        "Vintage" -> {
-                            cm.postConcat(android.graphics.ColorMatrix(floatArrayOf(
-                                0.9f, 0f, 0f, 0f, 10f,
-                                0f, 0.8f, 0f, 0f, 10f,
-                                0f, 0.6f, 0f, 0f, 20f,
-                                0f, 0f, 0f, 1f, 0f
-                            )))
-                        }
+                    val matrixValues = colorPresetMatrixValues(filterPreset)
+                    if (matrixValues != null) {
+                        cm.postConcat(android.graphics.ColorMatrix(matrixValues))
                     }
                     paint.colorFilter = android.graphics.ColorMatrixColorFilter(cm)
                     canvas.drawBitmap(resultBmp, 0f, 0f, paint)
@@ -1151,4 +1121,35 @@ class DocumentSession(
             }
         }
     }
+}
+
+internal fun colorPresetMatrixValues(filterPreset: String): FloatArray? = when (filterPreset) {
+    // Highlight-safe sepia: scales standard sepia ratios by 1/1.351 so R row sums to 1.000
+    // and white/bright UI regions never clip past 255.
+    "Sepia" -> floatArrayOf(
+        0.291f, 0.569f, 0.140f, 0f, 0f,
+        0.258f, 0.508f, 0.124f, 0f, 0f,
+        0.201f, 0.395f, 0.097f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    "Cool" -> floatArrayOf(
+        0.8f, 0f, 0f, 0f, 0f,
+        0f, 0.9f, 0f, 0f, 0f,
+        0f, 0f, 1.0f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    "Warm" -> floatArrayOf(
+        1.0f, 0f, 0f, 0f, 0f,
+        0f, 0.88f, 0f, 0f, 0f,
+        0f, 0f, 0.72f, 0f, 0f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    // Preserve blue-channel information instead of dropping B completely.
+    "Vintage" -> floatArrayOf(
+        0.90f, 0f, 0f, 0f, 8f,
+        0f, 0.85f, 0f, 0f, 6f,
+        0f, 0.15f, 0.55f, 0f, 14f,
+        0f, 0f, 0f, 1f, 0f,
+    )
+    else -> null
 }

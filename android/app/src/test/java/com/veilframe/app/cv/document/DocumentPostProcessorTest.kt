@@ -236,6 +236,60 @@ class DocumentPostProcessorTest {
     }
 
     @Test
+    fun testFlattenedBackgroundGuardRejectsCroppedDarkScreensAndAcceptsPaper() {
+        // Measured live CPH2767 cropped laptop IDE screen & left/right panes
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 155.7, flatP75 = 195.1, nearWhiteFraction = 0.16,
+            ),
+        )
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 182.5, flatP75 = 219.1, nearWhiteFraction = 0.24,
+            ),
+        )
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 167.0, flatP75 = 211.6, nearWhiteFraction = 0.23,
+            ),
+        )
+        // Synthetic uniform lifted dark-mode IDE (d75-50 = 0.0, nearWhiteFraction = 0.12)
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 188.2, flatP75 = 188.2, nearWhiteFraction = 0.12,
+            ),
+        )
+        // Normal photo rejected by flat background guard
+        org.junit.Assert.assertFalse(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 180.2, flatP75 = 226.6, nearWhiteFraction = 0.29,
+            ),
+        )
+        // Real dim/creased paper scans (vf_ORIGINAL.png)
+        org.junit.Assert.assertTrue(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 241.9, flatP75 = 243.6, nearWhiteFraction = 0.88,
+            ),
+        )
+        org.junit.Assert.assertTrue(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 240.6, flatP75 = 242.7, nearWhiteFraction = 0.88,
+            ),
+        )
+        // Dense printed/illustrated page & heavily shadowed white paper
+        org.junit.Assert.assertTrue(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 217.8, flatP75 = 241.6, nearWhiteFraction = 0.48,
+            ),
+        )
+        org.junit.Assert.assertTrue(
+            DocumentPostProcessor.isFlattenedBackgroundPaperLike(
+                flatP50 = 245.0, flatP75 = 245.0, nearWhiteFraction = 0.84,
+            ),
+        )
+    }
+
+    @Test
     fun testColorReceiptAndIdDocJvmFallback() {
         val dummy = allocateDummyMat()
         assertNotNull(DocumentPostProcessor.enhanceColorDocument(dummy))

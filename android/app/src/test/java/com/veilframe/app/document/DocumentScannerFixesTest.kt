@@ -16,6 +16,25 @@ import org.opencv.core.Scalar
 class DocumentScannerFixesTest {
 
     @Test
+    fun colorPresetMatricesStayHighlightSafeAndPreserveVintageBlue() {
+        for (preset in listOf("Sepia", "Cool", "Warm", "Vintage")) {
+            val m = requireNotNull(colorPresetMatrixValues(preset)) { "Missing matrix for $preset" }
+            assertEquals(20, m.size)
+            for (row in 0..2) {
+                val sum = m[row * 5] + m[row * 5 + 1] + m[row * 5 + 2]
+                assertTrue(
+                    "$preset row $row sum must be <= 1.001 to avoid highlight blowout (was $sum)",
+                    sum <= 1.001f,
+                )
+            }
+        }
+        val vintage = requireNotNull(colorPresetMatrixValues("Vintage"))
+        // Blue output row (index 10..12) must preserve the input blue channel (index 12 > 0).
+        assertTrue("Vintage must preserve blue channel input, got ${vintage[12]}", vintage[12] > 0.3f)
+        assertEquals(null, colorPresetMatrixValues("None"))
+    }
+
+    @Test
     fun ocrProcessingProfilesEnableFaintSmallRecoveryForAccurateAndPrivacy() {
         assertTrue(OcrProcessingProfile.ACCURATE.enhancedFaintSmall)
         assertTrue(OcrProcessingProfile.PRIVACY.enhancedFaintSmall)

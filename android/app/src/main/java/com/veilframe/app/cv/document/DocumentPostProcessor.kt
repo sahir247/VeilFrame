@@ -64,6 +64,23 @@ object DocumentPostProcessor {
         return metrics.p50 >= 78.0 || (metrics.p50 >= 60.0 && metrics.p25 >= 35.0)
     }
 
+    /**
+     * Post-flatten guard rejecting cropped dark-mode screens, IDEs, and non-paper scenes
+     * where morphological closing latches onto bright text/borders and inflates the estimated
+     * illumination envelope far above the real background luminance. On real paper (even
+     * shadowed, creased, or densely printed), most pixels inside `paperMask` flatten near 245.
+     */
+    internal fun isFlattenedBackgroundPaperLike(
+        flatP50: Double,
+        flatP75: Double,
+        nearWhiteFraction: Double,
+    ): Boolean {
+        if (flatP50 < 200.0 && nearWhiteFraction < 0.40) return false
+        if (nearWhiteFraction < 0.32) return false
+        if (flatP50 < 208.0 && (flatP75 - flatP50) > 22.0) return false
+        return true
+    }
+
     internal data class PaperIlluminationParams(
         val bgStrength: Double,
         val neutralWb: Double,
@@ -342,6 +359,35 @@ object DocumentPostProcessor {
             Core.addWeighted(flatLuma, 1.0, flatCh[2], 0.299, 0.0, flatLuma)
             Core.compare(deskMask, Scalar(0.5), paperMask, Core.CMP_GT)
             val hasPaperPixels = Core.countNonZero(paperMask) >= 200
+            val flatP50: Double
+            val flatP75: Double
+            val nearWhiteFraction: Double
+            val nearWhiteMask = Mat()
+            val maskedNearWhite = Mat()
+            try {
+                if (hasPaperPixels) {
+                    val paperCount = Core.countNonZero(paperMask).coerceAtLeast(1).toDouble()
+                    flatP50 = computeMaskedPercentile(flatLuma, paperMask, 0.50)
+                    flatP75 = computeMaskedPercentile(flatLuma, paperMask, 0.75)
+                    Core.compare(flatLuma, Scalar(220.0), nearWhiteMask, Core.CMP_GE)
+                    Core.bitwise_and(nearWhiteMask, paperMask, maskedNearWhite)
+                    nearWhiteFraction = Core.countNonZero(maskedNearWhite) / paperCount
+                } else {
+                    val fq = quantiles(flatLuma, doubleArrayOf(0.50, 0.75))
+                    flatP50 = fq[0]
+                    flatP75 = fq[1]
+                    Core.compare(flatLuma, Scalar(220.0), nearWhiteMask, Core.CMP_GE)
+                    val total = (flatLuma.rows() * flatLuma.cols()).coerceAtLeast(1).toDouble()
+                    nearWhiteFraction = Core.countNonZero(nearWhiteMask) / total
+                }
+            } finally {
+                nearWhiteMask.release()
+                maskedNearWhite.release()
+            }
+            if (!isFlattenedBackgroundPaperLike(flatP50, flatP75, nearWhiteFraction)) {
+                return bgr.clone() to false
+            }
+
             val p02 = if (hasPaperPixels) computeMaskedPercentile(flatLuma, paperMask, 0.015) else quantiles(
                 flatLuma,
                 doubleArrayOf(0.015)
@@ -760,9 +806,9 @@ object DocumentPostProcessor {
      * neutral white paper, and selective foreground ink/stamp chroma boost (+22%) when
      * [preserveInkColor] is true. Leaves dark screens and non-paper photos untouched.
      */
-    fun enhanceCrispDocument(src: Mat, preserveInkColor: Boolean = false): Mat {
+    private fun enhanceCrispDocumentInternal(src: Mat, preserveInkColor: Boolean): Pair<Mat, Boolean> {
         if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
-            return if (src.nativeObj != 0L) src.clone() else src
+            return (if (src.nativeObj != 0L) src.clone() else src) to false
         }
         val bgr = toWorkingBgr(src)
         val (normalized, ok) = try {
@@ -772,11 +818,11 @@ object DocumentPostProcessor {
         }
         return try {
             if (!preserveInkColor || !ok) {
-                matchOutputChannels(normalized, src.channels(), grayscale = !preserveInkColor)
+                matchOutputChannels(normalized, src.channels(), grayscale = !preserveInkColor && ok) to ok
             } else {
                 val boosted = boostForegroundChroma(normalized, boost = 0.22)
                 try {
-                    matchOutputChannels(boosted, src.channels(), grayscale = false)
+                    matchOutputChannels(boosted, src.channels(), grayscale = false) to true
                 } finally {
                     boosted.release()
                 }
@@ -785,6 +831,9 @@ object DocumentPostProcessor {
             normalized.release()
         }
     }
+
+    fun enhanceCrispDocument(src: Mat, preserveInkColor: Boolean = false): Mat =
+        enhanceCrispDocumentInternal(src, preserveInkColor).first
 
     /**
      * Pure-Kotlin adaptive tone points for [enhanceCrispDocument].
@@ -869,7 +918,10 @@ object DocumentPostProcessor {
         if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable || src.nativeObj == 0L || src.empty()) {
             return if (src.nativeObj != 0L) src.clone() else src
         }
-        val crisp = enhanceCrispDocument(src, preserveInkColor = false)
+        val (crisp, foundPaper) = enhanceCrispDocumentInternal(src, preserveInkColor = false)
+        if (!foundPaper) {
+            return crisp
+        }
         val gray = Mat()
         val lut = Mat(1, 256, CvType.CV_8UC1)
         val mapped = Mat()

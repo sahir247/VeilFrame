@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -100,6 +101,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -648,16 +651,46 @@ private fun ScannerPageManager(
                                 }
                             }
                         }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            itemsIndexed(ScannerFilterOption.entries) { _, option ->
-                                FilterChip(
-                                    selected = state.filterOption == option,
-                                    onClick = { cb.onSelectFilter(option) },
-                                    label = { Text(option.label, maxLines = 1) },
-                                    modifier = Modifier.heightIn(min = 48.dp),
+                        val filterListState = rememberLazyListState()
+                        val selectedFilterIndex = ScannerFilterOption.entries.indexOf(state.filterOption)
+                        LaunchedEffect(selectedFilterIndex, state.activePageIndex) {
+                            if (selectedFilterIndex in ScannerFilterOption.entries.indices) {
+                                filterListState.animateScrollToItem(selectedFilterIndex)
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            LazyRow(
+                                state = filterListState,
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                itemsIndexed(ScannerFilterOption.entries) { _, option ->
+                                    FilterChip(
+                                        selected = state.filterOption == option,
+                                        onClick = { cb.onSelectFilter(option) },
+                                        label = { Text(option.label, maxLines = 1) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                            val edgeColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            if (filterListState.canScrollBackward) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterStart)
+                                        .width(24.dp)
+                                        .height(48.dp)
+                                        .background(Brush.horizontalGradient(listOf(edgeColor, Color.Transparent))),
+                                )
+                            }
+                            if (filterListState.canScrollForward) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(28.dp)
+                                        .height(48.dp)
+                                        .background(Brush.horizontalGradient(listOf(Color.Transparent, edgeColor))),
                                 )
                             }
                         }
@@ -797,13 +830,29 @@ private fun ScannerPageManager(
                     .verticalScroll(rememberScrollState())
                     .padding(bottom = 16.dp),
             ) {
+                val activeThumb = state.thumbnails.getOrNull(state.activePageIndex)?.cachedBitmap
+                    ?.takeUnless { it.isRecycled }
+                val activeAspect = if (activeThumb != null && activeThumb.width > 0 && activeThumb.height > 0) {
+                    (activeThumb.width.toFloat() / activeThumb.height.toFloat()).coerceIn(0.75f, 1.85f)
+                } else {
+                    null
+                }
+                val previewModifier = if (activeAspect != null && activeAspect >= 1.15f) {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 210.dp, max = 320.dp)
+                        .aspectRatio(activeAspect, matchHeightConstraintsFirst = false)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 320.dp, max = 420.dp)
+                }
                 ScannerPreviewCard(
                     state = state,
                     cb = cb,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                        .heightIn(min = 320.dp, max = 440.dp),
+                    modifier = previewModifier,
                 )
                 bodyContent()
             }

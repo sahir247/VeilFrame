@@ -406,12 +406,12 @@ fun SettingsScreen(
                             ResponsiveConnectedToggleGroup(
                                 options = quotas,
                                 selected = state.storageLimitGb,
-                                minFullWidthDp = 310.dp,
+                                minFullWidthDp = 280.dp,
                                 modifier = Modifier.padding(top = 8.dp),
                                 onSelect = onSelectStorageLimit,
                                 labelTextStyle = MaterialTheme.typography.labelSmall,
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                weightOf = { (_, label) -> if (label.length >= 8) 1.45f else 1f },
+                                weightOf = { (_, label) -> if (label.length >= 8) 1.55f else 1f },
                             )
                         },
                     ) {
@@ -698,7 +698,7 @@ private fun <T> ResponsiveConnectedToggleGroup(
                     ToggleButton(
                         checked = selected == value,
                         onCheckedChange = { if (it) onSelect(value) },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                         shapes = when (index) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                             options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -714,6 +714,7 @@ private fun <T> ResponsiveConnectedToggleGroup(
                             text = label,
                             style = if (fontFamilyOf != null) labelTextStyle.copy(fontFamily = fontFamilyOf(value)) else labelTextStyle,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
