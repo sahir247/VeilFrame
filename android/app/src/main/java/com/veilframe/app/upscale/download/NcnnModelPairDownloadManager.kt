@@ -16,6 +16,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlinx.coroutines.withContext
 
 /**
@@ -29,6 +30,9 @@ class NcnnModelPairDownloadManager(
 ) {
     companion object {
         private val modelLocks = ConcurrentHashMap<String, Mutex>()
+        private val cancelExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "vf-ncnn-dl-cancel").apply { isDaemon = true }
+        }
         private const val TAG = "VeilFrame.NcnnDownload"
         private const val CONNECT_TIMEOUT_MS = 15_000
         private const val READ_TIMEOUT_MS = 30_000
@@ -245,7 +249,7 @@ class NcnnModelPairDownloadManager(
             }
             val connection = requireNotNull(resolvedConnection)
             val cancelHandler = currentCoroutineContext().job.invokeOnCompletion {
-                runCatching { connection.disconnect() }
+                cancelExecutor.execute { runCatching { connection.disconnect() } }
             }
 
             var downloaded = 0L

@@ -14,6 +14,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 
 /**
  * Robust, privacy-respecting model download engine.
@@ -28,6 +29,9 @@ class ModelDownloadManager(
         private const val TAG = "VeilFrame.ModelDownload"
         private const val CONNECT_TIMEOUT_MS = 15000
         private const val READ_TIMEOUT_MS = 30000
+        private val cancelExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "vf-model-dl-cancel").apply { isDaemon = true }
+        }
 
         private val allowedExactHosts = setOf(
             "github.com",
@@ -195,7 +199,7 @@ class ModelDownloadManager(
 
             val connection = activeConnection ?: throw IllegalStateException("No active connection")
             val cancelHandler = currentCoroutineContext().job.invokeOnCompletion {
-                runCatching { connection.disconnect() }
+                cancelExecutor.execute { runCatching { connection.disconnect() } }
             }
             val totalBytes = if (connection.contentLengthLong > 0) connection.contentLengthLong else model.sizeBytes
             val maxAllowedBytes = if (model.sizeBytes > 0L) (model.sizeBytes * 1.15).toLong().coerceAtLeast(10 * 1024 * 1024L) else 150 * 1024 * 1024L

@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +17,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Executors
 
 /**
  * Robust on-device model download manager for Rembg models.
@@ -89,6 +92,9 @@ class RembgModelDownloadManager(
 
     @Volatile
     private var activeConnection: HttpURLConnection? = null
+    private val cancelExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vf-rembg-dl-cancel").apply { isDaemon = true }
+    }
 
     suspend fun downloadModel(
         model: RembgModel,
@@ -350,11 +356,15 @@ class RembgModelDownloadManager(
         }
 
         val connection = activeConnection ?: throw IllegalStateException("No active connection")
+        val cancelHandler = currentCoroutineContext().job.invokeOnCompletion {
+            cancelExecutor.execute { runCatching { connection.disconnect() } }
+        }
         val isPartial = connection.responseCode == HttpURLConnection.HTTP_PARTIAL
         if (!isPartial && existingBytes > 0L) {
             existingBytes = 0L
         }
 
+        try {
         connection.inputStream.use { input ->
             FileOutputStream(partFile, isPartial).use { output ->
                 val buffer = ByteArray(32768)
@@ -390,6 +400,9 @@ class RembgModelDownloadManager(
                 output.flush()
             }
         }
+        } finally {
+            cancelHandler.dispose()
+        }
 
         coroutineContext.ensureActive()
         if (partFile.length() < minBytes) {
@@ -414,10 +427,11 @@ class RembgModelDownloadManager(
     }
 
     fun cancelDownload() {
-        try {
-            activeConnection?.disconnect()
-        } catch (_: Exception) {}
+        val conn = activeConnection
         activeConnection = null
+        if (conn != null) {
+            cancelExecutor.execute { runCatching { conn.disconnect() } }
+        }
         _state.value = _state.value.copy(isDownloading = false)
     }
 

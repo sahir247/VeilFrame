@@ -191,6 +191,10 @@ class AppUpdateManagerTest {
         assertEquals("com.veilframe.action.PROMOTE_UPDATE_TO_BACKGROUND", AppUpdateDownloadService.ACTION_PROMOTE_TO_BACKGROUND)
         assertEquals("extra_run_in_background", AppUpdateDownloadService.EXTRA_RUN_IN_BACKGROUND)
         assertFalse(AppUpdateDownloadService.isDownloading)
+        assertFalse(AppUpdateDownloadService.shouldPromoteToBackground(downloading = false, cancelling = false))
+        assertFalse(AppUpdateDownloadService.shouldPromoteToBackground(downloading = true, cancelling = true))
+        assertFalse(AppUpdateDownloadService.shouldPromoteToBackground(downloading = false, cancelling = true))
+        assertTrue(AppUpdateDownloadService.shouldPromoteToBackground(downloading = true, cancelling = false))
     }
 
     @Test

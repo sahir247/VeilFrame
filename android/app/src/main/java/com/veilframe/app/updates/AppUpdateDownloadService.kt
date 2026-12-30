@@ -22,7 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -30,6 +32,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Foreground Service for background APK update and repair downloads.
@@ -74,6 +78,20 @@ class AppUpdateDownloadService : Service() {
             private set
 
         @Volatile
+        private var cancelPending: Boolean = false
+
+        private val pendingForegroundStarts = AtomicInteger(0)
+
+        private val cancelExecutor = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "vf-update-dl-cancel").apply { isDaemon = true }
+        }
+
+        internal fun shouldPromoteToBackground(
+            downloading: Boolean,
+            cancelling: Boolean,
+        ): Boolean = downloading && !cancelling
+
+        @Volatile
         var currentStagingFile: File? = null
             private set
 
@@ -90,6 +108,7 @@ class AppUpdateDownloadService : Service() {
             isRepair: Boolean = false,
             runInBackground: Boolean = false
         ) {
+            cancelPending = false
             val intent = Intent(context, AppUpdateDownloadService::class.java).apply {
                 action = ACTION_START_DOWNLOAD
                 putExtra(EXTRA_DOWNLOAD_URL, downloadUrl)
@@ -101,7 +120,13 @@ class AppUpdateDownloadService : Service() {
             }
             try {
                 if (runInBackground) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                    pendingForegroundStarts.incrementAndGet()
+                    try {
+                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                    } catch (e: Exception) {
+                        pendingForegroundStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
+                        throw e
+                    }
                 } else {
                     context.startService(intent)
                 }
@@ -111,24 +136,31 @@ class AppUpdateDownloadService : Service() {
         }
 
         fun promoteToBackground(context: Context) {
+            if (!shouldPromoteToBackground(isDownloading, cancelPending)) return
             val intent = Intent(context, AppUpdateDownloadService::class.java).apply {
                 action = ACTION_PROMOTE_TO_BACKGROUND
             }
+            pendingForegroundStarts.incrementAndGet()
             try {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
+                pendingForegroundStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
                 Log.w(TAG, "Failed to promote update download service: ${e.message}")
             }
         }
 
         fun cancelDownload(context: Context) {
+            cancelPending = true
+            isDownloading = false
             val intent = Intent(context, AppUpdateDownloadService::class.java).apply {
                 action = ACTION_CANCEL_DOWNLOAD
             }
             try {
                 context.startService(intent)
             } catch (_: Exception) {
-                context.stopService(intent)
+                if (pendingForegroundStarts.get() == 0) {
+                    context.stopService(intent)
+                }
             }
         }
 
@@ -199,7 +231,11 @@ class AppUpdateDownloadService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var downloadJob: Job? = null
+    private var latestStartId: Int = 0
     private var lastNotificationUpdateMs: Long = 0L
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
 
     @Volatile
     private var isBackgroundMode: Boolean = false
@@ -222,6 +258,7 @@ class AppUpdateDownloadService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
         when (intent?.action) {
             ACTION_START_DOWNLOAD -> {
                 val url = intent.getStringExtra(EXTRA_DOWNLOAD_URL) ?: ""
@@ -241,11 +278,15 @@ class AppUpdateDownloadService : Service() {
                         isRepair = isRepair
                     )
                 }
-                executeDownload(url, apkName, expectedSha256, totalBytes, isRepair)
+                if (cancelPending) {
+                    handleCancellation()
+                } else {
+                    executeDownload(url, apkName, expectedSha256, totalBytes, isRepair)
+                }
             }
             ACTION_PROMOTE_TO_BACKGROUND -> {
                 isBackgroundMode = true
-                if (isDownloading) {
+                if (isDownloading && !cancelPending) {
                     val label = if (lastTotalBytes > 0) {
                         "${formatBytes(lastDownloaded)} / ${formatBytes(lastTotalBytes)} ($lastPercent%)"
                     } else if (lastDownloaded > 0) {
@@ -260,6 +301,7 @@ class AppUpdateDownloadService : Service() {
                         isRepair = currentIsRepair
                     )
                 } else {
+                    // Always fulfill the queued startForegroundService() contract before stopping.
                     startAsForeground(
                         "Finalizing update…",
                         lastPercent.coerceIn(0, 100),
@@ -289,22 +331,40 @@ class AppUpdateDownloadService : Service() {
 
     override fun onDestroy() {
         isDownloading = false
+        val conn = activeConnection
+        activeConnection = null
+        val stale = currentStagingFile
+        currentStagingFile = null
         downloadJob?.cancel()
         serviceScope.cancel()
-        currentStagingFile?.delete()
-        currentStagingFile = null
+        if (conn != null || stale != null) {
+            cancelExecutor.execute {
+                runCatching { conn?.disconnect() }
+                runCatching { stale?.delete() }
+            }
+        }
+        pendingForegroundStarts.set(0)
         super.onDestroy()
     }
 
     private fun handleCancellation() {
+        cancelPending = true
         isDownloading = false
-        downloadJob?.cancel()
-        currentStagingFile?.delete()
+        val conn = activeConnection
+        activeConnection = null
+        val stale = currentStagingFile
         currentStagingFile = null
+        downloadJob?.cancel()
+        if (conn != null || stale != null) {
+            cancelExecutor.execute {
+                runCatching { conn?.disconnect() }
+                runCatching { stale?.delete() }
+            }
+        }
         downloadListener?.onCancelled()
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         manager?.cancel(NOTIFICATION_ID)
-        stopSelfSafely()
+        stopSelfSafely(removeNotification = true)
     }
 
     private fun executeDownload(
@@ -332,7 +392,13 @@ class AppUpdateDownloadService : Service() {
         }
 
         downloadJob = serviceScope.launch {
-            var activeConnection: HttpURLConnection? = null
+            var localConnection: HttpURLConnection? = null
+            val cancelHandler = currentCoroutineContext().job.invokeOnCompletion {
+                val conn = localConnection ?: activeConnection
+                if (conn != null) {
+                    cancelExecutor.execute { runCatching { conn.disconnect() } }
+                }
+            }
             try {
                 var currentUrl = downloadUrl
                 var connection: HttpURLConnection? = null
@@ -351,11 +417,13 @@ class AppUpdateDownloadService : Service() {
                         instanceFollowRedirects = false
                         setRequestProperty("User-Agent", "${com.veilframe.app.util.AppVersionProvider.getUserAgent(this@AppUpdateDownloadService)}-Updater")
                     }
+                    localConnection = conn
                     activeConnection = conn
                     val status = conn.responseCode
                     if (status in 300..399) {
                         val redirectLoc = conn.getHeaderField("Location")
                         conn.disconnect()
+                        localConnection = null
                         activeConnection = null
                         if (!redirectLoc.isNullOrEmpty()) {
                             currentUrl = URL(URL(currentUrl), redirectLoc).toString()
@@ -468,15 +536,21 @@ class AppUpdateDownloadService : Service() {
                 if (currentStagingFile === stagingFile) currentStagingFile = null
                 throw c
             } catch (e: Exception) {
-                isDownloading = false
                 stagingFile.delete()
                 if (currentStagingFile === stagingFile) currentStagingFile = null
+                if (cancelPending || !isDownloading) {
+                    // Socket close triggered by handleCancellation() surfaces as IOException/SocketException.
+                    return@launch
+                }
+                isDownloading = false
                 Log.e(TAG, "Download failed: ${e.message}", e)
                 downloadListener?.onError(e.localizedMessage ?: "Download failed")
                 showDownloadFailedNotification(e.localizedMessage ?: "Download failed", isRepair)
                 stopSelfSafely(removeNotification = false)
             } finally {
-                runCatching { activeConnection?.disconnect() }
+                cancelHandler.dispose()
+                if (activeConnection === localConnection) activeConnection = null
+                runCatching { localConnection?.disconnect() }
             }
         }
     }
@@ -485,10 +559,12 @@ class AppUpdateDownloadService : Service() {
         val notification = buildProgressNotification(label, percent, isIndeterminate, isRepair)
         try {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            pendingForegroundStarts.set(0)
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
+                pendingForegroundStarts.set(0)
             } catch (_: Exception) {}
         }
     }
@@ -608,10 +684,21 @@ class AppUpdateDownloadService : Service() {
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
+        // If startForegroundService() was called and has not yet been satisfied by
+        // startForeground(), satisfy it immediately before tearing down to avoid
+        // ForegroundServiceDidNotStartInTimeException on Android 12–17.
+        if (pendingForegroundStarts.get() > 0) {
+            startAsForeground(
+                if (cancelPending) "Cancelling…" else "Finalizing…",
+                lastPercent.coerceIn(0, 100),
+                isIndeterminate = true,
+                isRepair = currentIsRepair,
+            )
+        }
         try {
             stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {}
-        stopSelf()
+        stopSelfResult(latestStartId)
     }
 
     private fun formatBytes(bytes: Long): String {

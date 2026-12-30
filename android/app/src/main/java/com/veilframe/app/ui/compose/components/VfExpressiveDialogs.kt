@@ -212,8 +212,10 @@ fun showVfDownloadProgressDialog(
             ) {
                 TextButton(
                     onClick = {
-                        dlg.dismiss()
+                        // Cancel BEFORE dismissing so OnDismissListener never mistakes Cancel
+                        // for backgrounding the active transfer.
                         onCancel()
+                        dlg.dismiss()
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {

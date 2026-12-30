@@ -1019,6 +1019,8 @@ class AppUpdateManager(
         val safeApkName = sanitizeApkFilename(apkName)
 
         activeDownloadDialog?.dismiss()
+        var userCancelled = false
+        var promotedToBackground = false
         val progressHandle = showVfDownloadProgressDialog(
             activity = activity,
             title = if (isRepairMode) "Repairing VeilFrame" else "Downloading Update",
@@ -1028,24 +1030,35 @@ class AppUpdateManager(
             positiveLabel = "Run in Background",
             cancelLabel = "Cancel",
             onPositive = { dlg ->
+                promotedToBackground = true
                 AppUpdateDownloadService.promoteToBackground(activity)
                 dlg.dismiss()
                 Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
             },
             onCancel = {
+                userCancelled = true
                 AppUpdateDownloadService.cancelDownload(activity)
                 Toast.makeText(activity, "Download cancelled", Toast.LENGTH_SHORT).show()
             },
         ) ?: return
         progressHandle.dialog.setOnDismissListener {
             activeDownloadDialog = null
-            if (AppUpdateDownloadService.isDownloading) {
+            if (!userCancelled && !promotedToBackground && AppUpdateDownloadService.isDownloading) {
+                promotedToBackground = true
                 AppUpdateDownloadService.promoteToBackground(activity)
             }
         }
         activeDownloadDialog = progressHandle.dialog
 
-        AppUpdateDownloadService.downloadListener = object : AppUpdateDownloadService.DownloadListener {
+        fun dismissDownloadDialogSafely() {
+            val dlg = activeDownloadDialog
+            activeDownloadDialog = null
+            if (dlg != null && dlg.isShowing && !activity.isFinishing && !activity.isDestroyed) {
+                runCatching { dlg.dismiss() }
+            }
+        }
+
+        val listener = object : AppUpdateDownloadService.DownloadListener {
             override fun onProgress(downloaded: Long, total: Long, percent: Int) {
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
@@ -1064,8 +1077,10 @@ class AppUpdateManager(
                 lastVerifiedUpdateApk = apkFile
                 onLog("[SEC] Verified and finalized update package: ${apkFile.name} (${safStorageManager.formatBytes(apkFile.length())})")
                 activity.runOnUiThread {
-                    activeDownloadDialog?.dismiss()
-                    activeDownloadDialog = null
+                    if (AppUpdateDownloadService.downloadListener === this) {
+                        AppUpdateDownloadService.downloadListener = null
+                    }
+                    dismissDownloadDialogSafely()
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         promptInstallApk(apkFile)
                     }
@@ -1074,8 +1089,10 @@ class AppUpdateManager(
 
             override fun onError(message: String) {
                 activity.runOnUiThread {
-                    activeDownloadDialog?.dismiss()
-                    activeDownloadDialog = null
+                    if (AppUpdateDownloadService.downloadListener === this) {
+                        AppUpdateDownloadService.downloadListener = null
+                    }
+                    dismissDownloadDialogSafely()
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         Toast.makeText(activity, "Download error: $message", Toast.LENGTH_LONG).show()
                     }
@@ -1084,11 +1101,14 @@ class AppUpdateManager(
 
             override fun onCancelled() {
                 activity.runOnUiThread {
-                    activeDownloadDialog?.dismiss()
-                    activeDownloadDialog = null
+                    if (AppUpdateDownloadService.downloadListener === this) {
+                        AppUpdateDownloadService.downloadListener = null
+                    }
+                    dismissDownloadDialogSafely()
                 }
             }
         }
+        AppUpdateDownloadService.downloadListener = listener
 
         AppUpdateDownloadService.startDownload(
             context = activity,

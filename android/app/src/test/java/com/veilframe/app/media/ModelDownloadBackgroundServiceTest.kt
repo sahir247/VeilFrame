@@ -76,4 +76,16 @@ class ModelDownloadServiceDispatchTest {
         ModelDownloadBackgroundService.cancelDownload(context, "portrait")
         assertFalse(stopped)
     }
+
+    @Test fun promoteToBackgroundNoOpsWhenNothingIsDownloading() {
+        var foregroundStarted = false
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun startForegroundService(service: Intent): ComponentName? {
+                foregroundStarted = true
+                return null
+            }
+        }
+        ModelDownloadBackgroundService.promoteToBackground(context)
+        assertFalse(foregroundStarted)
+    }
 }

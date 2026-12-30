@@ -29,6 +29,7 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Foreground Service for background AI neural model downloads (Upscaler & Rembg).
@@ -67,6 +68,10 @@ class ModelDownloadBackgroundService : Service() {
 
         private val activeDownloads = ConcurrentHashMap<String, String>() // modelId -> modelName
 
+        private val cancellingIds = ConcurrentHashMap.newKeySet<String>()
+
+        private val pendingForegroundStarts = AtomicInteger(0)
+
         fun addListener(listener: DownloadListener) {
             listeners.add(listener)
         }
@@ -75,9 +80,11 @@ class ModelDownloadBackgroundService : Service() {
             listeners.remove(listener)
         }
 
-        fun isDownloading(modelId: String): Boolean = activeDownloads.containsKey(modelId)
+        fun isDownloading(modelId: String): Boolean =
+            activeDownloads.containsKey(modelId) && !cancellingIds.contains(modelId)
 
-        fun isAnyDownloading(): Boolean = activeDownloads.isNotEmpty()
+        fun isAnyDownloading(): Boolean =
+            activeDownloads.keys.any { !cancellingIds.contains(it) }
 
         fun getActiveModelNames(): List<String> = activeDownloads.values.toList()
 
@@ -89,6 +96,7 @@ class ModelDownloadBackgroundService : Service() {
             runInBackground: Boolean = false,
             forceRedownload: Boolean = false,
         ) {
+            cancellingIds.remove(modelId)
             val intent = Intent(context, ModelDownloadBackgroundService::class.java).apply {
                 action = ACTION_START_DOWNLOAD
                 putExtra(EXTRA_MODEL_TYPE, modelType)
@@ -98,8 +106,14 @@ class ModelDownloadBackgroundService : Service() {
                 putExtra(EXTRA_FORCE_REDOWNLOAD, forceRedownload)
             }
             try {
+                if (runInBackground) pendingForegroundStarts.incrementAndGet()
                 val started = if (runInBackground) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                    try {
+                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
+                    } catch (e: Exception) {
+                        pendingForegroundStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
+                        throw e
+                    }
                 } else {
                     context.startService(intent)
                 }
@@ -111,17 +125,25 @@ class ModelDownloadBackgroundService : Service() {
         }
 
         fun promoteToBackground(context: Context) {
+            if (!isAnyDownloading()) return
             val intent = Intent(context, ModelDownloadBackgroundService::class.java).apply {
                 action = ACTION_PROMOTE_TO_BACKGROUND
             }
+            pendingForegroundStarts.incrementAndGet()
             try {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
+                pendingForegroundStarts.updateAndGet { (it - 1).coerceAtLeast(0) }
                 Log.w(TAG, "Failed to promote model download service: ${e.message}")
             }
         }
 
         fun cancelDownload(context: Context, modelId: String? = null) {
+            if (modelId != null) {
+                cancellingIds.add(modelId)
+            } else {
+                cancellingIds.addAll(activeDownloads.keys)
+            }
             val intent = Intent(context, ModelDownloadBackgroundService::class.java).apply {
                 action = ACTION_CANCEL_DOWNLOAD
                 if (modelId != null) {
@@ -234,6 +256,8 @@ class ModelDownloadBackgroundService : Service() {
     override fun onDestroy() {
         downloadJobs.cancelAll()
         activeDownloads.clear()
+        cancellingIds.clear()
+        pendingForegroundStarts.set(0)
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -241,11 +265,12 @@ class ModelDownloadBackgroundService : Service() {
     private fun handleCancellation(modelId: String?) {
         val ids = if (modelId == null) activeDownloads.keys.toList() else listOf(modelId)
         for (id in ids) {
+            cancellingIds.remove(id)
             if (activeDownloads.remove(id) == null) continue
             downloadJobs.cancel(id)
             listeners.forEach { it.onCancelled(id) }
         }
-        if (!isAnyDownloading()) {
+        if (activeDownloads.isEmpty()) {
             stopSelfSafely()
         } else if (isBackgroundMode) {
             showRemainingDownloads()
@@ -379,10 +404,12 @@ class ModelDownloadBackgroundService : Service() {
         val notification = buildProgressNotification(label, percent, isIndeterminate)
         try {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            pendingForegroundStarts.set(0)
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
+                pendingForegroundStarts.set(0)
             } catch (_: Exception) {
             }
         }
@@ -493,6 +520,11 @@ class ModelDownloadBackgroundService : Service() {
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
+        // Satisfy any queued startForegroundService() before stopping to prevent
+        // ForegroundServiceDidNotStartInTimeException on Android 12–17.
+        if (pendingForegroundStarts.get() > 0) {
+            startAsForeground("Finalizing download…", lastPercent.coerceIn(0, 100), isIndeterminate = true)
+        }
         try {
             stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {
