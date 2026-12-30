@@ -688,7 +688,7 @@ jobs:
             exit 0
           fi
 
-          BASELINE="8d51b4cc"
+          BASELINE="686dd2a8"
           if ! git merge-base --is-ancestor "$BASELINE" "$GITHUB_SHA" 2>/dev/null; then
             echo "::notice::Pause baseline $BASELINE is not an ancestor of $GITHUB_SHA; keeping desktop/macOS/Python builds disabled (use force_desktop_build=true to override)."
             echo "include_desktop=false" >> "$GITHUB_OUTPUT"
