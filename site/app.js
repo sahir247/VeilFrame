@@ -305,15 +305,6 @@
     });
   }
 
-  const obtainiumBtn = document.getElementById('copy-obtainium-btn');
-  if (obtainiumBtn) {
-    obtainiumBtn.addEventListener('click', async () => {
-      const url = 'https://github.com/sahir247/VeilFrame/releases';
-      const ok = await copyText(url);
-      showToast(ok ? 'GitHub Releases URL copied for Obtainium' : url);
-    });
-  }
-
   /* ==================== Live 6 Launcher Icon Preview ==================== */
   const ICON_EDITIONS = {
     obsidian: {

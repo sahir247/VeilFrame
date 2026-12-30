@@ -2108,6 +2108,14 @@ html:not(.js-ready) .size-seg {
   transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }
 
+@media (max-width: 560px) {
+  .legend-row {
+    margin: 0;
+    width: 100%;
+    padding: 8px 6px;
+  }
+}
+
 .legend-row:hover,
 .legend-row.is-focused {
   background: var(--surface-2);
@@ -2238,8 +2246,37 @@ html:not(.js-ready) .size-seg {
 .download-btns {
   display: flex;
   flex-wrap: wrap;
-  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
   gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .download-top {
+    gap: 16px;
+    padding-bottom: 22px;
+  }
+
+  .download-btns {
+    width: 100%;
+  }
+
+  .download-btns .btn {
+    flex: 1 1 140px;
+    min-width: 0;
+    padding-inline: 18px;
+  }
+}
+
+@media (max-width: 390px) {
+  .download-btns {
+    flex-direction: column;
+  }
+
+  .download-btns .btn {
+    width: 100%;
+    flex: 0 0 auto;
+  }
 }
 
 /* Progressive Disclosure SHA-256 Accordion inside the single Download card */
@@ -2673,11 +2710,27 @@ html:not(.js-ready) .size-seg {
 
   .tab-btn,
   .shot-btn,
+  .live-mode-btn,
+  .shell-btn,
+  .verify-cmd-copy,
   .copy-btn,
   .mobile-toggle,
-  .edition-chip {
+  .edition-chip,
+  .dl-link-item {
     min-block-size: 44px;
     min-inline-size: 44px;
+  }
+
+  .dl-link-item {
+    justify-content: center;
+  }
+
+  .nav-cta {
+    min-block-size: 40px;
+  }
+
+  .tech-details summary {
+    padding-block: 10px;
   }
 }
 
@@ -3079,6 +3132,13 @@ html:not(.js-ready) .size-seg {
   background: transparent;
   border: 0;
   transition: background-color 150ms var(--ease-out);
+}
+
+@media (max-width: 520px) {
+  .tool-item {
+    margin: 0;
+    padding: 10px 8px;
+  }
 }
 
 .tool-item:hover {
