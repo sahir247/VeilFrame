@@ -5,7 +5,9 @@ import android.net.Uri
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 
@@ -151,7 +153,9 @@ class PdfUnlocker {
             onProgress(0.85f)
             
             // Save the unlocked document
+            ensureActive()
             loadedDoc.save(outputStream)
+            outputStream.flush()
             
             onProgress(1.0f)
             
@@ -163,6 +167,8 @@ class PdfUnlocker {
                 )
             )
             
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: UnlockError) {
             Result.failure(e)
         } catch (e: InvalidPasswordException) {
@@ -195,15 +201,19 @@ class PdfUnlocker {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 // Try to load without password - if it fails with password error, it's encrypted
                 try {
-                    PDDocument.load(inputStream).use { doc ->
+                    PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
                         doc.isEncrypted
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     // If loading fails with a password error, it's encrypted
                     e.message?.lowercase()?.contains("password") == true ||
                     e.message?.lowercase()?.contains("decrypt") == true
                 }
             } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             false
         }
@@ -224,15 +234,19 @@ class PdfUnlocker {
         try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 try {
-                    PDDocument.load(inputStream).use { _ ->
+                    PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly()).use { _ ->
                         // If we can load without password, no user password is required
                         false
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     // If loading fails, a password is required to open
                     true
                 }
             } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             false
         }
@@ -254,13 +268,17 @@ class PdfUnlocker {
         try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 try {
-                    PDDocument.load(inputStream, password).use { _ ->
+                    PDDocument.load(inputStream, password, MemoryUsageSetting.setupTempFileOnly()).use { _ ->
                         true // Password is correct
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     false // Password is incorrect
                 }
             } ?: false
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             false
         }
@@ -282,9 +300,9 @@ class PdfUnlocker {
         try {
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 val doc = if (password != null) {
-                    PDDocument.load(inputStream, password)
+                    PDDocument.load(inputStream, password, MemoryUsageSetting.setupTempFileOnly())
                 } else {
-                    PDDocument.load(inputStream)
+                    PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly())
                 }
                 
                 doc.use { document ->
@@ -299,6 +317,8 @@ class PdfUnlocker {
                     }
                 }
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             null
         }

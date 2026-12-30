@@ -1,6 +1,20 @@
 pluginManagement {
+    // Resolve the pinned compiler plugin directly. This avoids a separate marker
+    // request on rate-limited runners. The app inherits the root plugin version.
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.plugin.compose" && requested.version != null) {
+                useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+            }
+        }
+    }
     repositories {
         google()
+        // Mirror Maven Central via Google's public cache in CI so Gradle plugin markers
+        // (e.g. org.jetbrains.kotlin.plugin.compose:2.4.21) do not fail under shared-runner 429s.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -9,6 +23,10 @@ pluginManagement {
 buildscript {
     repositories {
         google()
+        // Plugin classpath resolution also consults the buildscript repositories.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
     }
     dependencies {
@@ -36,6 +54,13 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // CI uses Google's official Maven Central mirror for the entire Central
+        // graph, including parent POMs and imported BOMs. A per-module allowlist
+        // split that graph and repeatedly triggered canonical Central HTTP 429.
+        // Google Android artifacts still resolve first; local resolution is unchanged.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
     }
 }

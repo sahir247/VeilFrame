@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import androidx.core.graphics.withClip
 import com.veilframe.app.qr.image.EfImagePreprocessor
 import com.veilframe.app.qr.model.LogoBackgroundMode
 import com.veilframe.app.qr.model.LogoShape
@@ -391,10 +392,9 @@ object VeilIconPipeline {
         } else null
 
         try {
-            canvas.save()
-            canvas.clipPath(clipPath)
-            canvas.drawBitmap(preprocessed, null, imageRect, imgPaint)
-            canvas.restore()
+            canvas.withClip(clipPath) {
+                drawBitmap(preprocessed, null, imageRect, imgPaint)
+            }
         } finally {
             if (preprocessed !== logoBmp && !preprocessed.isRecycled) {
                 preprocessed.recycle()

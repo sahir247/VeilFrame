@@ -10,6 +10,7 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.veilframe.app.qr.encoder.QrEncoder
+import com.veilframe.app.qr.model.firstReadableAscii
 import com.veilframe.app.qr.model.BackgroundStyle
 import com.veilframe.app.qr.model.BasicGeometryProfile
 import com.veilframe.app.qr.model.ErrorCorrectionChoice
@@ -24,12 +25,15 @@ import com.veilframe.app.qr.validation.AutoRepairEngine
 import com.veilframe.app.qr.validation.ScanabilityReport
 import com.veilframe.app.qr.validation.ScanabilityValidator
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 import com.veilframe.app.qr.error.QrError
 import com.veilframe.app.qr.model.QrOutputFormat
 import com.veilframe.app.qr.model.QrOutputResult
+import androidx.core.graphics.createBitmap
 
 /**
  * Typed result of a QR code generation operation.
@@ -207,6 +211,7 @@ object QrGenerator {
                 val writeEci = design.forceEci ?: hasNonAscii
                 val artBitmap = design.imageSource.bitmap ?: design.imageSource.animatedFrames?.firstOrNull()
                 if (design.style == QrStyle.IMAGE_RESAMPLE &&
+                    design.resampleStyle.asciiProtection == null &&
                     design.resampleStyle.ditherMode == com.veilframe.app.qr.model.ResampleDitherMode.FLOYD_STEINBERG &&
                     artBitmap != null &&
                     !artBitmap.isRecycled
@@ -399,23 +404,36 @@ object QrGenerator {
                 outputHeight = size,
                 design = effectiveDesign
             )
-            when (val bitmapResult = generateBitmapResult(matrix, effectiveDesign, geometry)) {
-                is BitmapRenderResult.Failure -> QrRenderResult.Failure(bitmapResult.error)
-                is BitmapRenderResult.Success -> {
-                    val bitmap = bitmapResult.bitmap
-                    val report = if (strictValidation) {
-                        ScanabilityValidator.validateStrict(bitmap, effectiveDesign, matrix, content)
-                    } else {
-                        ScanabilityValidator.validateFast(bitmap, effectiveDesign, matrix, content)
+            effectiveDesign.firstReadableAscii<QrRenderResult>(
+                attempt = { candidate ->
+                    currentCoroutineContext().ensureActive()
+                    when (val rendered = generateBitmapResult(matrix, candidate, geometry)) {
+                        is BitmapRenderResult.Failure -> QrRenderResult.Failure(rendered.error)
+                        is BitmapRenderResult.Success -> {
+                            val bitmap = rendered.bitmap
+                            try {
+                                currentCoroutineContext().ensureActive()
+                                val report = if (strictValidation) {
+                                    ScanabilityValidator.validateStrict(bitmap, candidate, matrix, content)
+                                } else {
+                                    ScanabilityValidator.validateFast(bitmap, candidate, matrix, content)
+                                }
+                                currentCoroutineContext().ensureActive()
+                                QrRenderResult.Success(bitmap, report, matrix, candidate)
+                            } catch (t: Throwable) {
+                                bitmap.recycle()
+                                throw t
+                            }
+                        }
                     }
-                    QrRenderResult.Success(
-                        bitmap = bitmap,
-                        report = report,
-                        matrix = matrix,
-                        design = effectiveDesign
-                    )
-                }
-            }
+                },
+                retry = { result ->
+                    result is QrRenderResult.Success && with(result.report) {
+                        validationSkipped || !isScanReady || !decodeResult.success || decodeResult.text != content
+                    }
+                },
+                release = { (it as? QrRenderResult.Success)?.bitmap?.recycle() },
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -792,14 +810,13 @@ object QrGenerator {
                 val desc = when (imgSource) {
                     is com.veilframe.app.qr.model.ImageSource.Uri -> "Uri(${imgSource.value})"
                     is com.veilframe.app.qr.model.ImageSource.Resource -> "Resource(id=${imgSource.id})"
-                    else -> imgSource.toString()
                 }
                 return BitmapRenderResult.Failure(QrError.Image.UnmaterializedSource(desc))
             }
         }
 
         val bitmap = try {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            createBitmap(width, height, Bitmap.Config.ARGB_8888)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             return BitmapRenderResult.Failure(

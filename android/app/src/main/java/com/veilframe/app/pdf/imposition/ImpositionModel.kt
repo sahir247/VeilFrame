@@ -132,10 +132,13 @@ data class SheetLayout(
     val gutterYPt: Float = 0f,
     val placements: List<PagePlacement> = emptyList(),
     val bleedPt: Float = 0f,
+    val bleedMethod: BleedMethod = BleedMethod.WHITE_BORDER,
     val showCropMarks: Boolean = false,
     val showRegistrationTargets: Boolean = false,
     val showSafeZone: Boolean = false,
-    val showPageNumbers: Boolean = false
+    val showPageNumbers: Boolean = false,
+    val isHorizontalFold: Boolean? = null,
+    val isMiniZine8Page: Boolean = false,
 )
 
 /**

@@ -1,10 +1,6 @@
 package com.veilframe.app.cv.document
 
-import com.veilframe.app.cv.preprocess.Preprocessor
-import org.opencv.core.Core
 import org.opencv.core.Mat
-import org.opencv.core.Size
-import org.opencv.imgproc.Imgproc
 
 /**
  * DocumentScanner — detection + perspective correction + enhancement.
@@ -37,8 +33,27 @@ object DocumentScanner {
         /** ID / document mode: strong contrast, sharp text, minimal colour shift. */
         ID_DOCUMENT,
 
-        /** Auto color mode: CIELab chroma detection to pick between COLOR and GRAYSCALE. */
+        /** Soft white-clipped scan: pure-white paper, no bleed-through, subtle ink color retained. */
+        CLEAN_SCAN,
+
+        /** Crisp scan plus edge-gated unsharp sharpening (zero halos on white paper). */
+        SHARP_TEXT,
+
+        /** Pure-white scan with gamma-lifted strokes to minimize printer toner usage. */
+        INK_SAVING,
+
+        /** Glossy whiteboard / marker mode: strong shadow flattening + vivid marker chroma boost. */
+        WHITEBOARD,
+
+        /** 3-tier auto content classification: COLOR_FIGURE, COLOR_TEXT, or MONOCHROME_TEXT. */
         AUTO,
+    }
+
+    /** Authoritative 3-tier mapping from content class to enhancement mode. */
+    fun autoModeFor(contentClass: DocumentContentClass): DocumentMode = when (contentClass) {
+        DocumentContentClass.COLOR_FIGURE -> DocumentMode.ENHANCED
+        DocumentContentClass.COLOR_TEXT -> DocumentMode.CLEAN_SCAN
+        DocumentContentClass.MONOCHROME_TEXT -> DocumentMode.GRAYSCALE
     }
 
     data class ScanResult(
@@ -135,7 +150,7 @@ object DocumentScanner {
 
         DocumentMode.ENHANCED -> {
             context?.ensureActive()
-            val enhanced = DocumentPostProcessor.multiScaleRetinexOnL(image)
+            val enhanced = DocumentPostProcessor.enhanceColorDocument(image)
             if (enhanced !== image) {
                 enhanced.copyTo(image)
                 enhanced.release()
@@ -145,59 +160,68 @@ object DocumentScanner {
 
         DocumentMode.RECEIPT -> {
             context?.ensureActive()
-            val retinex = DocumentPostProcessor.multiScaleRetinexOnL(image)
-            context?.ensureActive()
-            val normalized = Preprocessor.normalize(retinex, clipLimit = 2.4)
-            context?.ensureActive()
-            val sharpened = Preprocessor.sharpen(normalized, amount = 0.6, radius = 1.0)
-            if (sharpened !== image) {
-                sharpened.copyTo(image)
-                sharpened.release()
-            }
-            if (retinex !== image) {
-                retinex.release()
-            }
-            if (normalized !== retinex && normalized !== image) {
-                normalized.release()
+            val receipt = DocumentPostProcessor.enhanceReceiptDocument(image)
+            if (receipt !== image) {
+                receipt.copyTo(image)
+                receipt.release()
             }
             image
         }
 
         DocumentMode.ID_DOCUMENT -> {
             context?.ensureActive()
-            val retinex = DocumentPostProcessor.multiScaleRetinexOnL(image)
-            context?.ensureActive()
-            val sharpened = com.veilframe.app.cv.sharpen.SmartSharpener.sharpen(
-                retinex,
-                com.veilframe.app.cv.sharpen.SmartSharpener.Params(amount = 0.6, radius = 1.0, threshold = 2.0),
-            )
-            if (sharpened !== image) {
-                sharpened.copyTo(image)
-                sharpened.release()
+            val idDoc = DocumentPostProcessor.enhanceIdDocument(image)
+            if (idDoc !== image) {
+                idDoc.copyTo(image)
+                idDoc.release()
             }
-            if (retinex !== image) {
-                retinex.release()
+            image
+        }
+
+        DocumentMode.CLEAN_SCAN -> {
+            context?.ensureActive()
+            val crisp = DocumentPostProcessor.enhanceCrispDocument(image, preserveInkColor = true)
+            if (crisp !== image) {
+                crisp.copyTo(image)
+                crisp.release()
+            }
+            image
+        }
+
+        DocumentMode.SHARP_TEXT -> {
+            context?.ensureActive()
+            val sharp = DocumentPostProcessor.enhanceSharpText(image, preserveInkColor = true)
+            if (sharp !== image) {
+                sharp.copyTo(image)
+                sharp.release()
+            }
+            image
+        }
+
+        DocumentMode.INK_SAVING -> {
+            context?.ensureActive()
+            val saved = DocumentPostProcessor.enhanceInkSaving(image)
+            if (saved !== image) {
+                saved.copyTo(image)
+                saved.release()
+            }
+            image
+        }
+
+        DocumentMode.WHITEBOARD -> {
+            context?.ensureActive()
+            val wb = DocumentPostProcessor.enhanceWhiteboardDocument(image)
+            if (wb !== image) {
+                wb.copyTo(image)
+                wb.release()
             }
             image
         }
 
         DocumentMode.AUTO -> {
             context?.ensureActive()
-            val detected = ColorDetector.autoColorMode(image, emptyList())
-            if (detected == DocumentColorMode.COLOR) {
-                val enhanced = DocumentPostProcessor.multiScaleRetinexOnL(image)
-                if (enhanced !== image) {
-                    enhanced.copyTo(image)
-                    enhanced.release()
-                }
-            } else {
-                val enhanced = DocumentPostProcessor.enhanceGrayscaleImage(image)
-                if (enhanced !== image) {
-                    enhanced.copyTo(image)
-                    enhanced.release()
-                }
-            }
-            image
+            val detected = ColorDetector.classifyDocumentContent(image, emptyList())
+            enhance(image, autoModeFor(detected), context)
         }
     }
 
@@ -220,6 +244,7 @@ object DocumentScanner {
         // requesting inference would silently skip the neural path on the first frame.
         // runSegmentationDirect safely joins the model's dedicated executor and returns
         // null if the model really is unavailable.
+        var neuralCorners: List<org.opencv.core.Point>? = null
         if (segmentationService != null) {
             val segResult = try {
                 segmentationService.runSegmentationDirect(source)
@@ -229,31 +254,49 @@ object DocumentScanner {
                 null
             }
             if (segResult != null) {
-                val neuralCorners = com.veilframe.app.cv.geometry.QuadDetector.detectFromSegmentation(
+                neuralCorners = com.veilframe.app.cv.geometry.QuadDetector.detectFromSegmentation(
                     segmentation = segResult.segmentation,
                     originalWidth = source.cols(),
                     originalHeight = source.rows(),
-                    isCaptureMode = isCaptureMode
+                    isCaptureMode = isCaptureMode,
                 )
-                if (neuralCorners != null && neuralCorners.size == 4) {
-                    return neuralCorners to 0.95
-                }
             }
         }
 
-        val detection = com.veilframe.app.cv.geometry.QuadDetector.detectWithBuffers(
-            source = source,
-            blurredMat = blurredMat,
-            edgesMat = edgesMat,
-            workingMaxEdge = workingMaxEdge,
-            minCoverage = minCoverage,
-            context = context,
-        )
-        return if (detection != null) {
-            detection.corners to detection.confidence
+        // Fast path: trust neural segmentation directly only when geometry is clearly full-page
+        // and rectangular. Otherwise compare honestly against classical/paper-chroma detection so
+        // narrow interior ink-column masks cannot masquerade as confidence=0.95.
+        val needsClassicCheck = if (neuralCorners == null || neuralCorners.size != 4) {
+            true
         } else {
-            emptyList<org.opencv.core.Point>() to 0.0
+            val nm = com.veilframe.app.cv.geometry.QuadDetector.quadMetrics(
+                neuralCorners,
+                source.cols(),
+                source.rows(),
+            )
+            nm.coverage < 0.55 || nm.widthRatio < 0.72 || nm.heightRatio < 0.72 || nm.shapeConfidence < 0.78
         }
+
+        val classicDetection = if (needsClassicCheck) {
+            com.veilframe.app.cv.geometry.QuadDetector.detectWithBuffers(
+                source = source,
+                blurredMat = blurredMat,
+                edgesMat = edgesMat,
+                workingMaxEdge = workingMaxEdge,
+                minCoverage = minCoverage,
+                context = context,
+            )
+        } else {
+            null
+        }
+
+        return com.veilframe.app.cv.geometry.QuadDetector.choosePreferredQuad(
+            neural = neuralCorners,
+            classic = classicDetection,
+            imgW = source.cols(),
+            imgH = source.rows(),
+            minCoverage = minCoverage,
+        ) ?: (emptyList<org.opencv.core.Point>() to 0.0)
     }
 
     fun findCorners(

@@ -111,7 +111,7 @@ class FolderScanner:
             on_error=on_error,
         )
 
-        if self.cancel_token.is_cancelled:
+        def cancelled_scan() -> ScanResult:
             return ScanResult(
                 config=self.config,
                 root_path=root_abs,
@@ -120,6 +120,9 @@ class FolderScanner:
                 errors=errors,
                 is_cancelled=True,
             )
+
+        if self.is_cancelled:
+            return cancelled_scan()
 
         # ----------------------------------------------------
         # 3. Intelligence, Classification, & Graph Construction
@@ -144,6 +147,8 @@ class FolderScanner:
                 and len(norm_rel.split("/")) <= 2
             )
             f.is_entry_point = is_ep
+            if self.is_cancelled:
+                return cancelled_scan()
             project_graph.add_file(norm_rel, is_entry_point=is_ep)
 
         # Step 3b: Classify files and scan secrets
@@ -151,8 +156,8 @@ class FolderScanner:
         secret_alerts_count = 0
 
         for f in files:
-            if self.cancel_token.is_cancelled:
-                break
+            if self.is_cancelled:
+                return cancelled_scan()
 
             norm_rel = f.relative_path.replace("\\", "/").strip("/")
 
@@ -179,8 +184,8 @@ class FolderScanner:
         # Step 3c: Extract imports for text source files into project graph
         if self.config.enable_intelligence and len(files) < 3000:
             for f in files:
-                if self.cancel_token.is_cancelled:
-                    break
+                if self.is_cancelled:
+                    return cancelled_scan()
                 if f.effective_category == FileCategory.SOURCE and not f.is_binary and 0 < f.size < 150_000:
                     try:
                         with open(f.path, "r", encoding="utf-8", errors="ignore") as src_f:
@@ -192,6 +197,8 @@ class FolderScanner:
 
             # Recalculate priority scores with real graph centrality bonus
             for f in files:
+                if self.is_cancelled:
+                    return cancelled_scan()
                 if f.effective_action != AIAction.EXCLUDE:
                     norm_rel = f.relative_path.replace("\\", "/").strip("/")
                     file_depth = len(norm_rel.split("/")) - 1
@@ -216,6 +223,7 @@ class FolderScanner:
                 algorithm=self.config.hash_algorithm,
                 max_workers=self.config.effective_hash_workers,
                 chunk_size=self.config.chunk_size_bytes,
+                cancel_event=self.cancel_token.event,
             )
             hasher.hash_files(files, on_progress=on_progress)
 
@@ -227,12 +235,27 @@ class FolderScanner:
                 algorithm=self.config.hash_algorithm,
                 workers=self.config.effective_hash_workers,
                 staged=self.config.duplicate_staged_hash,
+                chunk_size=self.config.chunk_size_bytes,
+                cancel_event=self.cancel_token.event,
             )
             duplicate_groups = dupe_finder.find_duplicates(files, on_progress=on_progress)
 
         # ----------------------------------------------------
         # 5. Database Persistence
         # ----------------------------------------------------
+        if self.is_cancelled:
+            return cancelled_scan()
+
+        # Hash and fingerprint failures are attached to file records by workers.
+        # Report them through the same channel as traversal failures, once per file.
+        for record in files:
+            if record.error:
+                error = ScanError(path=record.path, error_type="FileReadError", message=record.error)
+                errors.append(error)
+                if on_error:
+                    on_error(error)
+        if self.is_cancelled:
+            return cancelled_scan()
         db = FolderDatabase(db_path=db_path)
         db.insert_folders(folders)
         db.insert_files(files)
@@ -331,6 +354,6 @@ class FolderScanner:
             errors=errors,
             stats=stats,
             db_path=db_path,
-            is_cancelled=False,
+            is_cancelled=self.is_cancelled,
             project_context=project_context_payload,
         )

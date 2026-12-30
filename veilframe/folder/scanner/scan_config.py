@@ -5,7 +5,7 @@ veilframe.folder.scanner.scan_config — Configuration model, profiles, and opti
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Dict, Optional, Set
 
@@ -79,6 +79,8 @@ class ScanConfig:
         self.hash_algorithm = self.hash_algorithm.lower()
         if self.hash_algorithm == "none":
             self.include_hash = False
+            if self.detect_duplicates:
+                self.hash_algorithm = "sha256"
 
     @property
     def requires_stat(self) -> bool:
@@ -187,10 +189,8 @@ class ScanConfig:
         else:  # CUSTOM
             cfg = cls()
 
-        for k, v in overrides.items():
-            if hasattr(cfg, k):
-                setattr(cfg, k, v)
-        return cfg
+        # Apply the same normalisation to profile overrides as direct construction.
+        return replace(cfg, **{k: v for k, v in overrides.items() if k in cls.__dataclass_fields__})
 
     def to_dict(self) -> Dict[str, Any]:
         return {

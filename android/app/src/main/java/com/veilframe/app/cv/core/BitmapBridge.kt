@@ -6,6 +6,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
+import androidx.core.graphics.createBitmap
 
 /**
  * Bitmap ⇄ Mat bridge.
@@ -85,7 +86,7 @@ object BitmapBridge {
      * CV_8UC1 → ARGB_8888 (gray replicated).
      */
     fun toBitmap(mat: Mat): Bitmap {
-        val bitmap = Bitmap.createBitmap(mat.cols(), mat.rows(), Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(mat.cols(), mat.rows(), Bitmap.Config.ARGB_8888)
         when (mat.channels()) {
             4 -> {
                 val rgba = Mat()

@@ -1,7 +1,6 @@
 # VeilFrame CV Engine (OpenCV)
 
-Status: implemented incrementally — **QR stack is the primary capability**; other
-CV features land per the phase plan at the bottom of this document.
+Android 2.3.2 uses the in-tree [OpenCV SDK](../../android/opencv-sdk/build.gradle.kts). The engine supports QR recovery, image analysis, document processing, segmentation, sensor-noise processing and Motion Lab.
 
 ## Where it lives
 
@@ -20,10 +19,7 @@ app/src/main/java/com/veilframe/app/cv/
                    QrReliabilityGate, QrCodeDetectorDiagnostic
 ```
 
-Dependencies added to `:app`: `org.opencv:opencv:4.14.0` (pinned).
-WeChat detector + super-resolution Caffe models ship in
-`app/src/main/assets/cv/wechat_qr/` (offline-first; extracted to app storage at
-runtime because the Caffe loader needs real file paths).
+The app depends on `project(":opencv-sdk")`. The [custom SDK build](../../.github/workflows/build-opencv-sdk.yml) uses OpenCV 5.1.0 with WeChatQRCode. The bundled [QR assets](../../android/app/src/main/assets/cv/wechat_qr/) are `detect_2026april.onnx` and `sr_2026april_dynamic.onnx`. OpenCV DNN loads these files. The app does not require the ONNX Runtime library.
 
 ## QR architecture (authoritative)
 
@@ -58,7 +54,7 @@ Rules:
    `QrCodeDetectorDiagnostic` — an extremely lightweight diagnostic probe. It is
    never evidence for a PASS verdict.
 3. **Secondary fallback: Google ML Kit Barcode Scanning** (bundled, offline).
-   ZXing remains generator-side/legacy coverage only.
+   ZXing also supplies a final scanner fallback.
 4. **The validator tests the same engine users scan with.**
    `ScanabilityValidator.resolveDecoder()` prefers `WeChatQrDecoder`, so
    `validateFast` / `validateStrict` (export gate) exercise WeChatQRCode. When
@@ -69,6 +65,10 @@ Rules:
    strengthen modules, elevate EC) and drives `AutoRepairEngine` retries.
    SAFE / ARTISTIC_ENGINE / PARITY_EF mode distinctions are never silently
    changed by auto-repair.
+
+### Rendered ASCII
+
+Letter and Plain `##` use glyphs with solid sampling areas. ASCII Image tries the protection levels in detail-first order. The validator checks the expected payload at export. See [the renderer contract](../../ARCHITECTURE.md#html-qr-and-playback-contracts).
 
 ### QR reliability gate (graded, not binary)
 
@@ -148,13 +148,10 @@ are never all run on every frame.
 7. ✅ On-device neural segmentation & multi-modal PII pipelines integrated via Tencent NCNN (`U^2-Net-P`, `MODNet`, `UltraFace`, `YOLOv8n`), LiteRT (`ColorOsMattingPlugin` Lift & Shift), WeChatQRCode, and ML Kit (zero ONNX dependencies)
 8. ⬜ Device-level 6 GB concurrent stress execution (physical device test)
 
-Video boundary stays as planned: FFmpeg owns demux/decode/encode; the CV engine
-only analyses/interpolates decoded frames.
+The CV engine analyses and interpolates decoded frames. Motion Lab can use MediaCodec for hardware encoding with a software fallback.
 
 
-## Runtime status (v2.2.9, ADR 0006 & ADR 0007)
-
-Wiring reality in VeilFrame v2.2.9:
+## Android runtime integration
 
 - **Governed by CvEngine (lanes + memory admission + watchdog + telemetry):**
   - **INTERACTIVE Lane:** Background removal (`BackgroundRemover`), image-quality analysis (`ImageQualityAnalyzer`), document auto-crop, document enhance/filter, and per-page document Adjust dialog (`ColorEngine`).
@@ -171,6 +168,6 @@ Wiring reality in VeilFrame v2.2.9:
   (private, on-device, rotated at 512 KB; no network).
 - **Wired Video Extensions (v2.3.0+):** `VideoReframeEngine` (Multi-Aspect AI Auto-Reframe), `VideoStabilizerEngine` (2-Pass `libvidstab` EIS + OpenCV trajectory estimator), and `VideoPiiRedactionEngine` (tracked multi-modal temporal FFmpeg redaction) are wired exclusively inside Video Studio (`VideoStudioController`, `MediaProcessor`).
 - **Wired Background Remover Matting (v2.3.0+):** `ColorOsMattingPlugin` (`RembgModel.COLOROS_LIFT_SHIFT` / `RembgMode.LIFT_AND_SHIFT` LiteRT GPU/XNNPACK matting) is wired exclusively inside Background Remover (`BackgroundRemoverController`), never in Video Studio.
-- **Dormant / Helper Primitives:** `TemplateMatcher`, `FlowConsistency`, `FlowInterpolator`, and `MotionDetector` — see `cv/motion/README.md` and ADR 0006 for the wiring contract.
+- **Motion helpers.** `FrameSynthesizer` calls `FlowConsistency.check` and `FlowConsistency.refine`. See the [motion package](../../android/app/src/main/java/com/veilframe/app/cv/motion/README.md) for the production path.
 - **CI ratchet:** `android/scripts/check_cv_governance.sh` fails the build if a
   new consumer touches `cv.*` without CvRuntime/engine governance.

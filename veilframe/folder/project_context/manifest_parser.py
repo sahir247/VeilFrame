@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from xml.parsers import expat
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
@@ -352,25 +353,92 @@ def parse_gradle(path: str) -> Optional[ParsedManifest]:
     )
 
 
+_MAX_XML_MANIFEST_BYTES = 4 * 1024 * 1024
+
+
+@dataclass
+class _XmlNode:
+    tag: str
+    attrs: Dict[str, str]
+    text_parts: List[str] = field(default_factory=list)
+    children: List["_XmlNode"] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return "".join(self.text_parts)
+
+    def findtext(self, local_tag: str) -> Optional[str]:
+        for child in self.children:
+            if child.tag == local_tag:
+                return child.text
+        return None
+
+    def iter_descendants(self, local_tag: str):
+        for child in self.children:
+            if child.tag == local_tag:
+                yield child
+            yield from child.iter_descendants(local_tag)
+
+
+def _parse_xml_safely(path: str) -> _XmlNode:
+    """Parse an XML manifest with DOCTYPE/entity expansion strictly disabled."""
+    if os.path.getsize(path) > _MAX_XML_MANIFEST_BYTES:
+        raise ValueError(f"XML manifest exceeds size limit: {path}")
+    with open(path, "rb") as f:
+        data = f.read(_MAX_XML_MANIFEST_BYTES + 1)
+    if len(data) > _MAX_XML_MANIFEST_BYTES:
+        raise ValueError(f"XML manifest exceeds size limit: {path}")
+
+    parser = expat.ParserCreate(namespace_separator=" ")
+    stack: List[_XmlNode] = []
+    root_holder: List[_XmlNode] = []
+
+    def _reject_dtd(*_args, **_kwargs):
+        raise ValueError("DOCTYPE and XML entity declarations are forbidden")
+
+    def _start_element(name: str, attrs: Dict[str, str]):
+        local = name.rsplit(" ", 1)[-1]
+        node = _XmlNode(tag=local, attrs=dict(attrs))
+        if stack:
+            stack[-1].children.append(node)
+        else:
+            root_holder.append(node)
+        stack.append(node)
+
+    def _end_element(_name: str):
+        if stack:
+            stack.pop()
+
+    def _char_data(chunk: str):
+        if stack:
+            stack[-1].text_parts.append(chunk)
+
+    parser.StartDoctypeDeclHandler = _reject_dtd
+    parser.EntityDeclHandler = _reject_dtd
+    parser.UnparsedEntityDeclHandler = _reject_dtd
+    parser.ExternalEntityRefHandler = lambda *_a, **_kw: 0
+    parser.StartElementHandler = _start_element
+    parser.EndElementHandler = _end_element
+    parser.CharacterDataHandler = _char_data
+    parser.Parse(data, True)
+    if not root_holder:
+        raise ValueError("Empty XML manifest")
+    return root_holder[0]
+
+
 def parse_pom_xml(path: str) -> Optional[ParsedManifest]:
     """Parse Java Maven pom.xml manifest."""
     if not os.path.exists(path):
         return None
     try:
-        import xml.etree.ElementTree as ET
-        tree = ET.parse(path)
-        root = tree.getroot()
-        ns = ""
-        if root.tag.startswith("{"):
-            ns = root.tag.split("}")[0] + "}"
-
-        artifact_id = root.findtext(f"{ns}artifactId")
-        version = root.findtext(f"{ns}version")
+        root = _parse_xml_safely(path)
+        artifact_id = root.findtext("artifactId")
+        version = root.findtext("version")
         deps: Dict[str, str] = {}
-        for dep in root.findall(f".//{ns}dependency"):
-            g = dep.findtext(f"{ns}groupId") or ""
-            a = dep.findtext(f"{ns}artifactId") or ""
-            v = dep.findtext(f"{ns}version") or "*"
+        for dep in root.iter_descendants("dependency"):
+            g = dep.findtext("groupId") or ""
+            a = dep.findtext("artifactId") or ""
+            v = dep.findtext("version") or "*"
             if g and a:
                 deps[f"{g}:{a}"] = v
 
@@ -390,13 +458,11 @@ def parse_csproj(path: str) -> Optional[ParsedManifest]:
     if not os.path.exists(path):
         return None
     try:
-        import xml.etree.ElementTree as ET
-        tree = ET.parse(path)
-        root = tree.getroot()
+        root = _parse_xml_safely(path)
         deps: Dict[str, str] = {}
-        for pkg in root.findall(".//PackageReference"):
-            inc = pkg.get("Include")
-            ver = pkg.get("Version", "*")
+        for pkg in root.iter_descendants("PackageReference"):
+            inc = pkg.attrs.get("Include")
+            ver = pkg.attrs.get("Version", "*")
             if inc:
                 deps[inc] = ver
 

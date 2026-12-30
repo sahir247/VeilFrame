@@ -1,9 +1,15 @@
 package com.veilframe.app.media
 
+import android.content.ComponentName
+import android.content.ContextWrapper
+import android.content.Intent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
 class ModelDownloadBackgroundServiceTest {
 
@@ -50,5 +56,24 @@ class ModelDownloadBackgroundServiceTest {
         assertFalse(ModelDownloadBackgroundService.isDownloading("u2netp"))
         assertFalse(ModelDownloadBackgroundService.isDownloading("modnet"))
         assertFalse(ModelDownloadBackgroundService.isDownloading("realesrgan-x4plus"))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class ModelDownloadServiceDispatchTest {
+    @Test fun rejectedSingleCancellationDoesNotStopOtherDownloads() {
+        var stopped = false
+        val context = object : ContextWrapper(RuntimeEnvironment.getApplication()) {
+            override fun startService(service: Intent): ComponentName? {
+                assertEquals("portrait", service.getStringExtra(ModelDownloadBackgroundService.EXTRA_MODEL_ID))
+                throw IllegalStateException("Service start rejected")
+            }
+            override fun stopService(service: Intent): Boolean {
+                stopped = true
+                return true
+            }
+        }
+        ModelDownloadBackgroundService.cancelDownload(context, "portrait")
+        assertFalse(stopped)
     }
 }

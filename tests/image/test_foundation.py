@@ -293,6 +293,32 @@ class TestTrustAnchorRegistry(unittest.TestCase):
         self.assertEqual(d["signer_identity"]["key_id"], anchor.key_id)
         self.assertEqual(d["signer_identity"]["public_key_hash"], anchor.public_key_hash)
 
+    def test_pinned_roots_fail_closed_and_verify_ed25519_bundle_signature(self):
+        """PinnedRoots must reject unpinned/unsigned bundles and verify valid Ed25519 signatures."""
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        from veilframe.image.models.trust import PinnedRoots
+
+        priv = Ed25519PrivateKey.generate()
+        raw_pub = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        anchor = _make_anchor()
+        reg = _make_registry(anchor)
+
+        # No pinned keys -> fail closed (no silent dev bypass)
+        self.assertFalse(PinnedRoots().validate_registry_bundle(reg))
+
+        # Pinned keys present, missing signature -> fail closed
+        roots = PinnedRoots(root_public_keys=(raw_pub,))
+        self.assertFalse(roots.validate_registry_bundle(reg))
+
+        # Valid Ed25519 signature over canonical bundle bytes -> passes
+        reg.bundle_signature = priv.sign(reg.canonical_bundle_bytes())
+        self.assertTrue(roots.validate_registry_bundle(reg))
+
+        # Tampered registry version invalidates signature
+        reg.registry_version = "9.9.9"
+        self.assertFalse(roots.validate_registry_bundle(reg))
+
 
 # ===========================================================================
 # 4. GeometryIntegrityAuditor — Geometry Contract

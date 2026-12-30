@@ -1,11 +1,35 @@
 package com.veilframe.app.qr
 
-import android.graphics.Rect
+import com.veilframe.app.cv.qr.QrCvDetection
+import com.veilframe.app.cv.qr.QrDecodeSource
+import org.opencv.core.Point
 import com.veilframe.app.qr.scanner.QrScanner
 import org.junit.Assert.*
 import org.junit.Test
 
 class QrScannerTest {
+
+    private fun hit(value: String, x: Double, y: Double, radius: Double) = QrCvDetection(
+        value,
+        listOf(Point(x - radius, y - radius), Point(x + radius, y - radius),
+            Point(x + radius, y + radius), Point(x - radius, y + radius)),
+        QrDecodeSource.WECHAT,
+    )
+
+    @Test fun centeredCodeWinsEvenWhenLargerEdgeCodeIsDecodedFirst() {
+        val edge = hit("edge", 120.0, 120.0, 74.0)
+        val target = hit("target", 512.0, 288.0, 52.0)
+        assertEquals(target, QrScanner.nearestDetection(listOf(edge, target), 1024, 576))
+        assertEquals(edge, QrScanner.nearestDetection(listOf(edge), 1024, 576))
+    }
+
+    @Test fun portraitUsesUprightCenterAndUnknownLocationsRemainUsable() {
+        val edge = hit("edge", 512.0, 288.0, 34.0)
+        val target = hit("target", 288.0, 512.0, 34.0)
+        val unknown = edge.copy(corners = null)
+        assertEquals(target, QrScanner.nearestDetection(listOf(unknown, edge, target), 576, 1024))
+        assertEquals(unknown, QrScanner.nearestDetection(listOf(unknown, target.copy(rawValue = " ")), 576, 1024))
+    }
 
     @Test
     fun testMapUprightRectToBuffer0Degrees() {

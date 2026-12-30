@@ -184,6 +184,8 @@ enum class ResampleDitherMode {
     FLOYD_STEINBERG
 }
 
+enum class AsciiGlyph { LETTER, PLAIN }
+
 data class ResampleStyle(
     val seed: Long = 42L,
     val useSourceAsBackdrop: Boolean = false,
@@ -195,7 +197,10 @@ data class ResampleStyle(
     val backdropCornerRadius: Float = 0.0f,
     val rngMode: com.veilframe.app.qr.renderer.ResampleRngMode = com.veilframe.app.qr.renderer.ResampleRngMode.SYSTEM_UNSEEDED,
     val ditherMode: ResampleDitherMode = ResampleDitherMode.STOCHASTIC_EF,
-    val minVersion: Int = 1
+    val minVersion: Int = 1,
+    val coloredDither: Boolean = false,
+    val asciiProtection: AsciiProtection? = null,
+    val asciiGlyph: AsciiGlyph? = null,
 ) {
     /** True if a backdrop image should be rendered (either via an independent backdropBitmap or by reusing sourceImage). */
     val hasBackdrop: Boolean get() = backdropBitmap != null || useSourceAsBackdrop
@@ -959,7 +964,8 @@ data class QrDesign(
                     backdropScaleMode = params.resampleBackdropScaleMode,
                     backdropTint = params.resampleBackdropTint,
                     backdropCornerRadius = params.resampleBackdropCornerRadius,
-                    rngMode = params.resampleRngMode
+                    rngMode = params.resampleRngMode,
+                    coloredDither = params.resampleColoredDither
                 ),
                 backdropStyle = BackdropStyle(
                     color = params.backdropColor,

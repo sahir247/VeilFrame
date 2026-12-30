@@ -5,10 +5,11 @@ import android.util.Log
 import com.veilframe.app.media.CompressionResult
 import com.veilframe.app.media.ImageEditState
 import com.veilframe.app.media.ImageOutputConfig
+import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.media.metadata.ImageMetadataWriter
-import com.veilframe.app.privacy.ImageMetadataSanitizer
 import java.io.File
 import java.util.Locale
+import androidx.core.graphics.scale
 
 /**
  * Dedicated compression engine for Image Studio.
@@ -29,33 +30,42 @@ object ImageCompressionEngine {
         outputConfig: ImageOutputConfig,
         processedBitmap: Bitmap
     ): CompressionResult {
+        var workingBmp = processedBitmap
+        var tempProbeFile: File? = null
+        var committed = false
         return try {
             outFile.parentFile?.mkdirs()
-            if (outFile.exists()) outFile.delete()
+            if (outFile.exists()) check(outFile.delete()) { "Cannot replace old encoded output" }
 
             val targetFormat = ImageFormatEncoder.Format.fromString(outputConfig.format)
             val targetSizeKb = outputConfig.targetSizeKb ?: 250
             val isTargetSizeMode = outputConfig.compressionMode == "target_size" && targetSizeKb > 0
             val targetBytes = targetSizeKb.toLong() * 1024L
 
-            var workingBmp = processedBitmap
-            val tempProbeFile = File(outFile.parentFile, "probe_${System.currentTimeMillis()}.${targetFormat.extension}")
+            val probe = File.createTempFile("vf_probe_", ".${targetFormat.extension}", outFile.parentFile)
+            tempProbeFile = probe
 
             if (isTargetSizeMode) {
                 var bestFileUnderTarget = false
-                var optimalQuality = outputConfig.quality
+                // Lossless formats should try their original dimensions before any resize.
+                if (!targetFormat.supportsQuality) {
+                    val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, 100, dpi = outputConfig.dpi)
+                    if (ok && ImageContainerContract.matches(probe, targetFormat) && probe.length() <= targetBytes) {
+                        probe.copyTo(outFile, overwrite = true)
+                        bestFileUnderTarget = true
+                    }
+                }
 
                 if (targetFormat.supportsQuality) {
                     var low = 5
                     var high = 95
                     for (iter in 0 until 8) {
                         val mid = (low + high) / 2
-                        tempProbeFile.delete()
-                        val ok = ImageFormatEncoder.encodeImage(workingBmp, tempProbeFile, targetFormat, mid)
-                        if (ok && tempProbeFile.exists() && tempProbeFile.length() <= targetBytes) {
-                            tempProbeFile.copyTo(outFile, overwrite = true)
+                        probe.delete()
+                        val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, mid, dpi = outputConfig.dpi)
+                        if (ok && ImageContainerContract.matches(probe, targetFormat) && probe.length() <= targetBytes) {
+                            probe.copyTo(outFile, overwrite = true)
                             bestFileUnderTarget = true
-                            optimalQuality = mid
                             low = mid + 1 // try higher quality
                         } else {
                             high = mid - 1 // reduce quality
@@ -68,21 +78,23 @@ object ImageCompressionEngine {
                 if (!bestFileUnderTarget || (outFile.exists() && outFile.length() > targetBytes) || !outFile.exists()) {
                     var scale = 0.85f
                     for (downscaleAttempt in 0 until 6) {
-                        val newW = (workingBmp.width * scale).toInt().coerceAtLeast(32)
-                        val newH = (workingBmp.height * scale).toInt().coerceAtLeast(32)
+                        // Every trial derives from the original processed pixels rather than
+                        // successively resampling an already degraded image.
+                        val newW = (processedBitmap.width * scale).toInt().coerceIn(1, processedBitmap.width)
+                        val newH = (processedBitmap.height * scale).toInt().coerceIn(1, processedBitmap.height)
                         val downscaled = try {
-                            Bitmap.createScaledBitmap(workingBmp, newW, newH, true)
+                            processedBitmap.scale(newW, newH)
                         } catch (_: Exception) { null }
 
                         if (downscaled != null) {
-                            if (workingBmp != processedBitmap) workingBmp.recycle()
+                            if (workingBmp !== processedBitmap && workingBmp !== downscaled) workingBmp.recycle()
                             workingBmp = downscaled
 
-                            tempProbeFile.delete()
+                            probe.delete()
                             val probeQ = if (targetFormat.supportsQuality) 30 else 100
-                            val ok = ImageFormatEncoder.encodeImage(workingBmp, tempProbeFile, targetFormat, probeQ)
-                            if (ok && tempProbeFile.exists() && tempProbeFile.length() <= targetBytes) {
-                                tempProbeFile.copyTo(outFile, overwrite = true)
+                            val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, probeQ, dpi = outputConfig.dpi)
+                            if (ok && ImageContainerContract.matches(probe, targetFormat) && probe.length() <= targetBytes) {
+                                probe.copyTo(outFile, overwrite = true)
                                 bestFileUnderTarget = true
                                 break
                             }
@@ -91,40 +103,47 @@ object ImageCompressionEngine {
                     }
                 }
 
-                tempProbeFile.delete()
+                probe.delete()
 
                 if (!bestFileUnderTarget || !outFile.exists() || outFile.length() > targetBytes) {
-                    // Try one final minimum encode to report actual smallest achievable size
-                    tempProbeFile.delete()
-                    ImageFormatEncoder.encodeImage(workingBmp, tempProbeFile, targetFormat, 15)
-                    val minBytes = if (tempProbeFile.exists()) tempProbeFile.length() else workingBmp.byteCount.toLong()
-                    tempProbeFile.delete()
-                    if (workingBmp != processedBitmap) {
-                        try { workingBmp.recycle() } catch (_: Exception) {}
-                    }
-                    val formattedMin = if (minBytes < 1024) "$minBytes B" else if (minBytes < 1024 * 1024) "${minBytes / 1024} KB" else String.format(Locale.US, "%.1f MB", minBytes / (1024.0 * 1024.0))
+                    // A finite search cannot prove a mathematical minimum, and a
+                    // failed encode is not a measured file size.
+                    probe.delete()
+                    val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, 15)
+                    val minBytes = if (ok && ImageContainerContract.matches(probe, targetFormat)) probe.length() else 0L
+                    probe.delete()
+                    val detail = if (minBytes > 0) " Last valid trial: $minBytes bytes." else " Encoder could not produce a valid trial."
                     return CompressionResult(
                         success = false,
                         outputPath = outFile.absolutePath,
                         sizeBytes = minBytes,
-                        error = "Target size ${targetSizeKb} KB could not be achieved (smallest possible for ${targetFormat.displayName} was $formattedMin). Try selecting a larger target size or resizing image dimensions."
+                        error = "Target size ${targetSizeKb} KB was not achieved by the bounded ${targetFormat.displayName} search.$detail Try a larger target size or explicit resizing."
                     )
                 }
             } else {
                 // Quality mode: direct encode
-                ImageFormatEncoder.encodeImage(workingBmp, outFile, targetFormat, outputConfig.quality)
+                check(ImageFormatEncoder.encodeImage(workingBmp, outFile, targetFormat, outputConfig.quality, dpi = outputConfig.dpi)) {
+                    "Encoder failed for ${targetFormat.displayName}"
+                }
             }
 
-            if (workingBmp != processedBitmap) {
-                try { workingBmp.recycle() } catch (_: Exception) {}
+            check(ImageContainerContract.matches(outFile, targetFormat)) {
+                "Encoder output is not the requested ${targetFormat.displayName} container"
             }
-
-            // Metadata handling
-            if (editState.stripExif && outFile.exists()) {
-                ImageMetadataSanitizer.stripExifLossless(outFile, outFile)
-            } else if (!editState.stripExif && outFile.exists() && targetFormat == ImageFormatEncoder.Format.JPEG) {
-                ImageMetadataWriter.applyMetadata(outFile, editState)
+            val requestedDpi = outputConfig.dpi
+            if (requestedDpi != null && ImageDpiMetadata.supportsDpiMetadata(targetFormat.extension)) {
+                check(ImageDpiMetadata.applyDpiToFile(outFile, targetFormat.extension, requestedDpi)) {
+                    "Requested ${requestedDpi} DPI metadata could not be written for ${targetFormat.displayName}"
+                }
             }
+            // This is a fresh pixel encode, never a source-file copy. Do not run the
+            // generic EXIF scrubber's format-changing pixel re-encode fallback.
+            // Only explicitly requested custom metadata is written to supported JPEG.
+            if (!editState.stripExif && ImageMetadataWriter.hasCustomTags(editState)) {
+                check(targetFormat == ImageFormatEncoder.Format.JPEG) { "Custom EXIF is supported only for JPEG export" }
+                check(ImageMetadataWriter.applyMetadata(outFile, editState, dpi = requestedDpi)) { "Requested EXIF metadata could not be written" }
+            }
+            check(ImageContainerContract.matches(outFile, targetFormat)) { "Metadata operation changed the requested image container" }
 
             val targetBytesLimit = if (isTargetSizeMode) targetSizeKb.toLong() * 1024L else Long.MAX_VALUE
             val isSuccess = outFile.exists() && outFile.length() > 0L && outFile.length() <= targetBytesLimit
@@ -132,6 +151,7 @@ object ImageCompressionEngine {
                 val outSize = outFile.length()
                 val origSize = srcFile.length()
                 val savings = if (origSize > 0) ((origSize - outSize).toDouble() / origSize.toDouble() * 100.0) else 0.0
+                committed = true
                 CompressionResult(
                     success = true,
                     outputPath = outFile.absolutePath,
@@ -165,6 +185,10 @@ object ImageCompressionEngine {
                 savingsPercent = 0.0,
                 error = e.message ?: "Unknown compression error"
             )
+        } finally {
+            if (workingBmp !== processedBitmap && !workingBmp.isRecycled) workingBmp.recycle()
+            tempProbeFile?.delete()
+            if (!committed) outFile.delete()
         }
     }
 
@@ -190,7 +214,47 @@ object ImageCompressionEngine {
     }
 
     /**
-     * Computes empirical, high-precision size estimate for display in UI.
+     * Formats byte size change truthfully: negative when shrunk ("-63%"),
+     * positive when output grew ("+56%"), or "0%" when unchanged.
+     */
+    fun formatSizeDeltaPercent(originalBytes: Long, outputBytes: Long): String {
+        if (originalBytes <= 0L || outputBytes <= 0L) return "0%"
+        val pct = kotlin.math.round(((outputBytes - originalBytes).toDouble() / originalBytes.toDouble()) * 100.0).toInt()
+        return when {
+            pct < 0 -> "$pct%"
+            pct > 0 -> "+$pct%"
+            else -> "0%"
+        }
+    }
+
+    /**
+     * Scales a real probe-encode byte count from preview pixel area up/down to target pixel area.
+     * Encoded size grows sublinearly with pixel count for photographic images and flat PNGs.
+     */
+    fun scaleProbeEstimate(
+        probeBytes: Long,
+        probeWidth: Int,
+        probeHeight: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        format: ImageFormatEncoder.Format,
+    ): Long {
+        if (probeBytes <= 0L) return 0L
+        val probePixels = (probeWidth.toLong() * probeHeight.toLong()).coerceAtLeast(1L)
+        val targetPixels = (targetWidth.toLong() * targetHeight.toLong()).coerceAtLeast(1L)
+        if (probePixels == targetPixels) return probeBytes.coerceAtLeast(1024L)
+        val exponent = when (format) {
+            ImageFormatEncoder.Format.BMP -> 1.0
+            ImageFormatEncoder.Format.PNG -> 0.80
+            else -> 0.88
+        }
+        val ratio = targetPixels.toDouble() / probePixels.toDouble()
+        val scaled = probeBytes.toDouble() * Math.pow(ratio, exponent)
+        return scaled.toLong().coerceAtLeast(1024L)
+    }
+
+    /**
+     * Computes empirical fallback size estimate while debounced probe encoding executes.
      */
     fun estimateOutputBytes(
         originalBytes: Long,
@@ -224,10 +288,16 @@ object ImageCompressionEngine {
                 } else {
                     Math.pow(quality / 85.0, 1.35)
                 }
+                val pixelBaseline = (targetPixels * 0.16 * qFactor).toLong()
                 if (originalBytes > 0) {
-                    (originalBytes * dimRatio * qFactor).toLong().coerceIn(1024L, (targetPixels * 1.5).toLong())
+                    // Guard against wildly misleading scaling when source is a tiny PNG or huge BMP.
+                    val srcScaled = (originalBytes * dimRatio * qFactor).toLong()
+                    srcScaled.coerceIn(
+                        minOf(pixelBaseline, (originalBytes * dimRatio * 0.45).toLong()).coerceAtLeast(1024L),
+                        maxOf(pixelBaseline * 2L, 64L * 1024L),
+                    )
                 } else {
-                    (targetPixels * 0.22 * qFactor).toLong().coerceAtLeast(1024L)
+                    pixelBaseline.coerceAtLeast(1024L)
                 }
             }
             ImageFormatEncoder.Format.WEBP -> {
@@ -236,30 +306,39 @@ object ImageCompressionEngine {
                 } else {
                     Math.pow(quality / 85.0, 1.3)
                 }
-                val base = if (originalBytes > 0) (originalBytes * dimRatio * 0.72) else (targetPixels * 0.16)
-                (base * qFactor).toLong().coerceAtLeast(1024L)
+                val pixelBaseline = (targetPixels * 0.11 * qFactor).toLong()
+                if (originalBytes > 0) {
+                    val srcScaled = (originalBytes * dimRatio * 0.72 * qFactor).toLong()
+                    srcScaled.coerceIn(1024L, maxOf(pixelBaseline * 2L, 64L * 1024L))
+                } else {
+                    pixelBaseline.coerceAtLeast(1024L)
+                }
             }
             ImageFormatEncoder.Format.PNG -> {
-                // Deflate lossless compression for photographic content averages ~1.4 bytes/pixel
+                // Deflate lossless compression for photographic content averages ~1.1 bytes/pixel;
+                // graphics/screenshots can be far smaller, so prefer probe encode when available.
                 if (originalBytes > 0) {
-                    val candidate = (originalBytes * dimRatio * 2.2).toLong()
-                    minOf(candidate, (targetPixels * 1.4).toLong()).coerceAtLeast(1024L)
+                    val candidate = (originalBytes * dimRatio).toLong()
+                    minOf(candidate.coerceAtLeast(1024L), (targetPixels * 1.4).toLong().coerceAtLeast(1024L))
                 } else {
-                    (targetPixels * 1.4).toLong().coerceAtLeast(1024L)
+                    (targetPixels * 1.1).toLong().coerceAtLeast(1024L)
                 }
             }
             ImageFormatEncoder.Format.HEIF, ImageFormatEncoder.Format.HEIC, ImageFormatEncoder.Format.AVIF -> {
                 // Advanced intra-coding achieves ~45-55% smaller size than JPEG
                 val qFactor = Math.pow(quality / 85.0, 1.4)
-                val base = if (originalBytes > 0) (originalBytes * dimRatio * 0.50) else (targetPixels * 0.12)
-                (base * qFactor).toLong().coerceAtLeast(1024L)
+                val pixelBaseline = (targetPixels * 0.08 * qFactor).toLong()
+                if (originalBytes > 0) {
+                    val srcScaled = (originalBytes * dimRatio * 0.50 * qFactor).toLong()
+                    srcScaled.coerceIn(1024L, maxOf(pixelBaseline * 2L, 64L * 1024L))
+                } else {
+                    pixelBaseline.coerceAtLeast(1024L)
+                }
             }
             ImageFormatEncoder.Format.TIFF -> {
-                // Uncompressed or LZW TIFF
                 (targetPixels * 2.0).toLong().coerceAtLeast(1024L)
             }
             ImageFormatEncoder.Format.GIF -> {
-                // 8-bit palette indexed GIF
                 (targetPixels * 0.65).toLong().coerceAtLeast(1024L)
             }
         }

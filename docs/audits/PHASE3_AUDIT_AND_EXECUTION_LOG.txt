@@ -1,0 +1,420 @@
+================================================================================
+VEILFRAME PHASE 3 AUDIT, MAPPING, SAFETY REVIEW, AND IMPLEMENTATION LOG
+Created: 2026-12-13T17:32:54+05:30
+Branch: fix/workspace-integrity-audit-2026-11
+Starting HEAD: 62293daff1a33bd87417313b37f3fbc454ce5321
+Status: [DONE] All scoped Phase 3 items implemented, verified (JVM + Lint + Pytest + Governance + 24-class ARM64 physical device with concurrent logcat), and staged for focused commit/push
+================================================================================
+
+================================================================================
+SECTION 1: USER PROMPT (VERBATIM)
+================================================================================
+Phase 25 is a substantial upgrade. I've checked the latest PR #47 head, `62293da`.
+
+### 4
+
+New commits
+
+### 39
+
+Files changed
+
+### +4,873
+
+Lines added
+
+### −1,462
+
+Lines removed
+
+### 1\. New improvements
+
+| Component           | Implementation                                  |
+| ------------------- | ----------------------------------------------- |
+| Motion Lab          | Hardware AVC encoding with software fallback    |
+| RIFE                | Direct-buffer JNI transport                     |
+| VFR                 | Timestamp-preserving output pipeline            |
+| 4K processing       | Proportional 1920px processing cap              |
+| Image Studio        | All eight EXIF orientations                     |
+| Large-image export  | Banded processing for 48 MP photos              |
+| PII detection       | Bounded tiled scanning with coverage disclosure |
+| Image previews      | Reduced bitmap copying                          |
+| Update verification | Ed25519 fallback for API 26–32                  |
+| Navigation          | Dedicated predictive-back coordinator           |
+
+Your navigation controller has also decreased from 1,343 to 813 lines — a 39.5% reduction.
+
+### 2\. One new CI blocker
+
+Main CI — Failed
+
+OpenCV — Running
+
+Dependency compatibility — Passed
+
+I've inspected the actual failed job log. The failure is at CV Governance Ratchet, not a Kotlin compilation error.
+
+```text
+CV GOVERNANCE VIOLATION:
+LargeImageStripExporter.kt references
+com.veilframe.app.cv.* but never CvRuntime
+(native gate / engine).
+```
+
+This looks like a package-boundary issue: `LargeImageStripExporter` imports the streaming JPEG and PNG utilities from the CV package. The JPEG utility loads its own native library.
+
+The appropriate fix is to clarify the codec/runtime boundary, not simply disable the governance check.
+
+[View failed CI job](https://github.com/sahir247/VeilFrame/actions/runs/49100710547/job/151037938000?utm_source=chatgpt.com)
+
+### 3\. Physical-device testing
+
+### 150 tests across 24 classes
+
+### 148
+
+Passed
+
+### 1
+
+Failed
+
+### 1
+
+Skipped
+
+| Test suite                     | Reported results |
+| ------------------------------ | ---------------- |
+| Real-video Motion Lab          | 2/2              |
+| Motion Lab raw-frame transport | 13/13            |
+| EXIF and large-image exports   | 4/4              |
+| Office rendering               | 45/45 active     |
+| Canvas/SVG differential        | 13/13            |
+| NCNN device validation         | 7/7              |
+| Quick file intake              | 8/8              |
+
+The failed physical-device test is attributed to a missing external benchmark image rather than an observed inference failure. These device results are from your audit ledger, not my independent execution.
+
+### 4\. Important security finding
+
+Your execution log identifies a potentially significant issue:
+
+`EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY` fails BouncyCastle curve-point validation.
+
+Although the new fallback passes tests using generated valid keys, the actual pinned key remains unchanged. Consequently, production update-signature verification on affected Android versions still needs verification with a genuine signed manifest.
+
+Do not replace the pinned key arbitrarily; establish the correct production signing identity first.
+
+### 5\. Remaining priorities
+
+| Priority | Issue                                             |
+| -------- | ------------------------------------------------- |
+| P0       | Fix CV governance failure                         |
+| P0       | Validate production Ed25519 key                   |
+| P1       | Complete real-photo benchmark                     |
+| P1       | GDI+ lookup-table licensing review                |
+| P1       | Confirm hardware-encoded VFR timing independently |
+| P2       | Remaining large-controller decomposition          |
+
+### Overall assessment
+
+The new functionality is substantial, especially hardware video encoding, direct-buffer transport and memory-efficient 48 MP image export.
+
+Local verification now reports 2,000 JVM tests passed, zero lint errors and zero new lint warnings.
+
+However, I would not merge this exact head until the governance failure and production signing-key issue are resolved.
+
+[All four new commits](https://github.com/sahir247/VeilFrame/compare/f3c4fb1071679ec73591a1c9cd6853566b36e43d...62293daff1a33bd87417313b37f3fbc454ce5321?utm_source=chatgpt.com) · [Phase 25 execution log](https://github.com/sahir247/VeilFrame/blob/62293daff1a33bd87417313b37f3fbc454ce5321/docs/PHASE2_AUDIT_AND_EXECUTION_LOG.txt?utm_source=chatgpt.com)
+
+No code changes made during this review.
+
+**7.4 / 10** on [fix/workspace-integrity-audit-2026-11](https://github.com/sahir247/VeilFrame/tree/fix/workspace-integrity-audit-2026-11) at `62293daf` (13 Dec 2026, 16:22 IST). This pass is not a rerun of the EXIF, Motion Lab, and PII findings. Those were patched in `cebb3010`, `e44ed39a`, and `13f5f5fe`, and the device log on this head shows the EXIF and Motion Lab instrumentation green. The problems below are in the scanner, spreadsheets, Markdown, and model downloads.
+
+## Functional failures
+
+**The document camera saves the fast picture, not the sharp one.** [DocumentScannerController.kt](https://github.com/sahir247/VeilFrame/blob/fix/workspace-integrity-audit-2026-11/android/app/src/main/java/com/veilframe/app/document/DocumentScannerController.kt) asks for 4400×3300 and then sets `CAPTURE_MODE_MINIMIZE_LATENCY`. CameraX uses that mode to skip the still pipeline (noise reduction, edge sharpening, often the full-resolution sensor mode). A page that looked sharp in the viewfinder comes out soft, and the quad was detected on a different, smaller frame than the one that was saved.
+
+**Excel files that were not recalculated cannot be converted.** [OpenXmlDocumentParser.kt](https://github.com/sahir247/VeilFrame/blob/fix/workspace-integrity-audit-2026-11/android/app/src/main/java/com/veilframe/app/pdf/operations/OpenXmlDocumentParser.kt) throws `Formula at … has no cached result` as soon as one `<f>` cell has no `<v>`. LibreOffice and a lot of generated workbooks omit cached formula values. The whole workbook is rejected. There is no formula engine, which the formatter documents, but the user-facing result is “this spreadsheet will not open,” not “formulas were left blank.”
+
+**A shared Markdown file can run script.** The viewer turns JavaScript on so Mermaid can draw, then runs `MarkdownSecurityPolicy.sanitizeMarkdown` as a regex over the raw text. That regex does not decode HTML entities and does not understand SVG or MathML. `marked` (or whatever renders the string) decodes entities after the filter, so `jav&#97;script:` and similar payloads are still live in a WebView that any app can open via the exported `VIEW` intent for `text/markdown` and `*.md`. The `VeilFrameBridge` methods are mostly UI callbacks, so this is not a file-stealing bug. It is still script execution inside the app for a document the user only opened.
+
+**HD matting and Lift & Shift are pinned to floating `main` branches.** `MODNET` downloads `mobilenetv2.bin` from `github.com/FeiGeChuanShu/ncnn_Android_matting/main`. Lift & Shift downloads `image_matting_mobile.tflite` from `github.com/Sahir247/VeilFrame/main`. The SHA-256 checks will reject a changed file, which is safe, and it also means a force-push on either `main` makes that tool uninstallable until the app is rebuilt. The native loader still expects blob names `input` / `output` and MODNet’s `[-1, 1]` normalization. Those third-party MobileNetV2 weights only work if that exact graph matches. Nothing in the app proves that it still does.
+
+## What makes it slow
+
+**The scanner runs a 256×256 model on a full-resolution camera bitmap.** Analysis uses the same unbounded 4:3 `ResolutionSelector` as the preview, so on a typical phone that is an 8–12 MP stream. Every accepted frame calls `imageProxy.toBitmap()`, optionally allocates a second bitmap to rotate it, then `DocumentSegmentationService` scales that down to 256×256. The model never needed the large bitmap. `STRATEGY_KEEP_ONLY_LATEST` only drops frames. It does not stop the allocation. This is why the viewfinder runs hot and the quad lags behind the page.
+
+**PowerPoint export embeds every slide as a lossless bitmap.** `convertPptxToPdf` renders at 1920 px and then `LosslessFactory.createFromImage`. A ten-slide deck becomes a large Flate PDF, and the text is not selectable. The PDF subject line says the layout is approximate. The file size is the part the user feels.
+
+**QR Studio is compiled twice.** `QrStudioFragment.kt` is about 3,500 lines and nothing in the app constructs it. `QrStudioController` is the live one. Both are still compiled into the debug unit-test graph. That does not slow a frame. It slows every build and it will drift.
+
+## Implementation gaps
+
+- Large-photo export still refuses WebP, HEIC, AVIF, TIFF, and GIF when the bitmap will not fit. JPEG and PNG can strip-export. The other formats fail the batch on purpose. The chooser still offers them.
+- An exported activity reads `extra_navigate_destination` and will open Motion Lab or an image with whatever `content://` URI another app attaches. There is no confirmation step. The read is limited to URIs the sender can grant, so this is a surprise-navigation hole, not a sandbox escape.
+- HTML-to-PDF loads the page with JavaScript off, then waits a fixed 500 ms (`convertHtmlToPdf`) or 1,500 ms (`convertUrlToPdf`). Pages that paint after that delay are clipped. Remote URLs are fetched from the phone, including LAN addresses.
+- Spreadsheet charts and PowerPoint still draw a subset. The phase-23 capture against PowerPoint 16.0 was still about 4% and 7% of pixels off. That has not become a compatibility claim, and it is still what “open this deck” does.
+- `:app:lintDebug` is still 0 errors and 3,724 warnings. The phase-25 note says none of those warnings were removed.
+
+## What to change
+
+1. **Scanner, in this order.** Set analysis to a bound around 640 px on the long edge, or downscale before `toBitmap()` leaves the analyzer. Switch still capture to `CAPTURE_MODE_MAXIMIZE_QUALITY`, and keep the 4400×3300 request. Run the 256×256 model on the small bitmap only.
+2. **Spreadsheets.** If a formula has no cached `<v>`, keep the sheet and print a visible blank or the formula text. Do not fail the file. A real formula engine is a different project. Refusing the workbook is the wrong default.
+3. **Markdown.** Parse and sanitize after entity decoding, or drop raw HTML entirely and render Mermaid in a sandbox with no bridge. Do not regex-filter the source and then let the engine decode it.
+4. **Pin model URLs to a commit, not `main`.** Vendor `modnet` and `image_matting_mobile.tflite` into a release asset. Add one device test that the loaded NCNN graph’s input blob is `input` and the output is a single-channel mask.
+5. **Delete `QrStudioFragment` or stop compiling it.** One QR UI.
+6. **PPTX PDF should be JPEG or JPEG2000 at a stated quality, with the approximate-layout warning kept.** Lossless 1080p slides are why that export feels stuck.
+
+The Motion Lab timestamp contract, the PDF signature checker, and the new strip exporter are in good shape. The next failures are the document camera doing too much work on the wrong frame, and Excel and Markdown rejecting or executing input they should have contained.
+
+================================================================================
+SECTION 2: LIVE CODEBASE SEARCH & MAPPING FINDINGS (REAL-TIME)
+================================================================================
+
+All CI blockers, security findings, functional failures, performance bottlenecks, and implementation gaps reported against PR #47 (`62293daf`) were verified directly against source files, build scripts, git history, cryptography checks, and local governance tools.
+
+### Finding C1 [P0 — CI Blocker]: CV Governance Ratchet Failure on Codec/Runtime Package Boundary
+- Reproduced locally (`bash android/scripts/check_cv_governance.sh`):
+  `CV GOVERNANCE VIOLATION: app/src/main/java/com/veilframe/app/media/compression/LargeImageStripExporter.kt references com.veilframe.app.cv.* but never CvRuntime (native gate / engine).`
+- Mapped cause:
+  - `LargeImageStripExporter.kt:16-18` (package `com.veilframe.app.media.compression`) imports `StreamingJpeg`, `StreamingRgbaPng`, and `StreamingPngVerifier`, which currently reside inside `com.veilframe.app.cv.segmentation.rembg`.
+  - None of `StreamingJpeg` (`libveilframe_jpeg` / libjpeg-turbo), `StreamingRgbaPng` (zlib `Deflater`), or `StreamingPngVerifier` depend on OpenCV or `CvRuntime`. Placing generic streaming codecs under `com.veilframe.app.cv.*` conflates codec I/O utilities with governed OpenCV/NCNN engines (`streaming_jpeg_jni.cpp:82` hardcodes `Java_com_veilframe_app_cv_segmentation_rembg_StreamingJpeg_##name`).
+  - Only other consumers are `OriginalResolutionCutout.kt`, `MotionLabRawFramePipe.kt` (inside `cv/`), `StreamingJpegDeviceTest.kt`, `StreamingRgbaPngTest.kt`, `OriginalResolutionCutoutDeviceTest.kt`, and `ImageStudioExifAndStripDeviceTest.kt`.
+
+### Finding S1 [P0 — Security]: Pinned `EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY` Is Mathematically Off-Curve
+- Mapped location: `AppUpdateManager.kt:62` (`EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY = "MCowBQYDK2VwAyEAm+y6kG/gWd7rU6B6z7VpW3rM5s+bL1/uP4V5mK3Q0G8="`), introduced in commit `07215d37`.
+- Mathematical verification:
+  - Decodes to 44 bytes: 12-byte ASN.1 Ed25519 SPKI header `302a300506032b6570032100` + 32-byte payload `9becba906fe059deeb53a07acfb5695b7acce6cf9b2f5fee3f857998add0d06f`.
+  - Checking twisted Edwards curve membership `-y^2 + x^2 = 1 + d*x^2*y^2 (mod 2^255-19)` proves Legendre symbol `((y^2-1)/(d*y^2+1))^((p-1)/2) mod p == p-1` (**`NOT_ON_CURVE`**). No valid Ed25519 private key can correspond to it; OpenSSL `load_der_public_key` only checks ASN.1 framing lazily while BouncyCastle `PublicKeyFactory.createKey` validates point partial validity eagerly and throws.
+  - Meanwhile, `android/update.json` has no `"signature"` field (`ManifestSignatureStatus.Absent`), and `.github/workflows/ci.yml:1556-1613` publishes/repairs `update.json` unsigned while `AppUpdateManager` falls back to GitHub Release API `digest` + `PINNED_PRODUCTION_CERT_SHA256` (`76b85fb2...`). No private Ed25519 key exists anywhere in the repository.
+  - Per user directive: **Do not replace `EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY` arbitrarily with an unowned key**; make the unprovisioned/invalid curve state explicit, fail-closed, and documented with clear provisioning tooling so the production owner supplies the authentic public key + signing secret.
+
+### Finding F1 [P0 — Functional + Performance]: Document Camera Captures Low-Quality Latency Frames & Runs 256x256 LiteRT on Full 8–12 MP Stream
+- Mapped locations:
+  - `DocumentScannerController.kt:550`: `ImageCapture.Builder()...setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)` paired with `Size(4400, 3300)`. `MINIMIZE_LATENCY` disables CameraX's quality still-capture pipeline (denoise/sharpening/full-sensor still ISP).
+  - `DocumentScannerController.kt:568-571`: `ImageAnalysis.Builder().setResolutionSelector(ratio43)...` uses unbounded 4:3 resolution (often 8–12 MP RGBA_8888).
+  - `DocumentScannerController.kt:753-799`: `processFrameAsync` converts full-res `ImageProxy` via `imageProxy.toBitmap()` + rotates a second full-res `Bitmap`, then calls `DocumentSegmentationService.runSegmentation(frameBitmap)` which immediately downscales to `256x256` (`DocumentSegmentationService.kt:95-96,279`).
+  - Quad overlay consistency: `processCapturedPhotoThroughFirstPipeline` (`:961-989`) re-runs segmentation + OpenCV `QuadDetector` on the captured full-res `sourceBitmap`, whereas live viewfinder draws `QuadDetector` corners scaled from `(frameWidth, frameHeight)` onto `DocumentQuadOverlayView` (`FILL_CENTER` mapping). Keeping `ImageAnalysis` bounded to 4:3 around `640x480` preserves the exact aspect ratio & `UseCaseGroup` viewport while cutting live per-frame bitmap allocations by >16x.
+
+### Finding F2 [P0 — Functional Failure]: Excel Workbooks Without Cached Formula Values Abort Conversion
+- Mapped locations:
+  - `OpenXmlDocumentParser.kt:2109-2116`: throws `IOException("Formula at $cellRef has no cached result; recalculate and save the workbook first")` when `<f>` has no `<v>`, and `require(cellVal.isNotEmpty() || cellType == "str")` throws `IllegalArgumentException` on `<f>...</f><v/>`.
+  - `OpenXmlDocumentParserTest.kt:119,147`: explicitly asserts throws on `<c r="A1"><f>1+2</f></c>` and `<c r="A1"><f>1+2</f><v/></c>`.
+  - `OfficeConverter.kt:1070-1076`: builds sheet subtitle notes (`"cached formulas; not recalculated"`, `"conditional formatting partial"`, etc.) directly from `XlsxSheetData` counts.
+
+### Finding F3 [P0 — Security]: Shared Markdown Viewer Permits Script/Entity/KaTeX/Resource-Nav Bypass
+- Mapped locations:
+  - `AndroidManifest.xml:79-107`: exports `MainActivity` for `ACTION_SEND`/`ACTION_VIEW` on `text/markdown`, `*.md`, `*.markdown`, loading untrusted shared documents into WebView (`javaScriptEnabled = true` for Mermaid, `VeilFrameBridge` attached).
+  - `MarkdownSecurityPolicy.kt:17-116`: `sanitizeMarkdown()` runs raw regex before HTML entity decoding, missing numeric/hex/named entities (`jav&#97;script:`, `&colon;`, control chars) and dangerous container tags (`<svg>`, `<math>`, `<style>`, `<template>`, `<textarea>`, `<title>`, `<noscript>`, `<audio>`, `<video>`).
+  - `assets/markdown/viewer.js:270-296, 284, 560, 719-778`:
+    - Restores `%%%KATEX_...%%%` **with `trust: true`** BEFORE `sanitizeHtml(html)` (`:284`).
+    - `sanitizeHtml(rawHtml)` (`:719-778`) uses a minimal forbidden tag list (omitting `SVG`, `MATH`, `STYLE`, `TEMPLATE`, `TEXTAREA`, `TITLE`, `NOSCRIPT`, `AUDIO`, `VIDEO`, `SOURCE`, `ANIMATE`, `SET`, `USE`), strips control chars only via `.trim()`, omits `style=` / `srcdoc` / `xlink:href` schemes (`&#10;javascript:`) safely after normalization, and allows `href` to `/__vf_resource__?path=evil.svg`.
+  - `MarkdownWebViewClient.kt:66-81` & `MarkdownResourceResolver.kt:31`: allows direct top-frame navigation to any `https://appassets.androidplatform.net/...` URL, AND serves `.svg` as `image/svg+xml`, enabling top-frame SVG script execution via `<a href="/__vf_resource__?path=evil.svg&base=...">`!
+  - `viewer.html`: lacks an explicit `<meta http-equiv="Content-Security-Policy" ...>` forbidding inline `<script>`, `on*` handlers, and `javascript:` navigation (`mermaid.min.js` offline rendering does not use `eval`/`unsafe-inline` scripts).
+
+### Finding F4 [P0/P1 — Reliability & Integrity]: Floating `main` URLs on Model Downloads & Missing NCNN Blob/Mask Verification
+- Mapped locations:
+  - `RembgModel.kt:48-49`: `MODNET` points to `raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/main/.../mobilenetv2.{bin,param}`. Verified immutable upstream commit `10481d0a0761525347ab03e62f5f02187740491c` produces byte-exact SHA-256 matches (`519656a49f...` & `6748834c44...`); `mobilenetv2.param` declares `Input input 0 1 input` and final `Convolution Conv_485 ... output 0=1 ... 9=4`.
+  - `RembgModel.kt:65`: `COLOROS_LIFT_SHIFT` points to `raw.githubusercontent.com/Sahir247/VeilFrame/main/models/lift_shift/image_matting_mobile.tflite`. Verified commit `796df9b553cf066370a8880b246f4dcea4d0f083` (`v2.3.1`) & `models/lift_shift/image_matting_mobile.tflite` match `1bc680ab37...` (`8,409,160` bytes).
+  - `RifeModelRegistry.kt:46,66,86,106`: `paramFallbackUrl`/`binFallbackUrl` also point to `.../main/...` instead of commit `796df9b553cf066370a8880b246f4dcea4d0f083`.
+  - `scripts/assemble_release_assets.py:45-68` + `tests/test_release_assets_gate.py:53` enforce strict installer bundle artifact sets for `VeilFrame-all-release-assets`, while `.github/workflows/ci.yml:1498-1610` permits additional release assets on GitHub Releases (`required <= assets.keys()`). `FeiGeChuanShu/ncnn_Android_matting` has no `LICENSE` file in upstream repo, whereas `models/lift_shift/image_matting_mobile.tflite` is in-repo; release workflows & `RembgModel` can support commit-pinned primary URLs + GitHub Release asset download URLs cleanly.
+  - `matting_jni.cpp` & `NcnnMattingContractTest.kt`: lacks a native inspection/device test explicitly verifying `net->input_names()` (`"input"`) / `net->output_names()` (`"output"`) and single-channel `[0,1]` output contract for loaded MODNet / U2-Net-P NCNN graphs.
+
+### Finding F5 [P1 — Build Hygiene]: Duplicate Unused `QrStudioFragment.kt` Compiled in Every Build
+- Mapped locations:
+  - `android/app/src/main/java/com/veilframe/app/qr/ui/QrStudioFragment.kt` (`2,881` lines), `android/app/src/main/res/layout/fragment_qr_studio.xml`, and `androidx.viewpager2:viewpager2:1.1.0` (`build.gradle.kts:348-349`).
+  - Zero runtime callers or XML/test references exist outside `QrStudioFragment.kt` itself (`QrStudioController.kt` + `layout_qr_studio.xml` is the live implementation).
+
+### Finding F6 [P1 — Performance]: PowerPoint PDF Export Uses Lossless Flate 1080p Bitmaps
+- Mapped location: `OfficeConverter.kt:2667-2696` (`convertPptxToPdf` -> `LosslessFactory.createFromImage(document, bitmap)`).
+- Causes large multi-megabyte PDFs and slower encode for 1920px slide renders; `JPEGFactory` is already in PDFBox classpath.
+
+### Finding F7 [P1 — Licensing Review]: Proprietary `gdiplus.dll` Lookup Table in `PptxTablePaint.kt`
+- Mapped location: `PptxTablePaint.kt:107-129` embeds `GDIP_SIGMA_LUT_128` (`// Exact 128-entry half-table from C:\Windows\System32\gdiplus.dll (@ 0x18017f110, divisor 65536)`).
+- Mathematical analysis: GDI+ `SigmaBell(1.0)` matches the normalized cumulative truncated Gaussian bell over `[0, 1]` with `sigma = 0.25`:
+  `S(t) = 0.5 * (1 + erf(sqrt(8) * (t - 0.5)) / erf(sqrt(8) * 0.5))`
+  Matching all 128 entries to `<= 1/65536` (`0.000015`) with pure clean-room math (`erf` approximation, no binary DLL data).
+
+### Finding G1 [P1 — Implementation Gaps & Remaining Audits]:
+- **G1a — Large-Photo Export Format Chooser UX (`ImageStudioController.kt:168-186,397-415`)**: When a loaded image requires strip export (exceeds full-res exact heap budget and user has no downscale), `WEBP`/`HEIF`/`HEIC`/`AVIF`/`TIFF`/`GIF` chips remain selectable without immediate guidance until batch export fails closed.
+- **G1b — Exported `MainActivity` `extra_navigate_destination` Intent Spoofing (`MainActivityIntentHandler.kt:18-34`)**: Exported `MainActivity` honors `"extra_navigate_destination"` (`IMAGE_UPSCALER`, `MOTION_LAB` + `extra_video_uri`/`data`, `VIDEO_STUDIO`) from ANY external app without verifying an internal origin. Producers are `VeilFrameProcessingService.kt:1108,1146`, `UpscaleForegroundService.kt:233`, `MotionLabForegroundService.kt:166,199`, `VideoStudioForegroundService.kt:174`.
+- **G1c — `HtmlToPdfConverter.kt:55-285`**:
+  - `convertUrlToPdf` allows arbitrary `http`/`https`/`file`/`content` URLs and private/loopback/link-local LAN IPs without SSRF/host blocking on initial load or subresources/redirects.
+  - Both `convertUrlToPdf` (`1500 ms`) and `convertHtmlToPdf` (`500 ms` + `200 ms`) use fixed blind delays rather than layout-stabilization settling.
+- **G1d — Independent Hardware-Encoded VFR Timing & Benchmark Fixture**:
+  - `MotionLabHardwareEncoder` VFR timing verified by `MotionLabVfrMux.verify` (`MediaExtractor`); adding independent FFmpeg/FFprobe (`FFprobeKit`) packet PTS + frame-by-frame hash verification confirms container timestamps & decoded frames independently of `MediaExtractor` (when device is connected over ADB).
+  - `NcnnMigrationOnDeviceTest#test6_Rembg_ComprehensiveBenchmark_RealPhotos` requires 5 benchmark photos in `/data/local/tmp/bench/input/` (`1_group_human.jpg`..`5_object_chair.jpg`); check host/device availability when ADB is connected.
+- **G1e — Lint Warnings (`3,724`) & Remaining Large Controllers**:
+  - Lint breakdown (`lint-results-debug.xml`): `HardcodedText` (2,047), `SetTextI18n` (1,048), `UseKtx` (312), `ContentDescription` (77), `Overdraw` (56), `SmallSp` (32), `UnusedResources` (30), `NotifyDataSetChanged` (25), etc. Safe cleanup of `QrStudioFragment.kt` + `UseKtx`/`ContentDescription` reduces bloat without disturbing UI text assertions; large feature controllers (`OfficeConverter.kt` 3,314 lines, `QrStudioController.kt` 3,104 lines, `VideoStudioController.kt` 3,086 lines) remain deferred unless low-risk helpers emerge.
+
+================================================================================
+SECTION 3: REMEDIATION PLAN (REAL-TIME)
+================================================================================
+
+1. **Plan C1 [P0 — CV Governance Boundary Clarification]**:
+   - Move `StreamingJpeg.kt`, `StreamingRgbaPng.kt`, and `StreamingPngVerifier.kt` cleanly from `com.veilframe.app.cv.segmentation.rembg` to `com.veilframe.app.media.compression` (where codecs belong!).
+   - Update `streaming_jpeg_jni.cpp:82` (`#define JNI_METHOD(name) Java_com_veilframe_app_media_compression_StreamingJpeg_##name`).
+   - Update imports in `OriginalResolutionCutout.kt`, `MotionLabRawFramePipe.kt`, `LargeImageStripExporter.kt`, `StreamingJpegDeviceTest.kt`, `StreamingRgbaPngTest.kt`, `OriginalResolutionCutoutDeviceTest.kt`, and `ImageStudioExifAndStripDeviceTest.kt` (moving `Streaming*Test` into `media/compression/` package to match source).
+   - Leave `android/scripts/check_cv_governance.sh` strict and unmodified (or verify 0 exemptions added!). Verify `check_cv_governance.sh` exits 0 locally.
+
+2. **Plan S1 [P0 — Update Manifest Ed25519 Key Handling & Honest Diagnostics]**:
+   - Preserve `EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY` constant (per explicit user rule not to fabricate/swap an arbitrary key).
+   - Add `isEmbeddedSigningKeyValid(): Boolean` and `isValidEd25519PublicKey(publicKeyX509: ByteArray): Boolean` in `AppUpdateManager.kt`, emitting a clear explicit `[SEC]` diagnostic when an embedded key fails curve validation (`NOT_ON_CURVE` / unprovisioned), while guaranteeing fail-closed `false` on any `"signature"` present.
+   - Add an offline release-manifest signing/verification utility `scripts/sign_update_manifest.py` (with unit tests in `tests/`) so the repository owner can generate an authentic Curve25519 keypair, update `EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY`, and sign `update.json` during releases without modifying production trust anchors prematurely.
+
+3. **Plan F1 [P0 — Document Camera Quality Capture & <=640px Live Analysis]**:
+   - In `DocumentScannerController.kt`:
+     - Switch `ImageCapture.Builder()` mode from `CAPTURE_MODE_MINIMIZE_LATENCY` to `ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY` while keeping `Size(4400, 3300)` + `AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY`.
+     - Configure `ImageAnalysis.Builder()` with a 4:3 `ResolutionSelector` targeting `Size(640, 480)` (`FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER` + `RATIO_4_3_FALLBACK_AUTO_STRATEGY`).
+     - Extract a testable helper (`DocumentScannerFramePolicy` or companion helper) computing/enforcing analysis target scale (`maxEdge <= 640`): in `processFrameAsync`, if hardware HAL still delivers a frame larger than `640px`, rotate + downscale in ONE `Matrix` pass (never keeping a full-resolution analysis `Bitmap` alive), then pass that small `<= 640px` bitmap to `DocumentSegmentationService.runSegmentation` and `QuadDetector.detectFromSegmentation`.
+
+4. **Plan F2 [P0 — Excel Unrecalculated Formula Handling]**:
+   - Add `uncachedFormulaCount: Int = 0` to `OpenXmlDocumentParser.WorksheetMetadata` and `XlsxSheetData`.
+   - In `OpenXmlDocumentParser.kt:2106-2118`: when `<f>` exists with missing `<v>` OR empty numeric `<v/>`, increment `uncachedFormulaCount++`, leave `cellVal = ""` (visible blank), and continue parsing the sheet instead of throwing `IOException` or `IllegalArgumentException`.
+   - In `OfficeConverter.kt:1070-1076`: append `"uncached formulas left blank"` to sheet title notes whenever `sheet.uncachedFormulaCount > 0`.
+   - Update `OpenXmlDocumentParserTest.kt` to assert uncached `<f>1+2</f>` and `<f>1+2</f><v/>` convert cleanly with blank cell output and accurate `uncachedFormulaCount`, while continuing to reject malformed `s`, `XFE1`, wrong row, invalid shared strings, and duplicate refs.
+
+5. **Plan F3 [P0 — Markdown Security Defense-in-Depth]**:
+   - In `MarkdownSecurityPolicy.kt`:
+     - Add recursive HTML character reference decoder (decimal `&#...;`, hex `&#x...;`, critical named entities) before scheme/handler normalization, control/whitespace normalization for `javascript:`/`vbscript:`/`data:text/html` checks, strip `<svg>`, `<math>`, `<style>`, `<template>`, `<textarea>`, `<title>`, `<noscript>`, `<audio>`, `<video>`, `<source>`, `<iframe>`, `<object>`, `<embed>`, `<script>`, `<form>`, `<input>` (non-checkbox), `<base>`, `<meta>`, `<link>`, strip `style=`, `srcdoc=`, `formaction=`, `xlink:href=` / dangerous `href`/`src` links (including Markdown link/image syntax `[x](jav&#97;script:...)`), while preserving safe formatting tags (`div`, `span`, `details`, `summary`, `table`, etc.).
+     - Add explicit `isSafeMarkdownUrl(url: String): Boolean` allowing only `http`, `https`, `mailto`, `#fragment`, relative/resource paths (not `.svg` in navigation), and safe raster `data:image/(png|jpeg|jpg|gif|webp|bmp|avif);base64,...` (blocking `data:image/svg+xml`).
+   - In `assets/markdown/viewer.js` & `viewer.html`:
+     - Add strict CSP `<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://appassets.androidplatform.net; script-src https://appassets.androidplatform.net; style-src https://appassets.androidplatform.net 'unsafe-inline'; img-src https://appassets.androidplatform.net https: http: data: blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none';">` in `viewer.html` (blocking inline scripts, `eval`, and `on*` handlers at Chromium level; note Mermaid offline script runs via `<script src="lib/mermaid/mermaid.min.js">` only!).
+     - Replace blocklist `sanitizeHtml` with strict DOM element + attribute **allowlist** (`h1..h6`, `p`, `br`, `hr`, `blockquote`, `pre`, `code`, `ul`, `ol`, `li`, `dl`, `dt`, `dd`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`, `div`, `span`, `a`, `img`, `strong`, `b`, `em`, `i`, `u`, `s`, `del`, `ins`, `sub`, `sup`, `kbd`, `mark`, `abbr`, `small`, `details`, `summary`, `input[type=checkbox][disabled]`) AFTER `marked.parse` and **BEFORE** KaTeX replacement!
+     - Set KaTeX `trust: false` (so `\href{javascript:...}` / `\htmlData` cannot run).
+     - Validate schemes after DOM decoding + control-char strip in `sanitizeHtml`, `renderer.link`, and `renderer.image`.
+     - Strip `<script>` / `on*` / `javascript:` / `xlink:href="javascript:"` from `mermaid.render()` output SVG (`res.svg`) in addition to `securityLevel: 'strict'`.
+   - In `MarkdownWebViewClient.kt` & `MarkdownResourceResolver.kt`:
+     - Block top-frame navigation (`shouldOverrideUrlLoading`) to `/__vf_resource__` or non-`viewer.html` internal URLs; remove `.svg` / `image/svg+xml` from `MarkdownResourceResolver` (or serve `.svg` safely only without active top-frame navigation). Actually removing `"svg"` from `supportedImageMimes` or blocking `/__vf_resource__` navigation in `shouldOverrideUrlLoading` (and removing active `"svg" to "image/svg+xml"` if SVG can execute script — let's check both!).
+
+6. **Plan F4 [P0/P1 — Commit-Pinned Model URLs, Release Assets & NCNN Graph Contract Test]**:
+   - Pin `RembgModel.MODNET` to exact verified upstream commit `10481d0a0761525347ab03e62f5f02187740491c` AND add optional `fallbackDownloadUrl` / `fallbackParamDownloadUrl` pointing to VeilFrame's versioned release asset URL (`https://github.com/sahir247/VeilFrame/releases/download/v2.3.1/modnet.ncnn.{bin,param}`), updating `RembgModelDownloadManager` to try fallback URLs on HTTP/network error while keeping identical SHA-256 & origin allowlist enforcement!
+   - Pin `RembgModel.COLOROS_LIFT_SHIFT` to exact verified immutable commit `796df9b553cf066370a8880b246f4dcea4d0f083` (`v2.3.1`) + release asset fallback `https://github.com/sahir247/VeilFrame/releases/download/v2.3.1/image_matting_mobile.tflite`.
+   - Pin `RifeModelRegistry.kt` fallback URLs from `.../main/...` to `.../796df9b553cf066370a8880b246f4dcea4d0f083/...`.
+   - Add a `ci.yml` release-publication step uploading in-repo `models/lift_shift/image_matting_mobile.tflite` (plus fetched SHA-256-verified MODNet artifacts) to the GitHub Release without breaking `assemble_release_assets.py` or `test_release_assets_gate.py`.
+   - Add `nativeInspectBlobContract(modelType)` in `matting_jni.cpp` / `NcnnMattingNative.kt` + device test in `NcnnMattingContractTest.kt` verifying loaded NCNN `input` (`["input"]` for MODNet / `["in0"]` for U2-Net-P) & `output` (`["output"]` / `["out0"]`) blob names and single-channel `[0,1]` mask geometry!
+
+7. **Plan F5 [P1 — Remove Dead `QrStudioFragment`]**:
+   - Delete unused `QrStudioFragment.kt`, `fragment_qr_studio.xml`, and `androidx.viewpager2:viewpager2:1.1.0` from `android/app/build.gradle.kts`, and add assertion in `ArchitectureModularizationTest.kt` confirming single QR Studio controller (`QrStudioFragment` absent).
+
+8. **Plan F6 [P1 — PowerPoint PDF JPEG Compression]**:
+   - In `OfficeConverter.kt:convertPptxToPdf`: replace `LosslessFactory.createFromImage(document, bitmap)` with `JPEGFactory.createFromImage(document, bitmap, PPTX_PDF_JPEG_QUALITY)` (`0.85f`), flattening onto white if `bitmap.hasAlpha()`, and update `document.documentInformation.subject` to state `"Raster PowerPoint rendering (JPEG q=85); ..."` alongside a regression test in `OfficeConverterFidelityTest.kt`.
+
+9. **Plan F7 [P1 — Clean-Room Replacement of GDI+ LUT in `PptxTablePaint.kt`]**:
+   - Remove `GDIP_SIGMA_LUT_128` (`gdiplus.dll` constant array) and replace `gdipSigmaBell(t)` with clean-room analytical normalized truncated-Gaussian bell CDF (`sigma = 0.25`, `erf(sqrt(8) * (t - 0.5))` via Abramowitz & Stegun `erf` polynomial). Verify exact compatibility with `PptxTableStyleTest.twoStopEffectiveRenderStopsApplyGdiPlusSigmaAndGammaWhileLeavingLinearLookupUnchanged` (`186` midpoint, `85..91` at 20%).
+
+10. **Plan G1 [P1 — Chooser Guard, Exported Intent Token/Relay, HTML-to-PDF Hardening, VFR/Benchmark & Safe Lint]**:
+    - **G1a (`ImageStudioController.kt`)**: When active image or any batch item requires `LargeImageStripExporter` (unresized `>heap`) OR format switches to `WEBP`/`HEIF`/`HEIC`/`AVIF`/`TIFF`/`GIF`, check `LargeImageStripExporter.supportsDirectStreamingFormat(format)` and display non-blocking warning banner/toast clarifying JPEG/PNG/BMP streaming support vs resize requirement.
+    - **G1b (`InternalNotificationActivity` / `MainActivityIntentHandler.kt`)**: Introduce non-exported `InternalNotificationActivity` (`android:exported="false"`) + per-process cryptographic token `InternalNavigationToken`, routing all 4 service notification `PendingIntent`s (`VeilFrameProcessingService`, `UpscaleForegroundService`, `MotionLabForegroundService`, `VideoStudioForegroundService`) through it so external apps cannot spoof `extra_navigate_destination` / `extra_video_uri` / `extra_media_path` into `MainActivity`! Preserve `ACTION_VIEW` / `ACTION_SEND` media intents.
+    - **G1c (`HtmlToPdfConverter.kt`)**: Add strict `validatePublicHttpUrl` SSRF guard (HTTPS/HTTP only, DNS resolution blocking loopback/site-local/link-local/multicast/unspecified/IPv6-ULA/RFC6598 + blocking private/file subresource/redirect requests inside `WebViewClient.shouldInterceptRequest`/`shouldOverrideUrlLoading`), plus incremental layout-settle polling (`onPageCommitVisible` + stable `contentHeight` check) replacing fixed blind sleeps (while keeping JS disabled!).
+    - **G1d (Verification)**: Verify local bash governance ratchet (`PASS`), clean JVM + lint, Python tests (including `test_release_assets_gate.py` + `sign_update_manifest` tests), and connect ADB for physical ARM64 tests (including `NcnnMattingContractTest`, real Motion Lab VFR independent check, `DocumentScanner` camera tests, and `test6_Rembg_ComprehensiveBenchmark_RealPhotos` if device & benchmark photos are connected!).
+
+================================================================================
+SECTION 4: SECOND-ROUND SAFETY & REGRESSION AUDIT OF PLAN (REAL-TIME)
+================================================================================
+
+1. **Safety Check — Moving `StreamingJpeg` / `StreamingRgbaPng` / `StreamingPngVerifier`**:
+   - Risk: `streaming_jpeg_jni.cpp` JNI symbol name mismatch (`UnsatisfiedLinkError` at runtime on `openEncoder` / `setFdNonBlocking`), breaking `MotionLabRawFramePipe`, `OriginalResolutionCutout`, or `LargeImageStripExporter`.
+   - Safeguard: Change `#define JNI_METHOD(name) Java_com_veilframe_app_media_compression_StreamingJpeg_##name` in lockstep with moving `StreamingJpeg.kt` to `package com.veilframe.app.media.compression`, update all `import com.veilframe.app.media.compression.*` references across `main`, `test`, and `androidTest`, rebuild CMake (`:app:buildCMakeDebug[arm64-v8a]`), and run `StreamingJpegDeviceTest` + `StreamingRgbaPngTest` + `MotionLabRawFramePipeDeviceTest`!
+
+2. **Safety Check — `DocumentScannerController` Analysis Resolution & Coordinate Space**:
+   - Risk: Lowering `ImageAnalysis` resolution to `~640x480` or rotating in a single `Matrix` pass could shift quad overlay coordinates relative to `PreviewView` or break `OpticalMeasures` on capture.
+   - Safeguard: Keep `AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY` matching `Preview` & `ImageCapture`, keep `UseCaseGroup` `viewPort`, ensure `processFrameAsync` scales/rotates in one `Matrix` pass (`maxEdge <= 640`) ONLY on the analysis `Bitmap` and passes the resulting `(frameBitmap.width, frameBitmap.height)` to `QuadDetector.detectFromSegmentation(..., originalWidth = width, originalHeight = height)` and `_scannerState.emit(..., frameWidth = width, frameHeight = height)` — keeping `DocumentQuadOverlayView` scale normalization 1:1 aligned! Meanwhile `ImageCapture` uses `CAPTURE_MODE_MAXIMIZE_QUALITY` and `processCapturedPhotoThroughFirstPipeline` runs fresh quad segmentation + Canny refinement on the full captured photo.
+
+3. **Safety Check — Excel Uncached Formula Handling (`OpenXmlDocumentParser.kt`)**:
+   - Risk: `rejectsInvalidStyleReferencesAndEmptyNumericFormulaCache` and `rejectsMalformedCellsAndPreservesAllInlineRuns` in `OpenXmlDocumentParserTest.kt` currently expect exceptions on uncached `<f>1+2</f>` and `<f>1+2</f><v/>`. Also `XlsxConditionalFormatting` might parse blank cell `""` as `NaN`/null.
+   - Safeguard: Notice lines 2126-2130 already treat `rawNumeric = null` safely when `cellVal = ""`! And we explicitly update those two formula assertions in `OpenXmlDocumentParserTest.kt` to test that uncached formulas open cleanly with `""` blank output and `uncachedFormulaCount++`, while all truly invalid structural cases (`s="2"`, `XFE1`, `A2`, `t="s" v="999"`, duplicate cells, empty `<sheetData>` corruption) continue throwing!
+
+4. **Safety Check — Markdown Security (`viewer.js` + `viewer.html` + `MarkdownSecurityPolicy.kt`)**:
+   - Risk: Stripping entities or replacing `sanitizeHtml` with an allowlist could break KaTeX math (`<span class="katex">`, `<svg>`, `<math>`), syntax highlighting (`<span class="hljs-...">`), Mermaid diagrams (`<div class="mermaid">`, SVG), Front Matter cards, Task lists (`<input type="checkbox" disabled>`), or `MarkdownSecurityPolicyTest.preserves safe formatting HTML elements`. Overly strict CSP could block bundled `mermaid.min.js` or inline CSS styling.
+   - Safeguard:
+     1. In `viewer.js`, run `sanitizeHtml(html)` **AFTER `marked.parse` and BEFORE KaTeX placeholder restoration**, so KaTeX (`trust: false`) generates clean math DOM without letting user-written `<svg>` or `<math>` bypass sanitization!
+     2. In `viewer.js` `mermaid.render`, use `securityLevel: 'strict'` AND scrub `<script>` / `on*` / `javascript:` / `xlink:href="javascript:"` on rendered Mermaid SVG before `el.innerHTML` insertion.
+     3. Wait: `viewer.js` runs `escapeHtml` / `DOMParser` cleanly on HTML; verify `hljs` spans (`<span class="hljs-...">`) and `code-copy-btn` / `mermaid-copy-btn` buttons & `data-code` / `data-source` attributes are preserved in our `sanitizeHtml` allowlist, otherwise Code Copy / Mermaid Copy buttons or syntax highlighting break!
+     4. Verify `viewer.html` CSP allows `'unsafe-inline'` ONLY for `style-src` (NOT `script-src`!) and verify `mermaid.min.js` / `marked.min.js` / `katex.min.js` have zero `eval` / `new Function` usage!
+     5. Keep `MarkdownSecurityPolicyTest` green (`<div>`, `<span>`, `<details>`, `<summary>`, `<table>`, `<tr>`, `<td>`) while adding adversarial entity-obfuscated XSS tests (`jav&#97;script:`, `<svg onload=...>`, `<math>`, `<img &#x6f;nerror=...>`, `\href{javascript:...}`).
+
+5. **Safety Check — Deleting `QrStudioFragment.kt`**:
+   - Risk: Any XML view binding, ProGuard rule, AndroidManifest, resource file, or unit test referencing `QrStudioFragment` or `fragment_qr_studio` or `ViewPager2` could fail compilation.
+   - Safeguard: Global `rg` confirmed zero runtime callers or test imports (only `QrStudioFragment.kt`, `fragment_qr_studio.xml`, and `build.gradle.kts:348-349`). Check unused menu/strings/drawables only referenced by `fragment_qr_studio.xml` before deleting `QrStudioFragment.kt` + `fragment_qr_studio.xml` + `viewpager2` dep, then run `:app:testDebugUnitTest :app:lintDebug`.
+
+6. **Safety Check — `convertPptxToPdf` `JPEGFactory`**:
+   - Risk: `JPEGFactory.createFromImage` on `ARGB_8888` Bitmap vs `RGB_565` (or alpha handling in PDFBox-Android) could invert alpha or fail if Bitmap is mutated. Wait: let's check how `ImageConverter.kt` or `PdfCompressor.kt` in THIS codebase uses `JPEGFactory.createFromImage`! Let's read 20 lines of `ImageConverter.kt` around `JPEGFactory` before editing `OfficeConverter.kt`!
+
+7. **Safety Check — `PptxTablePaint.kt` Clean-Room `erf` Replacement**:
+   - Risk: Approximation error could shift 8-bit quantized stop values in `PptxTableStyleTest.twoStopEffectiveRenderStopsApplyGdiPlusSigmaAndGammaWhileLeavingLinearLookupUnchanged` (`mid == 186`, `t20 in 85..91`).
+   - Safeguard: Verify exact output at `t=0.5` and `t=0.2` in Python AND run `PptxTableStyleTest` + `OfficeConverterFidelityTest` immediately!
+
+8. **Safety Check — `InternalNotificationActivity` & `MainActivityIntentHandler`**:
+   - Risk: Unit tests (`QuickFileIntakeTest`, `ToolWorkStateNavigationContractTest`, `StateRestorationTest`) or internal pending intents checking `MainActivity::class.java` or `extra_navigate_destination` might fail if a contract test inspects source text!
+   - Safeguard: Keep all foreground-service `extra_navigate_destination` constants/names cleanly tested, register `InternalNotificationActivity` with `android:exported="false"` in `AndroidManifest.xml`, forward the process-scoped `InternalNavToken` directly into `MainActivity`, and ensure `MainActivityIntentHandler` rejects external spoofed `extra_navigate_destination` when the token doesn't match (while keeping external `ACTION_VIEW`/`ACTION_SEND` media URIs working). Let's re-check `MotionLabAndBackgroundNavigationTest` before editing `MainActivityIntentHandler.kt`!
+
+================================================================================
+SECTION 5: IMPLEMENTATION PROGRESS LOG (REAL-TIME)
+================================================================================
+- [DONE] C1 (CV Governance Boundary Clarification):
+  - Relocated `StreamingJpeg.kt`, `StreamingRgbaPng.kt`, `StreamingPngVerifier.kt` and their tests (`StreamingJpegDeviceTest.kt`, `StreamingRgbaPngTest.kt`) from `com.veilframe.app.cv.segmentation.rembg` into `com.veilframe.app.media.compression`.
+  - Updated `#define JNI_METHOD` in `streaming_jpeg_jni.cpp` and imports across `OriginalResolutionCutout.kt`, `MotionLabRawFramePipe.kt`, `LargeImageStripExporter.kt`, `OriginalResolutionCutoutDeviceTest.kt`, and `ImageStudioExifAndStripDeviceTest.kt`.
+  - Verified `bash android/scripts/check_cv_governance.sh` exits 0 (`CV governance ratchet: PASS`) without weakening any governance checks.
+- [DONE] F7 (Clean-Room GDI+ SigmaBell Formula Replacement):
+  - Removed the proprietary 128-entry `GDIP_SIGMA_LUT_128` array from `PptxTablePaint.kt`; replaced `gdipSigmaBell(t)` with pure clean-room normalized truncated-Gaussian bell CDF (`sigma = 0.25`, `analyticalErf` via Abramowitz & Stegun 7.1.26).
+- [DONE] F2 (Excel Unrecalculated Formula Handling):
+  - Added `uncachedFormulaCount` to `OpenXmlDocumentParser.kt` (`WorksheetMetadata`, `XlsxSheetData`) and left missing/empty `<f>` formula results blank rather than rejecting the workbook; surfaced `"uncached formulas left blank"` in `OfficeConverter.kt` sheet notes and updated `OpenXmlDocumentParserTest.kt` + added PDF test in `OfficeConverterFidelityTest.kt`.
+- [DONE] F6 (PowerPoint PDF JPEG Compression):
+  - Switched `OfficeConverter.kt:convertPptxToPdf` from `LosslessFactory.createFromImage` to `JPEGFactory.createFromImage(..., 0.85f)` (`bitmap.setHasAlpha(false)` on opaque white slide canvas), updating PDF subject disclosure and testing `/DCTDecode` emission in `OfficeConverterFidelityTest.kt`.
+- [DONE] F5 (Remove Dead `QrStudioFragment`):
+  - Removed unused `QrStudioFragment.kt`, `fragment_qr_studio.xml`, and unused `androidx.viewpager2:viewpager2` dependency from `android/app/build.gradle.kts`, verified via `ArchitectureModularizationTest`.
+- [DONE] F1 (Document Scanner Quality Capture & `<= 640px` Live Analysis):
+  - Switched `DocumentScannerController.kt` `ImageCapture` mode to `CAPTURE_MODE_MAXIMIZE_QUALITY` while keeping 4400x3300 request; bounded `ImageAnalysis` to `Size(640, 480)` 4:3 and added `prepareAnalysisBitmap` single-pass rotate+scale guard (`maxEdge = 640`) with `DocumentScannerAnalysisPolicyTest.kt`.
+- [DONE] F3 (Shared Markdown Viewer Defense-in-Depth):
+  - Hardened `MarkdownSecurityPolicy.kt` (entity decoding before scheme/attribute stripping, SVG/MathML/Style/Script container removal, `isSafeMarkdownUrl`, prose-safe link neutralization), `viewer.html` (strict CSP blocking inline scripts/`eval`), `viewer.js` (DOM allowlist pre-KaTeX restoration, KaTeX `trust: false`, URL scheme validation, Mermaid SVG sanitization), `MarkdownWebViewClient.kt` (restricted internal nav strictly to `viewer.html`), and `MarkdownResourceResolver.kt` (removed `image/svg+xml`).
+- [DONE] F4 (Commit-Pinned Models, Release Assets & NCNN Contract):
+  - Pinned `RembgModel.MODNET` to upstream commit `10481d0a0761525347ab03e62f5f02187740491c` and `COLOROS_LIFT_SHIFT` to `796df9b553cf066370a8880b246f4dcea4d0f083` with GitHub Release fallback URLs + retry in `RembgModelDownloadManager.kt`; pinned `RifeModelRegistry.kt` fallbacks to `796df9b553cf066370a8880b246f4dcea4d0f083`; added model release asset upload to `.github/workflows/ci.yml`; added `nativeInspectContract` in `matting_jni.cpp` / `NcnnMattingNative.kt` + device contract tests in `NcnnMattingContractTest.kt`.
+- [DONE] S1 & G1 (Ed25519 Curve Check/Tooling, Large-Photo Format Warning, Notification Trampoline, HTML-to-PDF SSRF/Settle):
+  - Added `isValidEd25519PublicKey` / `isEmbeddedSigningKeyProvisioned` in `AppUpdateManager.kt` + `scripts/sign_update_manifest.py` + `tests/test_sign_update_manifest.py` (keeping pinned placeholder key intact for owner provisioning).
+  - Added immediate format chooser warning in `ImageStudioController.kt` / `ImagePreviewEngine.requiresStripExport` when selecting non-streamable formats with >heap photos.
+  - Added non-exported `InternalNotificationActivity` + `InternalNavigationToken` routing all 4 foreground service notifications and rejecting spoofed `extra_navigate_destination` on exported `MainActivity`.
+  - Added `validatePublicWebUrl` / `isPrivateOrLocalAddress` SSRF blocking (initial, redirect, subresource) and `awaitLayoutSettled` in `HtmlToPdfConverter.kt` + `HtmlToPdfSecurityTest.kt`.
+- [DONE] Hardware VFR Independent Verification & Real-Photo Benchmark Stabilization:
+  - Upgraded `MotionLabRawFramePipeDeviceTest#hardwareMediaCodecEncoderGeneratesVerifiedVfrAndCfrMp4WithNativeYuvPack` to check encoded output via `FFprobeKit` packet PTS/duration AND `FFmpegKit -vf showinfo` decoded frame PTS alongside `MediaExtractor`.
+  - Fixed `NcnnMigrationOnDeviceTest#test7_Upscale_ComprehensiveBenchmark_RealPhotos` to write PNGs and `upscale_report.json` to app-scoped external files storage (`context.getExternalFilesDir(null)/upscale_output`) with a `runCatching` mirror to `/sdcard/Download/bench/output/`, matching `test6` and eliminating Android 11+ Scoped Storage `EACCES` on non-media `.json` overwrites.
+  - Staged real benchmark photos (`1_group_human.jpg`..`5_object_chair.jpg`) and SHA256-verified `modnet.ncnn.{bin,param}` on physical device `CPH2767` (`3C161H0023500000`).
+
+================================================================================
+SECTION 6: VERIFICATION RESULTS
+================================================================================
+All checks below were executed on the final workspace state (zero code edits afterward):
+
+1. CV Governance Ratchet (`C:\Program Files\Git\bin\bash.exe android/scripts/check_cv_governance.sh`):
+   - Result: `CV governance ratchet: PASS` (exit `0`, zero exemptions added or weakened).
+
+2. Clean Full JVM Unit Test Suite & Android Lint (`Push-Location android; .\gradlew.bat clean :app:testDebugUnitTest :app:lintDebug --no-daemon`):
+   - Result: `BUILD SUCCESSFUL in 6m 49s`, exit `0`.
+   - JVM Unit Tests (`android/app/build/test-results/testDebugUnitTest/TEST-*.xml`):
+     - Suites: `262`, Total: `2,014` (`+13` new tests vs Phase 25 `2,001`), Passed: `2,013`, Failed: `0`, Errors: `0`, Skipped: `1` (`MotionLabSequenceVerifierTest#sequenceCannotSubstituteSymlinkForOwnedFrame` non-CI Windows symlink privilege guard).
+   - Android Lint (`android/app/build/reports/lint-results-debug.sarif`):
+     - Errors: `0`, Warnings: `3,645` (down `-79` warnings from Phase 25 `3,724`, zero new lint warnings introduced).
+
+3. Python Verification Suite (`.venv\Scripts\python.exe -m pytest -q`):
+   - Result: `328 passed, 18 subtests passed in 75.75s` (exit `0`, `+2` new tests in `tests/test_sign_update_manifest.py` vs Phase 25 `326`).
+
+4. Unified Physical ARM64 Device Suite WITH Concurrent Live Logcat (`CPH2767` / `3C161H0023500000`, Android 17 API 37, Adreno 829 Vulkan):
+   - Live `adb logcat -v threadtime` streamed concurrently throughout the entire run (`scratch/phase3_unified_device_logcat.txt`: `88,767` lines, `14,660,987` bytes) alongside `adb-mcp` `start_logcat_capture`/`stop_logcat_capture`.
+   - XML Results (`android/app/build/outputs/androidTest-results/connected/debug/TEST-CPH2767 - 17-_app-.xml`):
+     - Distinct Test Classes: `24`, Total: `151`, Passed: `150`, Failed: `0`, Errors: `0`, Skipped: `1` (`OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate` opt-in `Assume`).
+     - Per-class pass breakdown: `CvAuditRegressionTest` `7/7`, `CvNativeSubsystemTest` `7/7`, `PrnuOnDeviceSanitizationTest` `3/3`, `LiteRtModelStorageTest` `1/1`, `MotionFlowReuseDeviceTest` `3/3`, `MotionLabRawFramePipeDeviceTest` `13/13`, `MotionLabRealVideoEndToEndDeviceTest` `2/2`, `VideoPiiFfmpegRenderTest` `4/4`, `WeChatQrRoundTripTest` `5/5`, `ImageRegionExportAcceptanceTest` `1/1`, `NcnnMattingContractTest` `2/2`, `OriginalResolutionCutoutDeviceTest` `6/6`, `ImageStudioExifAndStripDeviceTest` `4/4`, `StreamingJpegDeviceTest` `3/3`, `CoalescingImagePreviewRendererDeviceTest` `1/1`, `NcnnMigrationOnDeviceTest` `8/8`, `OfficeRenderingDeviceTest` `45/46` (`1` skipped), `CanvasVsSvgPixelDifferentialTest` `13/13`, `MlKitArtisticQrBenchmarkTest` `1/1`, `VeilFrameProcessingServiceTest` `1/1`, `QuickFileIntakeOnDeviceTest` `8/8`, `NcnnCancellationOwnershipTest` `2/2`, `NcnnDeviceValidationTest` `7/7`, `UriRegionSourceDeviceTest` `3/3`.
+   - Live Logcat Health & Telemetry (`88,767` lines):
+     - `FATAL EXCEPTION` / `Fatal signal` / `SIGSEGV` / `SIGABRT`: `0` occurrences (`0` unexpected crashes; only 4 expected negative-test `E` log lines from missing/corrupt negative test fixtures).
+     - `NcnnMattingContractTest`: Verified both `U2NETP` (`in0`/`out0`/1ch) and `MODNet` (`input`/`output`/1ch) contract on device + CPU/Vulkan mask parity.
+     - `MotionLabRawFramePipeDeviceTest`: Observed hardware `c2.qti.avc.encoder` (`OplusAtlasVideo` / `Codec2-OplusFilterWrapper`) plus `FFprobeKit` & `FFmpegKit -vf showinfo` packet/decoded frame PTS verification passing (`0` failed).
+     - `NcnnMigrationOnDeviceTest` real-photo benchmarks (`benchmark_report.json` & `upscale_report.json`): `test6` (`U2NETP` & `MODNet` across `1_group_human.jpg` `1280x720`, `2_portrait_human.jpg` `1024x1024`, `3_normal_photo.jpg` `604x802`, `4_animal_bear.jpg` `2172x1440`, `5_object_chair.jpg` `604x802`) and `test7` (2x Bicubic/Lanczos-4/Enhanced sharpness gains `+15.9%`..`+37.9%` over Bicubic) completed and persisted cleanly.
+   - `git diff --check`: Clean (`exit 0`, zero whitespace/conflict-marker errors).
+
+================================================================================
+SECTION 7: REMAINING BOUNDARIES & GIT STATUS
+================================================================================
+- Remaining intentional / documented boundaries:
+  1. `EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY` placeholder in `AppUpdateManager.kt` intentionally left intact (`isEmbeddedSigningKeyProvisioned() == false`) until owner generates and injects a valid Curve25519 keypair via `scripts/sign_update_manifest.py` and re-signs `android/update.json`.
+  2. Microsoft Office pixel difference (~4.3% / ~6.8% reported in Phase 23) and project-wide legacy XML/Kotlin lint warnings (`3,645` remaining `HardcodedText`/`SetTextI18n`/etc.) remain scoped outside this phase.
+  3. Remote release asset upload for `modnet.ncnn.{bin,param}` and `image_matting_mobile.tflite` is wired into `.github/workflows/ci.yml` tag releases (`v2.3.1` GitHub release currently does not host those fallback assets until a release tag runs with the workflow change; primary commit-pinned upstream URLs are active and verified).
+- Git push & remote CI: Preparing focused commits on `fix/workspace-integrity-audit-2026-11`, pushing to `origin`, and verifying the remote CI run on the pushed commit SHA.

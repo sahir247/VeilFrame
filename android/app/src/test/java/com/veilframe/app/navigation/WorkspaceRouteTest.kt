@@ -44,6 +44,7 @@ class WorkspaceRouteTest {
         assertTrue(createEdit.contains(WorkspaceRoute.BACKGROUND_REMOVER))
         assertTrue(createEdit.contains(WorkspaceRoute.IMAGE_UPSCALER))
         assertTrue(createEdit.contains(WorkspaceRoute.MOTION_LAB))
+        assertEquals("Motion Lab must not be marked experimental/alpha", WorkspaceStatus.STABLE, WorkspaceRoute.MOTION_LAB.status)
 
         assertTrue(privacy.contains(WorkspaceRoute.IMAGE_CLEANER))
         assertTrue(privacy.contains(WorkspaceRoute.VIDEO_CLEANER))

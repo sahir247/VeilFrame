@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
+import androidx.core.graphics.toColorInt
 
 /**
  * Interactive touch-enabled Crop Overlay View for VeilFrame Mobile Image Studio.
@@ -62,18 +63,18 @@ class CropOverlayView @JvmOverloads constructor(
 
     // Rendering paints
     private val dimPaint = Paint().apply {
-        color = Color.parseColor("#99000000")
+        color = "#99000000".toColorInt()
         style = Paint.Style.FILL
     }
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6366F1") // vf_primary accent
+        color = "#6366F1".toColorInt() // vf_primary accent
         style = Paint.Style.STROKE
         strokeWidth = 2f * density
     }
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55FFFFFF")
+        color = "#55FFFFFF".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
     }
@@ -84,9 +85,15 @@ class CropOverlayView @JvmOverloads constructor(
     }
 
     private val handleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6366F1")
+        color = "#6366F1".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
+    }
+    private val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = handleCornerThickness
+        strokeCap = Paint.Cap.ROUND
     }
 
     private var originalBitmapWidth: Int = 0
@@ -242,14 +249,6 @@ class CropOverlayView @JvmOverloads constructor(
         val r = cropRect.right
         val b = cropRect.bottom
         val len = handleCornerLength
-        val thick = handleCornerThickness
-
-        val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = thick
-            strokeCap = Paint.Cap.ROUND
-        }
 
         // Top-Left
         canvas.drawLine(l, t, l + len, t, bracketPaint)
@@ -320,10 +319,17 @@ class CropOverlayView @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
                 onCropChanged?.invoke(getCropNormalized())
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
+                }
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun determineTouchMode(x: Float, y: Float): TouchMode {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# VeilFrame Android OpenCV 4.14.0 + opencv_contrib (WeChatQRCode) Build Script
-# Native OpenCV 4.14.0 SDK build trigger (ARM64 + x86_64) - 2026-10-07T21:23:00Z
+# VeilFrame Android OpenCV 5.1.0 + opencv_contrib (WeChatQRCode) Build Script
+# Native OpenCV 5.1.0 SDK build (ARM64 + x86_64)
 #
 # Reproducibly builds the custom OpenCV Android SDK with wechat_qrcode and Java
 # bindings for ARM64 and x86_64, placing output directly into :opencv-sdk.
@@ -20,10 +20,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 OPENCV_SDK_DIR="${PROJECT_ROOT}/android/opencv-sdk"
 
-OPENCV_VERSION="4.14.0"
-# Exact upstream release commit SHAs for OpenCV 4.14.0 and opencv_contrib 4.14.0
-OPENCV_COMMIT_SHA="0654a42e19215ef25b1d367d822f3c630447e7c7"
-OPENCV_CONTRIB_COMMIT_SHA="a8e9acd62cabd30419dba83007f2ac0d07de5e2c"
+OPENCV_VERSION="5.1.0"
+# Exact upstream release commit SHAs for OpenCV 5.1.0 and opencv_contrib 5.1.0
+OPENCV_COMMIT_SHA="e4f78fbcf1a773fbed69e14500e8b734963eb585"
+OPENCV_CONTRIB_COMMIT_SHA="b67a855188a3d683813731010f6d39ac614733a4"
+OPENCV_QDQ_PATCH="${PROJECT_ROOT}/tools/ocria_pipeline/patches/opencv51_qdq_and_arm64_int8.patch"
 
 WORK_DIR="${SCRIPT_DIR}/.opencv_build"
 
@@ -47,7 +48,7 @@ if ! command -v javac >/dev/null 2>&1; then
 fi
 JAVA_COMPILER_VERSION="$(javac -version 2>&1)"
 if [[ ! "${JAVA_COMPILER_VERSION}" =~ ^javac[[:space:]]17([[:space:].]|$) ]]; then
-    echo "FATAL: OpenCV 4.14.0 SDK packaging requires JDK 17; found ${JAVA_COMPILER_VERSION}."
+    echo "FATAL: OpenCV 5.1.0 SDK packaging requires JDK 17; found ${JAVA_COMPILER_VERSION}."
     echo "Use JDK 17 for build_opencv_contrib_sdk.sh; switch to JDK 21 for VeilFrame's Robolectric tests."
     exit 1
 fi
@@ -116,11 +117,30 @@ checkout_pinned_repo() {
 checkout_pinned_repo "opencv" "https://github.com/opencv/opencv.git" "${OPENCV_COMMIT_SHA}"
 checkout_pinned_repo "opencv_contrib" "https://github.com/opencv/opencv_contrib.git" "${OPENCV_CONTRIB_COMMIT_SHA}"
 
+# Apply VeilFrame's pinned OpenCV 5.1.0 QDQ rounding + ARM64 NEON_DOTPROD patch (fail closed if missing)
+if [ ! -f "${OPENCV_QDQ_PATCH}" ]; then
+    echo "FATAL: Required OpenCV 5.1.0 patch missing: ${OPENCV_QDQ_PATCH}"
+    exit 1
+fi
+echo "==> Applying ${OPENCV_QDQ_PATCH}..."
+(
+    cd "${WORK_DIR}/opencv"
+    git apply --check "${OPENCV_QDQ_PATCH}"
+    git apply "${OPENCV_QDQ_PATCH}"
+)
+
+# Use a locally verified Gradle 8.11.1 distribution for upstream OpenCV's
+# *generated* wrappers. The file is provisioned by CI before C++ compilation.
+if [ -n "${VEILFRAME_UPSTREAM_GRADLE_ZIP:-}" ]; then
+    python3 "${SCRIPT_DIR}/patch_opencv_gradle_wrapper.py" \
+        "${WORK_DIR}/opencv" "${VEILFRAME_UPSTREAM_GRADLE_ZIP}"
+fi
+
 # 3. Create build configuration
 # FIX: In OpenCV's CMake system, --modules_list sets -DBUILD_LIST.
 # If 'java' is omitted, CMake disables java and java_bindings_generator by whitelist!
 # Modules MUST explicitly include: core, imgproc, imgcodecs, video, videoio, photo, objdetect, dnn, wechat_qrcode, java
-BUILD_MODULES="core,imgproc,imgcodecs,video,videoio,photo,objdetect,dnn,wechat_qrcode,java"
+BUILD_MODULES="core,geometry,features,imgproc,imgcodecs,video,videoio,photo,objdetect,dnn,wechat_qrcode,java_bindings_generator,java"
 
 BUILD_OUT="${WORK_DIR}/output"
 rm -rf "${BUILD_OUT}"
@@ -128,15 +148,23 @@ mkdir -p "${BUILD_OUT}"
 
 cat << 'EOF' > "${WORK_DIR}/opencv-veilframe.config.py"
 ABIs = [
-    ABI("3", "arm64-v8a", None, "26", cmake_vars=dict(
+    ABI("3", "arm64-v8a", None, "33", cmake_vars=dict(
         ANDROID_STL="c++_static", ANDROID_TOOLCHAIN="clang",
-        CMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384",
-        CMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384",
+        WITH_ONNXRUNTIME="OFF", WITH_OPENCL="OFF",
+        WITH_OPENEXR="OFF", WITH_JASPER="OFF", WITH_OPENJPEG="OFF", WITH_ITT="OFF",
+        CMAKE_C_FLAGS="-ffunction-sections -fdata-sections",
+        CMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections",
+        CMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--exclude-libs,ALL",
+        CMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--exclude-libs,ALL",
     )),
-    ABI("4", "x86_64", None, "26", cmake_vars=dict(
+    ABI("4", "x86_64", None, "33", cmake_vars=dict(
         ANDROID_STL="c++_static", ANDROID_TOOLCHAIN="clang",
-        CMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384",
-        CMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384",
+        WITH_ONNXRUNTIME="OFF", WITH_OPENCL="OFF",
+        WITH_OPENEXR="OFF", WITH_JASPER="OFF", WITH_OPENJPEG="OFF", WITH_ITT="OFF",
+        CMAKE_C_FLAGS="-ffunction-sections -fdata-sections",
+        CMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections",
+        CMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--exclude-libs,ALL",
+        CMAKE_MODULE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,--gc-sections -Wl,--exclude-libs,ALL",
     )),
 ]
 EOF
@@ -156,12 +184,12 @@ SDK_STAGE="${BUILD_OUT}/OpenCV-android-sdk/sdk"
 
 # 4. Strict fail-closed validation of generated artifacts
 echo "==> Validating generated artifacts in SDK stage..."
-if [ ! -s "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java4.so" ]; then
-    echo "FATAL: arm64-v8a/libopencv_java4.so is missing or empty!"
+if [ ! -s "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java5.so" ]; then
+    echo "FATAL: arm64-v8a/libopencv_java5.so is missing or empty!"
     exit 1
 fi
-if [ ! -s "${SDK_STAGE}/native/libs/x86_64/libopencv_java4.so" ]; then
-    echo "FATAL: x86_64/libopencv_java4.so is missing or empty!"
+if [ ! -s "${SDK_STAGE}/native/libs/x86_64/libopencv_java5.so" ]; then
+    echo "FATAL: x86_64/libopencv_java5.so is missing or empty!"
     exit 1
 fi
 
@@ -195,8 +223,8 @@ validate_elf_arch() {
     echo "✓ Validated ELF architecture (${expected_arch}) for $(basename "${so_path}")"
 }
 
-validate_elf_arch "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java4.so" "AArch64"
-validate_elf_arch "${SDK_STAGE}/native/libs/x86_64/libopencv_java4.so" "Advanced Micro Devices X86-64"
+validate_elf_arch "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java5.so" "AArch64"
+validate_elf_arch "${SDK_STAGE}/native/libs/x86_64/libopencv_java5.so" "Advanced Micro Devices X86-64"
 
 validate_elf_page_alignment() {
     local so_path="$1"
@@ -218,8 +246,8 @@ if bad:
 print(f"✓ Validated 16 KB ELF LOAD alignment for {path}")
 PYALIGN
 }
-validate_elf_page_alignment "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java4.so"
-validate_elf_page_alignment "${SDK_STAGE}/native/libs/x86_64/libopencv_java4.so"
+validate_elf_page_alignment "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java5.so"
+validate_elf_page_alignment "${SDK_STAGE}/native/libs/x86_64/libopencv_java5.so"
 
 if [ ! -s "${SDK_STAGE}/java/src/org/opencv/core/Mat.java" ]; then
     echo "FATAL: Core Java bindings (org/opencv/core/Mat.java) missing or empty!"
@@ -246,8 +274,8 @@ mkdir -p "${OPENCV_SDK_DIR}/src/main/jniLibs/x86_64"
 mkdir -p "${OPENCV_SDK_DIR}/src/main/java"
 mkdir -p "${OPENCV_SDK_DIR}/src/main/res"
 
-cp "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java4.so" "${OPENCV_SDK_DIR}/src/main/jniLibs/arm64-v8a/"
-cp "${SDK_STAGE}/native/libs/x86_64/libopencv_java4.so" "${OPENCV_SDK_DIR}/src/main/jniLibs/x86_64/"
+cp "${SDK_STAGE}/native/libs/arm64-v8a/libopencv_java5.so" "${OPENCV_SDK_DIR}/src/main/jniLibs/arm64-v8a/"
+cp "${SDK_STAGE}/native/libs/x86_64/libopencv_java5.so" "${OPENCV_SDK_DIR}/src/main/jniLibs/x86_64/"
 cp -R "${SDK_STAGE}/java/src/org" "${OPENCV_SDK_DIR}/src/main/java/"
 if [ -d "${SDK_STAGE}/java/res" ]; then
     cp -R "${SDK_STAGE}/java/res/"* "${OPENCV_SDK_DIR}/src/main/res/"
@@ -280,8 +308,8 @@ if ! grep -q '<declare-styleable name="CameraBridgeViewBase">' "${OPENCV_SDK_DIR
     exit 1
 fi
 
-ARM64_SO="${OPENCV_SDK_DIR}/src/main/jniLibs/arm64-v8a/libopencv_java4.so"
-X86_64_SO="${OPENCV_SDK_DIR}/src/main/jniLibs/x86_64/libopencv_java4.so"
+ARM64_SO="${OPENCV_SDK_DIR}/src/main/jniLibs/arm64-v8a/libopencv_java5.so"
+X86_64_SO="${OPENCV_SDK_DIR}/src/main/jniLibs/x86_64/libopencv_java5.so"
 ARM64_SHA256="$(sha256sum "${ARM64_SO}" | awk '{print $1}')"
 X86_64_SHA256="$(sha256sum "${X86_64_SO}" | awk '{print $1}')"
 
@@ -301,5 +329,5 @@ EOF
 
 echo "✓ Wrote completion marker: ${OPENCV_SDK_DIR}/src/main/.opencv-sdk-complete"
 echo "========================================================================"
-echo "Successfully built, verified, and staged custom OpenCV 4.14.0 SDK"
+echo "Successfully built, verified, and staged custom OpenCV 5.1.0 SDK"
 echo "========================================================================"

@@ -3,6 +3,7 @@ package com.veilframe.app.qr.validation
 import android.graphics.Color
 import java.util.Locale
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import com.veilframe.app.qr.GenerationMode
 import com.veilframe.app.qr.encoder.QrEncoder
 import com.veilframe.app.qr.model.ErrorCorrectionChoice
 import com.veilframe.app.qr.model.FinderStyle
@@ -25,7 +26,8 @@ object AutoRepairEngine {
     fun repair(
         currentDesign: QrDesign,
         report: ScanabilityReport,
-        content: String
+        content: String,
+        mode: GenerationMode = currentDesign.recommendedGenerationMode,
     ): AutoRepairResult {
         var design = currentDesign
         val changes = mutableListOf<String>()
@@ -128,7 +130,7 @@ object AutoRepairEngine {
                             com.veilframe.app.qr.QrGenerator.generateMatrix(
                                 content = content,
                                 design = design,
-                                mode = design.recommendedGenerationMode
+                                mode = mode
                             )
                         }
                     }

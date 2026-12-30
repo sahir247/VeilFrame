@@ -6,6 +6,8 @@ import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 
 /**
  * Pure Kotlin GIF89a animated image encoder.
@@ -54,7 +56,7 @@ class GifEncoder {
 
         val effectiveBitmap = if (rawW > 0 && rawH > 0 && (rawW != targetW || rawH != targetH)) {
             try {
-                Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                bitmap.scale(targetW, targetH)
             } catch (_: Throwable) {
                 bitmap
             }
@@ -76,7 +78,7 @@ class GifEncoder {
                 // Fallback for headless JVM test environments where android Bitmap stubs don't supply getPixels
                 for (y in 0 until effH) {
                     for (x in 0 until effW) {
-                        pixels[y * effW + x] = try { effectiveBitmap.getPixel(x, y) } catch (_: Throwable) { 0xFFFFFFFF.toInt() }
+                        pixels[y * effW + x] = try { effectiveBitmap[x, y] } catch (_: Throwable) { 0xFFFFFFFF.toInt() }
                     }
                 }
             }

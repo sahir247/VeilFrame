@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_preview_page_title">Page %1$d Preview</string>
+    <string name="vf_insufficient_storage">Insufficient Storage</string>
+    <string name="vf_video_read_failed">Unable to read selected video(s)</string>
+    <string name="vf_video_read_failed_message">Please ensure the selected files are valid videos.</string>
+    <string name="doc_page_indicator">Page %1$d of %2$d</string>
+</resources>

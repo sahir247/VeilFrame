@@ -180,22 +180,21 @@ class Step2DefectResolutionTest {
                 loops = 3
             )
 
-            // Must use ffconcat demuxer with input.txt
-            assertTrue("APNG command must use concat demuxer for variable timing", cmd.contains("-f concat"))
-            assertTrue("APNG command must use -safe 0", cmd.contains("-safe 0"))
-            assertTrue("APNG command must reference input.txt", cmd.contains("input.txt"))
+            // Q03: Must use exact millisecond -framerate 1000 + filter_script:v (no ffconcat 25fps quantization / duplicate frame)
+            assertTrue("APNG command must use -framerate 1000 for variable timing", cmd.contains("-framerate 1000"))
+            assertTrue("APNG command must pass -filter_script:v", cmd.contains("-filter_script:v"))
+            assertTrue("APNG command must use passthrough fps_mode", cmd.contains("-fps_mode passthrough"))
+            assertFalse("APNG command must NOT use legacy ffconcat demuxer", cmd.contains("-f concat"))
             assertTrue("APNG command must output apng format", cmd.contains("-f apng"))
             assertTrue("APNG command must set loops", cmd.contains("-plays 3"))
 
-            // Verify input.txt concat script contents
-            val concatFile = File(tempDir, "input.txt")
-            assertTrue("Concat script input.txt must exist", concatFile.exists())
-            val script = concatFile.readText()
-            assertTrue("Concat script must specify version 1.0", script.contains("ffconcat version 1.0"))
-            assertTrue("Concat script must contain frame 0 duration 0.1000", script.contains("duration 0.1000"))
-            assertTrue("Concat script must contain frame 1 duration 0.9000", script.contains("duration 0.9000"))
-            assertTrue("Concat script must reference frame_0000.png", script.contains("file 'frame_0000.png'"))
-            assertTrue("Concat script must reference frame_0001.png", script.contains("file 'frame_0001.png'"))
+            // Verify apng_pts.txt filter script contents
+            val filterFile = File(tempDir, "apng_pts.txt")
+            assertTrue("Filter script apng_pts.txt must exist", filterFile.exists())
+            val script = filterFile.readText()
+            assertTrue("Filter script must set 1/1000 timebase", script.contains("settb=1/1000"))
+            assertTrue("Filter script must place frame 0 at 0ms and frame 1 at 100ms ending at 1000ms",
+                script.contains("if(lt(N,2),if(lt(N,1),0,100),1000)"))
         } finally {
             tempDir.deleteRecursively()
         }
@@ -224,8 +223,8 @@ class Step2DefectResolutionTest {
                 loops = 0
             )
 
-            // Uniform timing derives effectiveFps = 2 from 500ms instead of blind 15
-            assertTrue("APNG command must derive effective framerate 2 from 500ms", cmd.contains("-framerate 2"))
+            // Q03: Uniform timing emits exact rational framerate 1000/500 instead of rounded integer fps
+            assertTrue("APNG command must derive exact rational framerate 1000/500", cmd.contains("-framerate 1000/500"))
             assertTrue("APNG command must use apng muxer", cmd.contains("-f apng"))
             assertTrue("APNG command must specify loops", cmd.contains("-plays 0"))
         } finally {

@@ -198,6 +198,25 @@ class TestDepsAndEnvironment(unittest.TestCase):
         self.assertEqual(panel.get_target_extension(), ".mp4")
         panel.close()
 
+    def test_download_ffmpeg_refuses_non_https_url_and_redirect(self):
+        """download_ffmpeg must reject non-HTTPS mirror URLs and unsafe redirects."""
+        from unittest import mock
+        from veilframe.core import deps_manager
+
+        with tempfile.TemporaryDirectory() as td:
+            bin_dir = Path(td)
+            with mock.patch.object(deps_manager, "get_user_bin_dir", return_value=bin_dir), \
+                 mock.patch.dict(deps_manager.FFMPEG_RELEASE_URLS, {
+                     "win64": "http://example.com/ffmpeg.zip",
+                     "win64_fallback": "file:///etc/passwd",
+                     "win64_fallback2": "ftp://example.com/ffmpeg.zip",
+                     "linux64": "http://example.com/ffmpeg.tar.xz",
+                     "macos64": "http://example.com/ffmpeg.zip",
+                 }):
+                ok, msg = deps_manager.download_and_install_ffmpeg()
+                self.assertFalse(ok)
+                self.assertIn("non-HTTPS", msg)
+
 
 if __name__ == "__main__":
     unittest.main()

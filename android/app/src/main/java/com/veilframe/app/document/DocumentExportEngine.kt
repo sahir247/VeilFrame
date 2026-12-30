@@ -3,10 +3,13 @@ package com.veilframe.app.document
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.core.graphics.withClip
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
+import com.veilframe.app.media.metadata.ImageDpiMetadata
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -44,7 +47,7 @@ object DocumentExportEngine {
     ) {
         JPEG("JPEG", "jpg", "image/jpeg", Bitmap.CompressFormat.JPEG),
         PNG("PNG", "png", "image/png", Bitmap.CompressFormat.PNG),
-        WEBP("WEBP", "webp", "image/webp", if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP)
+        WEBP("WEBP", "webp", "image/webp", Bitmap.CompressFormat.WEBP_LOSSY)
     }
 
     enum class PaperSize(val displayName: String, val widthPt: Int, val heightPt: Int) {
@@ -77,8 +80,8 @@ object DocumentExportEngine {
     }
 
     enum class ExportQuality(val displayName: String, val jpegQuality: Int) {
-        ORIGINAL("Original Quality (100%)", 100),
-        HIGH("High (Lossless / 95%)", 95),
+        ORIGINAL("Maximum Encoder Quality (100%)", 100),
+        HIGH("High (95%)", 95),
         MEDIUM("Medium (Balanced / 80%)", 80),
         LOW("Low (Compact / 60%)", 60)
     }
@@ -91,8 +94,13 @@ object DocumentExportEngine {
         val orientation: Orientation = Orientation.AUTO,
         val fit: PageFit = PageFit.FIT_PAGE,
         val margin: Margin = Margin.NORMAL,
-        val quality: ExportQuality = ExportQuality.ORIGINAL
-    )
+        val quality: ExportQuality = ExportQuality.ORIGINAL,
+        /** Optional DPI (36..600). Scales ORIGINAL_IMAGE pages, caps raster on fixed paper, & embeds image DPI metadata. */
+        val dpi: Int? = null,
+    ) {
+        internal val effectiveFormat: OutputFormat
+            get() = if (format == OutputFormat.IMAGES && isZipArchive) OutputFormat.IMAGES_ZIP else format
+    }
 
     data class ExportResult(
         val file: File,
@@ -104,40 +112,28 @@ object DocumentExportEngine {
     suspend fun exportDocument(
         context: Context,
         session: DocumentSession,
-        options: ExportOptions = ExportOptions()
+        options: ExportOptions = ExportOptions(),
+        onStaged: (ExportResult) -> Unit = {}
     ): ExportResult = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
-        val timestamp = System.currentTimeMillis()
+        val timestamp = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}"
 
-        val effectiveFormat = if (options.format == OutputFormat.IMAGES && options.isZipArchive) {
-            OutputFormat.IMAGES_ZIP
-        } else {
-            options.format
-        }
-
-        when (effectiveFormat) {
+        require(!session.isEmpty) { "No document pages to export" }
+        when (options.effectiveFormat) {
             OutputFormat.SINGLE_PDF -> {
                 val outFile = File(exportDir, "${sanitizeFileName(session.title)}_$timestamp.pdf")
                 deletePartialOutput(outFile) { createSinglePdf(context, session, options, outFile) }
                 ExportResult(outFile, listOf(outFile), session.pageCount, options.format.mimeType)
             }
-            OutputFormat.SEPARATE_PDFS -> {
-                val outFile = File(exportDir, "${sanitizeFileName(session.title)}_Separate_PDFs_$timestamp.zip")
-                deletePartialOutput(outFile) { createSeparatePdfsZip(context, session, options, outFile) }
-                ExportResult(outFile, listOf(outFile), session.pageCount, options.format.mimeType)
-            }
-            OutputFormat.IMAGES_ZIP -> {
-                val outFile = File(exportDir, "${sanitizeFileName(session.title)}_Images_$timestamp.zip")
-                deletePartialOutput(outFile) { createImagesZip(context, session, options, outFile) }
-                ExportResult(outFile, listOf(outFile), session.pageCount, "application/zip")
-            }
+            OutputFormat.SEPARATE_PDFS, OutputFormat.IMAGES_ZIP ->
+                exportArchive(context, session.pages, 0, options, exportDir, session.title, timestamp)
             OutputFormat.IMAGES -> {
                 val outFiles = createIndividualImages(context, session, options, exportDir, timestamp)
                 val primary = outFiles.firstOrNull() ?: File(exportDir, "empty.${options.imageFormat.extension}")
                 ExportResult(primary, outFiles, session.pageCount, options.imageFormat.mimeType)
             }
-        }
+        }.also(onStaged)
     }
 
     suspend fun exportSinglePage(
@@ -145,18 +141,21 @@ object DocumentExportEngine {
         page: ScannedPage,
         pageIndex: Int,
         title: String,
-        options: ExportOptions = ExportOptions()
+        options: ExportOptions = ExportOptions(),
+        onStaged: (ExportResult) -> Unit = {}
     ): ExportResult = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
-        val timestamp = System.currentTimeMillis()
-        val exportBitmap = page.openBitmapForExport(context)
-            ?: throw IllegalStateException("Page bitmap could not be decoded")
+        val timestamp = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}"
+        val format = options.effectiveFormat
+        if (format == OutputFormat.SEPARATE_PDFS || format == OutputFormat.IMAGES_ZIP) {
+            return@withContext exportArchive(context, listOf(page), pageIndex, options, exportDir, title, timestamp)
+                .also(onStaged)
+        }
 
-        exportBitmap.use { owned ->
+        requireExportBitmap(context, page, pageIndex).use { owned ->
             val bmp = owned.bitmap
-            when (options.format) {
-            OutputFormat.SINGLE_PDF, OutputFormat.SEPARATE_PDFS -> {
+            if (format == OutputFormat.SINGLE_PDF) {
                 val outFile = File(exportDir, "${sanitizeFileName(title)}_page_${pageIndex + 1}_$timestamp.pdf")
                 val pdfDoc = PdfDocument()
                 try {
@@ -172,8 +171,7 @@ object DocumentExportEngine {
                     pdfDoc.close()
                 }
                 ExportResult(outFile, listOf(outFile), 1, "application/pdf")
-            }
-            OutputFormat.IMAGES, OutputFormat.IMAGES_ZIP -> {
+            } else {
                 val ext = options.imageFormat.extension
                 val quality = if (options.imageFormat == ImageFormat.PNG) 100 else options.quality.jpegQuality
                 val outFile = File(exportDir, "${sanitizeFileName(title)}_page_${pageIndex + 1}_$timestamp.$ext")
@@ -183,11 +181,27 @@ object DocumentExportEngine {
                             throw IOException("Failed to encode page ${pageIndex + 1}")
                         }
                     }
+                    options.dpi?.let { dpi ->
+                        ImageDpiMetadata.applyDpiToFile(outFile, options.imageFormat.extension, dpi)
+                    }
                 }
                 ExportResult(outFile, listOf(outFile), 1, options.imageFormat.mimeType)
             }
-            }
+        }.also(onStaged)
+    }
+
+    private suspend fun exportArchive(
+        context: Context, pages: List<ScannedPage>, firstIndex: Int, options: ExportOptions,
+        exportDir: File, title: String, timestamp: String
+    ): ExportResult {
+        val pdfs = options.effectiveFormat == OutputFormat.SEPARATE_PDFS
+        val suffix = if (pdfs) "Separate_PDFs" else "Images"
+        val file = File(exportDir, "${sanitizeFileName(title)}_${suffix}_$timestamp.zip")
+        deletePartialOutput(file) {
+            if (pdfs) createSeparatePdfsZip(context, pages, firstIndex, options, file)
+            else createImagesZip(context, pages, firstIndex, options, file)
         }
+        return ExportResult(file, pageCount = pages.size, mimeType = "application/zip")
     }
 
     private suspend fun createSinglePdf(
@@ -200,8 +214,7 @@ object DocumentExportEngine {
         try {
             for ((index, page) in session.pages.withIndex()) {
                 currentCoroutineContext().ensureActive()
-                val exportBitmap = page.openBitmapForExport(context)
-                    ?: throw IOException("Unable to decode page ${index + 1}")
+                val exportBitmap = requireExportBitmap(context, page, index)
                 exportBitmap.use { owned ->
                     val bmp = owned.bitmap
                     val (pageW, pageH) = resolvePageDimensions(bmp, options)
@@ -221,15 +234,16 @@ object DocumentExportEngine {
 
     private suspend fun createSeparatePdfsZip(
         context: Context,
-        session: DocumentSession,
+        pages: List<ScannedPage>,
+        firstIndex: Int,
         options: ExportOptions,
         outFile: File
     ) {
         ZipOutputStream(FileOutputStream(outFile).buffered()).use { zos ->
-            for ((index, page) in session.pages.withIndex()) {
+            for ((offset, page) in pages.withIndex()) {
+                val index = firstIndex + offset
                 currentCoroutineContext().ensureActive()
-                val exportBitmap = page.openBitmapForExport(context)
-                    ?: throw IOException("Unable to decode page ${index + 1}")
+                val exportBitmap = requireExportBitmap(context, page, index)
                 exportBitmap.use { owned ->
                     val bmp = owned.bitmap
                     val singlePdf = PdfDocument()
@@ -258,7 +272,8 @@ object DocumentExportEngine {
 
     private suspend fun createImagesZip(
         context: Context,
-        session: DocumentSession,
+        pages: List<ScannedPage>,
+        firstIndex: Int,
         options: ExportOptions,
         outFile: File
     ) {
@@ -266,16 +281,36 @@ object DocumentExportEngine {
         val quality = if (options.imageFormat == ImageFormat.PNG) 100 else options.quality.jpegQuality
 
         ZipOutputStream(FileOutputStream(outFile).buffered()).use { zos ->
-            for ((index, page) in session.pages.withIndex()) {
+            for ((offset, page) in pages.withIndex()) {
+                val index = firstIndex + offset
                 currentCoroutineContext().ensureActive()
-                val exportBitmap = page.openBitmapForExport(context)
-                    ?: throw IOException("Unable to decode page ${index + 1}")
+                val exportBitmap = requireExportBitmap(context, page, index)
                 exportBitmap.use { owned ->
                     val bmp = owned.bitmap
                     val entryName = "Page_${index + 1}.$ext"
                     zos.putNextEntry(ZipEntry(entryName))
                     try {
-                        if (!bmp.compress(options.imageFormat.compressFormat, quality, zos)) {
+                        val requestedDpi = options.dpi
+                        if (requestedDpi != null && options.imageFormat == ImageFormat.WEBP) {
+                            val tmp = File.createTempFile("doc_webp_dpi_", ".webp", outFile.parentFile)
+                            try {
+                                FileOutputStream(tmp).buffered().use { out ->
+                                    if (!bmp.compress(options.imageFormat.compressFormat, quality, out)) {
+                                        throw IOException("Failed to encode page ${index + 1}")
+                                    }
+                                }
+                                ImageDpiMetadata.applyExifDpi(tmp, requestedDpi)
+                                tmp.inputStream().buffered().use { it.copyTo(zos) }
+                            } finally {
+                                tmp.delete()
+                            }
+                        } else if (requestedDpi != null) {
+                            val raw = ByteArrayOutputStream()
+                            if (!bmp.compress(options.imageFormat.compressFormat, quality, raw)) {
+                                throw IOException("Failed to encode page ${index + 1}")
+                            }
+                            zos.write(ImageDpiMetadata.applyDpiToBytes(raw.toByteArray(), options.imageFormat.extension, requestedDpi))
+                        } else if (!bmp.compress(options.imageFormat.compressFormat, quality, zos)) {
                             throw IOException("Failed to encode page ${index + 1}")
                         }
                     } finally {
@@ -291,7 +326,7 @@ object DocumentExportEngine {
         session: DocumentSession,
         options: ExportOptions,
         exportDir: File,
-        timestamp: Long
+        timestamp: String
     ): List<File> {
         val files = mutableListOf<File>()
         val baseTitle = sanitizeFileName(session.title)
@@ -301,8 +336,7 @@ object DocumentExportEngine {
         try {
             for ((index, page) in session.pages.withIndex()) {
                 currentCoroutineContext().ensureActive()
-                val exportBitmap = page.openBitmapForExport(context)
-                    ?: throw IOException("Unable to decode page ${index + 1}")
+                val exportBitmap = requireExportBitmap(context, page, index)
                 exportBitmap.use { owned ->
                     val bmp = owned.bitmap
                     val outFile = File(exportDir, "${baseTitle}_page_${index + 1}_$timestamp.$ext")
@@ -312,12 +346,26 @@ object DocumentExportEngine {
                             throw IOException("Failed to encode page ${index + 1}")
                         }
                     }
+                    options.dpi?.let { dpi ->
+                        ImageDpiMetadata.applyDpiToFile(outFile, options.imageFormat.extension, dpi)
+                    }
                 }
             }
             return files
         } catch (failure: Throwable) {
             files.forEach { it.delete() }
             throw failure
+        }
+    }
+
+    private fun requireExportBitmap(context: Context, page: ScannedPage, index: Int): ExportPageBitmap {
+        try {
+            return page.openBitmapForExport(context)
+                ?: throw IOException("No renderable bitmap")
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            throw IOException("Unable to render page ${index + 1}: ${failure.message ?: failure.javaClass.simpleName}", failure)
         }
     }
 
@@ -336,7 +384,13 @@ object DocumentExportEngine {
 
     internal fun resolvePageDimensions(bitmapWidth: Int, bitmapHeight: Int, options: ExportOptions): Pair<Int, Int> {
         if (options.paperSize == PaperSize.ORIGINAL_IMAGE) {
-            return Pair(bitmapWidth, bitmapHeight)
+            val dpi = options.dpi?.coerceIn(ImageDpiMetadata.MIN_PDF_DPI, ImageDpiMetadata.MAX_PDF_DPI)
+            return if (dpi != null) {
+                val (wPt, hPt) = com.veilframe.app.pdf.operations.PdfImageRasterBudget.resolveImageToPdfPagePoints(bitmapWidth, bitmapHeight, dpi)
+                Pair(wPt.roundToInt().coerceAtLeast(1), hPt.roundToInt().coerceAtLeast(1))
+            } else {
+                Pair(bitmapWidth, bitmapHeight)
+            }
         }
 
         val baseW = options.paperSize.widthPt
@@ -370,32 +424,46 @@ object DocumentExportEngine {
         val bmpH = bitmap.height.toFloat()
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val dpi = options.dpi?.coerceIn(ImageDpiMetadata.MIN_PDF_DPI, ImageDpiMetadata.MAX_PDF_DPI)
+        val drawBitmap = if (dpi != null && options.paperSize != PaperSize.ORIGINAL_IMAGE) {
+            val maxPxW = kotlin.math.ceil(availW.toDouble() * dpi / 72.0).toInt().coerceAtLeast(1)
+            val maxPxH = kotlin.math.ceil(availH.toDouble() * dpi / 72.0).toInt().coerceAtLeast(1)
+            if (bitmap.width > maxPxW || bitmap.height > maxPxH) {
+                val ratio = minOf(maxPxW.toFloat() / bitmap.width, maxPxH.toFloat() / bitmap.height)
+                val nw = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
+                val nh = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bitmap, nw, nh, true)
+            } else bitmap
+        } else bitmap
 
-        when (options.fit) {
-            PageFit.FIT_PAGE -> {
-                val scale = (availW / bmpW).coerceAtMost(availH / bmpH)
-                val drawW = bmpW * scale
-                val drawH = bmpH * scale
-                val left = marginPt + (availW - drawW) / 2f
-                val top = marginPt + (availH - drawH) / 2f
-                canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+        try {
+            when (options.fit) {
+                PageFit.FIT_PAGE -> {
+                    val scale = (availW / bmpW).coerceAtMost(availH / bmpH)
+                    val drawW = bmpW * scale
+                    val drawH = bmpH * scale
+                    val left = marginPt + (availW - drawW) / 2f
+                    val top = marginPt + (availH - drawH) / 2f
+                    canvas.drawBitmap(drawBitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+                }
+                PageFit.FILL_PAGE -> {
+                    val scale = (availW / bmpW).coerceAtLeast(availH / bmpH)
+                    val drawW = bmpW * scale
+                    val drawH = bmpH * scale
+                    val left = marginPt + (availW - drawW) / 2f
+                    val top = marginPt + (availH - drawH) / 2f
+                    canvas.withClip(marginPt, marginPt, marginPt + availW, marginPt + availH) {
+                        drawBitmap(drawBitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+                    }
+                }
+                PageFit.ORIGINAL -> {
+                    val left = marginPt + (availW - bmpW) / 2f
+                    val top = marginPt + (availH - bmpH) / 2f
+                    canvas.drawBitmap(drawBitmap, null, RectF(left, top, left + bmpW, top + bmpH), paint)
+                }
             }
-            PageFit.FILL_PAGE -> {
-                val scale = (availW / bmpW).coerceAtLeast(availH / bmpH)
-                val drawW = bmpW * scale
-                val drawH = bmpH * scale
-                val left = marginPt + (availW - drawW) / 2f
-                val top = marginPt + (availH - drawH) / 2f
-                canvas.save()
-                canvas.clipRect(marginPt, marginPt, marginPt + availW, marginPt + availH)
-                canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
-                canvas.restore()
-            }
-            PageFit.ORIGINAL -> {
-                val left = marginPt + (availW - bmpW) / 2f
-                val top = marginPt + (availH - bmpH) / 2f
-                canvas.drawBitmap(bitmap, left, top, paint)
-            }
+        } finally {
+            if (drawBitmap !== bitmap && !drawBitmap.isRecycled) drawBitmap.recycle()
         }
     }
 

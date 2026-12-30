@@ -27,16 +27,24 @@ import kotlin.math.sqrt
  * beyond org.opencv.core.Point.
  */
 class QuadStabilizer(
-    /** EMA weight of the newest frame (higher = snappier, lower = smoother). */
-    private val alpha: Float = 0.4f,
-    /** Mean corner distance (analysis px) under which a quad continues the track. */
-    private val matchTolerancePx: Double = 48.0,
+    /** EMA weight of the newest frame while acquiring (higher = snappier). */
+    private val alpha: Float = 0.24f,
+    /** Max single-corner distance (analysis px) under which a quad continues the track. */
+    private val matchTolerancePx: Double = 36.0,
     /** Consecutive matched frames before STABLE. */
-    private val stableHits: Int = 4,
+    private val stableHits: Int = 6,
     /** Maximum consecutive frames without detection before resetting track. */
-    private val maxConsecutiveMisses: Int = 2,
+    private val maxConsecutiveMisses: Int = 4,
     /** Maximum duration in ms a stale track can be held before expiring. */
-    private val maxAgeMs: Long = 400L,
+    private val maxAgeMs: Long = 700L,
+    /** Per-corner micro-jitter deadband (analysis px) held completely frozen while locked. */
+    private val deadbandPx: Double = 2.5,
+    /** Lower EMA weight applied once locked in STABLE so edges feel glued to paper. */
+    private val stableAlpha: Float = alpha.coerceAtMost(0.14f),
+    /** Missed frames tolerated while keeping STABLE state before dropping to TRACKING. */
+    private val holdStableMisses: Int = 0,
+    /** Consecutive matching outlier frames required to abandon an active track (rejects 1-frame glitches). */
+    private val outlierResetFrames: Int = 1,
     private val timeProvider: () -> Long = { System.currentTimeMillis() },
 ) {
 
@@ -50,6 +58,8 @@ class QuadStabilizer(
         private set
 
     private var smoothed: Array<DoubleArray>? = null
+    private var pendingCandidate: Array<DoubleArray>? = null
+    private var pendingCount = 0
     private var hits = 0
     private var consecutiveMisses = 0
     private var lastDetectionTimestampMs = 0L
@@ -63,12 +73,17 @@ class QuadStabilizer(
         val now = timeProvider()
         if (raw == null || raw.size != 4) {
             consecutiveMisses++
+            pendingCandidate = null
+            pendingCount = 0
             val ageMs = if (lastDetectionTimestampMs > 0L) now - lastDetectionTimestampMs else Long.MAX_VALUE
-            // One or two missed frames can be held to prevent overlay flicker;
-            // consecutive misses > maxConsecutiveMisses or elapsed time > maxAgeMs immediately reset.
+            // Hold briefly across transient detector blips so the overlay doesn't flicker;
+            // consecutive misses > maxConsecutiveMisses or elapsed time > maxAgeMs reset cleanly.
             if (smoothed != null && hits > 0 && consecutiveMisses <= maxConsecutiveMisses && ageMs <= maxAgeMs) {
-                hits--
-                state = State.TRACKING
+                val stayStable = state == State.STABLE && consecutiveMisses <= holdStableMisses
+                if (!stayStable) {
+                    hits = (hits - 1).coerceAtLeast(1)
+                    state = State.TRACKING
+                }
                 isPredicted = true
                 return smoothed?.let { toPoints(it) }
             }
@@ -81,19 +96,55 @@ class QuadStabilizer(
         isPredicted = false
 
         val prev = smoothed
-        if (prev == null || !matches(prev, raw)) {
-            smoothed = arrayOf(
-                doubleArrayOf(raw[0].x, raw[0].y),
-                doubleArrayOf(raw[1].x, raw[1].y),
-                doubleArrayOf(raw[2].x, raw[2].y),
-                doubleArrayOf(raw[3].x, raw[3].y),
-            )
+        if (prev == null) {
+            smoothed = toArray(raw)
+            pendingCandidate = null
+            pendingCount = 0
             hits = 1
             state = State.TRACKING
+        } else if (!matches(prev, raw)) {
+            if (outlierResetFrames > 1 && hits >= 2) {
+                // Reject isolated 1-frame detector teleports: require consecutive matching
+                // jumped frames before discarding the active steady track.
+                val pending = pendingCandidate
+                if (pending != null && matches(pending, raw)) {
+                    pendingCount++
+                    for (i in 0 until 4) {
+                        pending[i][0] = 0.5 * pending[i][0] + 0.5 * raw[i].x
+                        pending[i][1] = 0.5 * pending[i][1] + 0.5 * raw[i].y
+                    }
+                } else {
+                    pendingCandidate = toArray(raw)
+                    pendingCount = 1
+                }
+                if (pendingCount >= outlierResetFrames) {
+                    smoothed = pendingCandidate
+                    pendingCandidate = null
+                    pendingCount = 0
+                    hits = 1
+                    state = State.TRACKING
+                } else {
+                    isPredicted = true
+                }
+            } else {
+                smoothed = toArray(raw)
+                pendingCandidate = null
+                pendingCount = 0
+                hits = 1
+                state = State.TRACKING
+            }
         } else {
+            pendingCandidate = null
+            pendingCount = 0
+            val curAlpha = if (state == State.STABLE) stableAlpha else alpha
             for (i in 0 until 4) {
-                prev[i][0] = alpha * raw[i].x + (1.0 - alpha) * prev[i][0]
-                prev[i][1] = alpha * raw[i].y + (1.0 - alpha) * prev[i][1]
+                val dx = raw[i].x - prev[i][0]
+                val dy = raw[i].y - prev[i][1]
+                // Freeze corners inside the deadband so a steady page stays rock-solid.
+                if (sqrt(dx * dx + dy * dy) > deadbandPx) {
+                    prev[i][0] += curAlpha * dx
+                    prev[i][1] += curAlpha * dy
+                }
             }
             hits++
             state = if (hits >= stableHits) State.STABLE else State.TRACKING
@@ -103,6 +154,8 @@ class QuadStabilizer(
 
     fun reset() {
         smoothed = null
+        pendingCandidate = null
+        pendingCount = 0
         hits = 0
         consecutiveMisses = 0
         lastDetectionTimestampMs = 0L
@@ -110,14 +163,20 @@ class QuadStabilizer(
         state = State.SEARCHING
     }
 
+    private fun toArray(raw: List<org.opencv.core.Point>): Array<DoubleArray> = arrayOf(
+        doubleArrayOf(raw[0].x, raw[0].y),
+        doubleArrayOf(raw[1].x, raw[1].y),
+        doubleArrayOf(raw[2].x, raw[2].y),
+        doubleArrayOf(raw[3].x, raw[3].y),
+    )
+
     private fun matches(prev: Array<DoubleArray>, raw: List<org.opencv.core.Point>): Boolean {
-        var total = 0.0
         for (i in 0 until 4) {
             val dx = prev[i][0] - raw[i].x
             val dy = prev[i][1] - raw[i].y
-            total += sqrt(dx * dx + dy * dy)
+            if (sqrt(dx * dx + dy * dy) > matchTolerancePx) return false
         }
-        return (total / 4.0) <= matchTolerancePx
+        return true
     }
 
     fun updateQuad(rawQuad: com.veilframe.app.cv.geometry.Quad?): com.veilframe.app.cv.geometry.Quad? {

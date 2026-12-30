@@ -422,48 +422,50 @@ class VideoReframeEngine(
         var currentBbox: Rect? = null
         var framesSinceDetection = 0
 
-        for ((index, frame) in frames.withIndex()) {
-            val timeMs = (index * 1000.0 / fps).toLong()
-            val needsRedetection = activeTracker == null || framesSinceDetection >= keyframeInterval
+        try {
+            for ((index, frame) in frames.withIndex()) {
+                val timeMs = (index * 1000.0 / fps).toLong()
+                val needsRedetection = activeTracker == null || framesSinceDetection >= keyframeInterval
 
-            if (needsRedetection) {
-                // 1. Heavy ONNX inference on Keyframe
-                val detections = piiEngine?.detect(frame, confThreshold = 0.40f) ?: emptyList()
-                val subject = selectPrimarySubject(detections)
+                if (needsRedetection) {
+                    // 1. Heavy ONNX inference on Keyframe
+                    val detections = piiEngine?.detect(frame, confThreshold = 0.40f) ?: emptyList()
+                    val subject = selectPrimarySubject(detections)
 
-                if (subject != null) {
-                    currentBbox = rectFToOpenCvRect(subject.rect, frameW, frameH)
-                    activeTracker?.release()
-                    activeTracker = trackerProvider()
-                    activeTracker.init(frame, currentBbox)
-                    framesSinceDetection = 0
+                    if (subject != null) {
+                        currentBbox = rectFToOpenCvRect(subject.rect, frameW, frameH)
+                        activeTracker?.release()
+                        activeTracker = trackerProvider()
+                        activeTracker.init(frame, currentBbox)
+                        framesSinceDetection = 0
+                    } else {
+                        framesSinceDetection++
+                    }
                 } else {
+                    // 2. Lightweight tracking on intermediate frames
+                    if (currentBbox != null) {
+                        val updatedBox = Rect(currentBbox.x, currentBbox.y, currentBbox.width, currentBbox.height)
+                        val success = activeTracker.update(frame, updatedBox)
+                        if (success) {
+                            currentBbox = updatedBox
+                        } else {
+                            // Lost track; release and nullify tracker so corrupted internal state is discarded
+                            activeTracker.release()
+                            activeTracker = null
+                            framesSinceDetection = keyframeInterval
+                        }
+                    }
                     framesSinceDetection++
                 }
-            } else {
-                // 2. Lightweight tracking on intermediate frames
-                if (currentBbox != null) {
-                    val updatedBox = Rect(currentBbox.x, currentBbox.y, currentBbox.width, currentBbox.height)
-                    val success = activeTracker?.update(frame, updatedBox) ?: false
-                    if (success) {
-                        currentBbox = updatedBox
-                    } else {
-                        // Lost track; release and nullify tracker so corrupted internal state is discarded
-                        activeTracker?.release()
-                        activeTracker = null
-                        framesSinceDetection = keyframeInterval
-                    }
-                }
-                framesSinceDetection++
+
+                val bbox = currentBbox ?: Rect(frameW / 4, frameH / 4, frameW / 2, frameH / 2)
+                val centerX = bbox.x + bbox.width / 2f
+                val centerY = bbox.y + bbox.height / 2f
+                trajectory.add(TrajectoryPoint(timeMs, centerX, centerY))
             }
-
-            val bbox = currentBbox ?: Rect(frameW / 4, frameH / 4, frameW / 2, frameH / 2)
-            val centerX = bbox.x + bbox.width / 2f
-            val centerY = bbox.y + bbox.height / 2f
-            trajectory.add(TrajectoryPoint(timeMs, centerX, centerY))
+        } finally {
+            activeTracker?.release()
         }
-
-        activeTracker?.release()
         return smoothTrajectory(trajectory)
     }
 

@@ -19,5 +19,6 @@
     "Video Studio: Job-owned FFmpeg sessions prevent cross-operation cancellations and clean up abandoned stabilization/redaction outputs",
     "Image Matting: Preserve morphology-enhanced masks during connected-component cleanup and harden image export error handling",
     "Reliability: Expanded regression coverage and runtime diagnostics, with no unverified performance-speedup claims"
-  ]
+  ],
+  "signature": "BzQf3LT6mbozpavj6ZTCGPPG2kBiM7/8YIu1I96Z+adtVxiYTSi+CLDVQV2GYhTL73Sz/Iv8Pq5R69kav5KaBA=="
 }

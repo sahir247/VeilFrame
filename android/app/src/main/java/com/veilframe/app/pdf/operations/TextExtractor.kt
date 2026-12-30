@@ -6,7 +6,9 @@ import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.veilframe.app.pdf.util.MemoryGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -20,7 +22,8 @@ data class TextExtractionResult(
     val characterCount: Int,
     val wordCount: Int,
     val pageCount: Int,
-    val hasText: Boolean
+    val hasText: Boolean,
+    val pageTexts: List<String> = emptyList(),
 )
 
 /**
@@ -60,9 +63,27 @@ class TextExtractor {
             if (totalPages == 0) {
                 return@withContext Result.failure(IllegalStateException("PDF has no pages"))
             }
+            require(options.startPage >= 1 && options.endPage >= options.startPage) {
+                "Invalid page range: ${options.startPage}..${options.endPage}"
+            }
+            if (options.startPage > totalPages) {
+                return@withContext Result.failure(
+                    IllegalArgumentException("Start page ${options.startPage} exceeds total pages ($totalPages)")
+                )
+            }
             
             onProgress(0.3f)
-            val stripper = PDFTextStripper().apply {
+            val pageTexts = ArrayList<String>(minOf(totalPages, 256))
+            val sw = java.io.StringWriter()
+            val stripper = object : PDFTextStripper() {
+                private var lastOffset = 0
+                override fun writePageEnd() {
+                    val buf = sw.buffer
+                    pageTexts += buf.substring(lastOffset.coerceAtMost(buf.length)).trim()
+                    super.writePageEnd()
+                    lastOffset = buf.length
+                }
+            }.apply {
                 startPage = options.startPage
                 endPage = minOf(options.endPage, totalPages)
                 sortByPosition = options.sortByPosition
@@ -71,8 +92,10 @@ class TextExtractor {
                 }
             }
             
+            ensureActive()
             onProgress(0.6f)
-            val extractedText = stripper.getText(document)
+            stripper.writeText(document, sw)
+            val extractedText = sw.toString()
             onProgress(0.9f)
             
             val trimmed = extractedText.trim()
@@ -86,9 +109,12 @@ class TextExtractor {
                     characterCount = trimmed.length,
                     wordCount = wordCount,
                     pageCount = totalPages,
-                    hasText = hasText
+                    hasText = hasText,
+                    pageTexts = pageTexts,
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -118,6 +144,8 @@ class TextExtractor {
                 writer.flush()
             }
             Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }

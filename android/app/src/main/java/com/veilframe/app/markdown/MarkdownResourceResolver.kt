@@ -10,6 +10,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * Safely resolves relative image paths embedded in Markdown documents.
@@ -21,6 +22,10 @@ class MarkdownResourceResolver(private val context: Context?) {
         private const val TAG = "VeilFrame.MdResolver"
     }
 
+    @Volatile private var documentBase: String? = null
+
+    internal fun setDocumentBase(base: String?) { documentBase = base }
+
     private val supportedImageMimes = mapOf(
         "png" to "image/png",
         "jpg" to "image/jpeg",
@@ -28,7 +33,6 @@ class MarkdownResourceResolver(private val context: Context?) {
         "webp" to "image/webp",
         "gif" to "image/gif",
         "bmp" to "image/bmp",
-        "svg" to "image/svg+xml",
         "heic" to "image/heic",
         "heif" to "image/heif",
         "avif" to "image/avif"
@@ -45,9 +49,7 @@ class MarkdownResourceResolver(private val context: Context?) {
             if (decoded == current) break
             current = decoded
         }
-        val normalizedPath = File(current).normalize().path.replace('\\', '/')
-        return normalizedPath.startsWith("../") || normalizedPath.contains("/../") || normalizedPath.startsWith("/") ||
-               normalizedPath == ".." || current.startsWith("..") || current.contains("/..")
+        return MarkdownResourceAdmission.isUnsafePath(current)
     }
 
     /**
@@ -55,6 +57,9 @@ class MarkdownResourceResolver(private val context: Context?) {
      */
     fun resolveResource(relativeRelPath: String, baseUriString: String?): WebResourceResponse? {
         try {
+            if (!MarkdownResourceAdmission.matchesBase(documentBase, baseUriString)) {
+                return createErrorResponse("Document resource not admitted")
+            }
             // Path traversal guard: block paths that start with or navigate above root
             if (isPathTraversal(relativeRelPath)) {
                 Log.w(TAG, "Blocked path traversal attempt: $relativeRelPath")
@@ -71,13 +76,13 @@ class MarkdownResourceResolver(private val context: Context?) {
                 if (decoded == current) break
                 current = decoded
             }
-            val normalizedPath = File(current).normalize().path.replace('\\', '/')
+            val normalizedPath = File(current.replace('\\', '/')).normalize().path
 
             val ext = normalizedPath.substringAfterLast('.', "").lowercase(Locale.US)
             val mimeType = supportedImageMimes[ext] ?: return null
 
             if (baseUriString.isNullOrBlank()) return null
-            val baseUri = Uri.parse(baseUriString)
+            val baseUri = baseUriString.toUri()
 
             val stream: InputStream? = when (baseUri.scheme) {
                 "file" -> {

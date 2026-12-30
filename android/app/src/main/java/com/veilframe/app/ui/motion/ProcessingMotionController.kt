@@ -33,8 +33,8 @@ object ProcessingMotionController {
         if (fromView != null && toView != null) {
             fromView.animate()
                 .alpha(0f)
-                .setDuration(120L)
-                .setInterpolator(MotionSpec.DECELERATE_SMOOTH)
+                .setDuration(100L)
+                .setInterpolator(MotionSpec.EMPHASIZED_ACCELERATE)
                 .setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
                         fromView.isVisible = false
@@ -42,8 +42,8 @@ object ProcessingMotionController {
                         toView.alpha = 0f
                         toView.animate()
                             .alpha(1f)
-                            .setDuration(140L)
-                            .setInterpolator(MotionSpec.EMPHASIZED)
+                            .setDuration(150L)
+                            .setInterpolator(MotionSpec.STANDARD_DECELERATE)
                             .setListener(object : AnimatorListenerAdapter() {
                                 override fun onAnimationEnd(anim: Animator) {
                                     onComplete?.invoke()
@@ -58,8 +58,8 @@ object ProcessingMotionController {
             toView.alpha = 0f
             toView.animate()
                 .alpha(1f)
-                .setDuration(160L)
-                .setInterpolator(MotionSpec.EMPHASIZED)
+                .setDuration(150L)
+                .setInterpolator(MotionSpec.STANDARD_DECELERATE)
                 .setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(anim: Animator) {
                         onComplete?.invoke()
@@ -69,7 +69,8 @@ object ProcessingMotionController {
         } else {
             fromView?.animate()
                 ?.alpha(0f)
-                ?.setDuration(120L)
+                ?.setDuration(100L)
+                ?.setInterpolator(MotionSpec.EMPHASIZED_ACCELERATE)
                 ?.setListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(anim: Animator) {
                         fromView.isVisible = false
@@ -116,12 +117,7 @@ object ProcessingMotionController {
         targetView: View,
         onSettled: (() -> Unit)? = null
     ) {
-        val haptic = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.CONFIRM
-        } else {
-            HapticFeedbackConstants.KEYBOARD_TAP
-        }
-        ExpressiveMotion.performConfirmationHaptic(targetView, haptic)
+        VfSprings.Haptics.success(targetView)
 
         targetView.animate().cancel()
         targetView.scaleX = 0.98f

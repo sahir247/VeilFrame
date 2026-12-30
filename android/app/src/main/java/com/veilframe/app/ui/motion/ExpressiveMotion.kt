@@ -24,18 +24,18 @@ object ExpressiveMotion {
     fun isReducedMotion(context: Context): Boolean = VfSprings.isReducedMotion(context)
 
     /**
-     * Attaches tactile spring bounce to interactive views (fast-spatial spring, scale 0.94).
+     * Attaches native pressed-state scale feedback to controls without an existing state animator.
      *
      * Rules:
      * - Does NOT consume touch events (returns false so OnClickListener, ScrollView, and
      *   RecyclerView handle gestures normally).
      * - No haptic feedback on touch down (prevents accidental vibration during scrolling).
-     * - Release springs back via themed physics instead of a fixed-duration overshoot.
+     * - Native Material state animators and touch listeners remain untouched.
      */
     fun applyTouchBounce(view: View) = VfSprings.applyTouchBounce(view)
 
     /**
-     * Attaches pure spring motion to tool cards (fast-spatial spring, scale 0.98).
+     * Attaches subtle pressed-state scale feedback to eligible tool cards.
      * Guaranteed zero vibration during touches or scrolling.
      */
     fun applyCardSpringMotion(view: View) = VfSprings.applyCardSpringMotion(view)

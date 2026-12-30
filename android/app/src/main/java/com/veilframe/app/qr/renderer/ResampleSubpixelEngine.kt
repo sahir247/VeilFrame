@@ -59,6 +59,68 @@ fun interface SubpixelSink {
 object ResampleSubpixelEngine {
 
     /**
+     * Maximum BT.601 luminance (0..255 scale) permitted on coloured-dither dark subpixels
+     * so chromaticity stays vivid while QR scanners still classify every dot as dark.
+     */
+    const val COLORED_DITHER_MAX_DARK_LUMA = 80.0f
+
+    /**
+     * Fraction of source photo RGB blended into background on coloured-dither light subpixels
+     * (leaving 85% background for high dark/light luminance separation).
+     */
+    const val COLORED_DITHER_LIGHT_TINT_RATIO = 0.15f
+
+    /**
+     * Composites [sourceArgb] over an opaque backdrop derived from [backgroundArgb]
+     * (falling back to white when the background is transparent).
+     */
+    private fun compositeOverBackground(sourceArgb: Int, backgroundArgb: Int): Triple<Float, Float, Float> {
+        val bgAlpha = (backgroundArgb ushr 24) and 0xFF
+        val br = if (bgAlpha == 0) 255f else ((backgroundArgb ushr 16) and 0xFF).toFloat()
+        val bg = if (bgAlpha == 0) 255f else ((backgroundArgb ushr 8) and 0xFF).toFloat()
+        val bb = if (bgAlpha == 0) 255f else (backgroundArgb and 0xFF).toFloat()
+        val sr = ((sourceArgb ushr 16) and 0xFF).toFloat()
+        val sg = ((sourceArgb ushr 8) and 0xFF).toFloat()
+        val sb = (sourceArgb and 0xFF).toFloat()
+        val a = ((sourceArgb ushr 24) and 0xFF) / 255f
+        val inv = 1f - a
+        return Triple(sr * a + br * inv, sg * a + bg * inv, sb * a + bb * inv)
+    }
+
+    /**
+     * Luminance-bounded colorization for a dark subpixel in Coloured Dither mode.
+     * Preserves source hue while scaling RGB so BT.601 luma <= [COLORED_DITHER_MAX_DARK_LUMA].
+     */
+    fun colorizeDarkSubpixel(sourceArgb: Int, backgroundArgb: Int = Color.WHITE): Int {
+        val (r, g, b) = compositeOverBackground(sourceArgb, backgroundArgb)
+        val luma = 0.299f * r + 0.587f * g + 0.114f * b
+        if (luma <= 1.0f) return 0xFF000000.toInt()
+        val scale = (COLORED_DITHER_MAX_DARK_LUMA / luma).coerceAtMost(1.0f)
+        val dr = (r * scale).toInt().coerceIn(0, 255)
+        val dg = (g * scale).toInt().coerceIn(0, 255)
+        val db = (b * scale).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (dr shl 16) or (dg shl 8) or db
+    }
+
+    /**
+     * Subtle tint colorization for a light subpixel in Coloured Dither mode.
+     * Blends [COLORED_DITHER_LIGHT_TINT_RATIO] of the source color with opaque background
+     * (default white) so midtones read vividly while preserving strong scanability contrast.
+     */
+    fun colorizeLightSubpixel(sourceArgb: Int, backgroundArgb: Int = Color.WHITE): Int {
+        val (sr, sg, sb) = compositeOverBackground(sourceArgb, backgroundArgb)
+        val bgAlpha = (backgroundArgb ushr 24) and 0xFF
+        val br = if (bgAlpha == 0) 255f else ((backgroundArgb ushr 16) and 0xFF).toFloat()
+        val bg = if (bgAlpha == 0) 255f else ((backgroundArgb ushr 8) and 0xFF).toFloat()
+        val bb = if (bgAlpha == 0) 255f else (backgroundArgb and 0xFF).toFloat()
+        val keepBg = 1f - COLORED_DITHER_LIGHT_TINT_RATIO
+        val lr = (sr * COLORED_DITHER_LIGHT_TINT_RATIO + br * keepBg).toInt().coerceIn(0, 255)
+        val lg = (sg * COLORED_DITHER_LIGHT_TINT_RATIO + bg * keepBg).toInt().coerceIn(0, 255)
+        val lb = (sb * COLORED_DITHER_LIGHT_TINT_RATIO + bb * keepBg).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (lr shl 16) or (lg shl 8) or lb
+    }
+
+    /**
      * Deterministic, allocation-free 64-bit splitmix hash generating a uniform float in [0.0f, 1.0f).
      */
     fun subpixelRandom(seed: Long, subX: Int, subY: Int): Float {

@@ -2,6 +2,9 @@ package com.veilframe.app.qr.validation
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Region
 import java.util.Locale
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.veilframe.app.qr.QrStyle
@@ -13,10 +16,14 @@ import com.veilframe.app.cv.qr.QrRecoveryEngine
 import com.veilframe.app.qr.geometry.D25Geometry
 import com.veilframe.app.qr.model.BasicGeometryProfile
 import com.veilframe.app.qr.model.FunctionPatternType
-import com.veilframe.app.qr.model.ModuleShape
+import com.veilframe.app.qr.model.LogoBackgroundMode
+import com.veilframe.app.qr.model.LogoShape
+import com.veilframe.app.qr.model.QrVisualGeometry
 import com.veilframe.app.qr.model.QrDesign
 import com.veilframe.app.qr.model.QrGeometry
 import com.veilframe.app.qr.model.QrMatrix
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 
 enum class RepairReason {
     RESTORE_QUIET_ZONE,
@@ -68,7 +75,8 @@ data class LogoOcclusionReport(
     val hasProtectedOverlap: Boolean,
     val affectedDataModules: Int,
     val affectedDataFraction: Float,
-    val isWithinErrorCorrectionCapacity: Boolean
+    val isWithinErrorCorrectionCapacity: Boolean,
+    val hasAlignmentOverlap: Boolean = false,
 )
 
 data class ScanabilityReport(
@@ -191,14 +199,28 @@ object ScanabilityValidator {
 
         // 2. Contrast Distribution Analysis using shape/scale-aware FootprintSampler and WCAG linearized luminance (Audit C-03 / C-04)
         val is25D = design.style == QrStyle.D25
-        val contrastReport = analyzeContrast(bitmap, geometry, matrix, design, is25D = is25D)
+        val d25Proj = if (is25D) {
+            D25Geometry.computeProjection(
+                n = matrix.size,
+                outputWidth = geometry.outputWidthFloat,
+                outputHeight = geometry.outputHeightFloat,
+                quietZoneLeft = geometry.quietZoneLeftFloat,
+                quietZoneTop = geometry.quietZoneTopFloat,
+                quietZoneRight = geometry.quietZoneRightFloat,
+                quietZoneBottom = geometry.quietZoneBottomFloat,
+                angleDegrees = design.depthStyle.angleDegrees
+            )
+        } else null
+
+        val logoFootprint = buildLogoFootprint(geometry, design)
+        val contrastReport = analyzeContrast(bitmap, geometry, matrix, design, d25Proj, logoFootprint)
 
         // 3. Finder & Separator Integrity Check
         val isResample = design.style == QrStyle.IMAGE_RESAMPLE
-        val finderReport = verifyFinderIntegrity(bitmap, geometry, matrix, design, isResample = isResample, is25D = is25D)
+        val finderReport = verifyFinderIntegrity(bitmap, geometry, matrix, isResample, d25Proj)
 
         // 4. Logo Occlusion & Hard Function Protection
-        val logoReport = analyzeLogoOcclusion(geometry, matrix, design)
+        val logoReport = analyzeLogoOcclusion(geometry, matrix, d25Proj, logoFootprint)
 
         // 5. Decode Validation (Primary: WeChatQRCode + scanner recovery retries -> Fallback: Google ML Kit QR + retries)
         val decodeStart = System.currentTimeMillis()
@@ -283,7 +305,7 @@ object ScanabilityValidator {
                 if (shimRes.success && shimRes.text == expectedContent) {
                     decodeResult = shimRes
                 } else if (bitmap.width > 512 || bitmap.height > 512) {
-                    val downscaled = try { Bitmap.createScaledBitmap(bitmap, 512, 512, true) } catch (_: Throwable) { null }
+                    val downscaled = try { bitmap.scale(512, 512) } catch (_: Throwable) { null }
                     if (downscaled != null) {
                         try {
                             val scaledRes = zxingHostTestShim.decode(downscaled)
@@ -300,44 +322,51 @@ object ScanabilityValidator {
 
         val decodeMatches = decodeResult.success && decodeResult.text == expectedContent
 
-        // Compile warnings & repair suggestions
+        // Put blocking checks first. Exporters surface the first message, so an
+        // advisory about a decoded design must not become the rejection reason.
+        val basic = design.style == QrStyle.BASIC
+        val contrastOk = contrastReport.isContrastAdequate ||
+            (!basic && kotlin.math.abs(contrastReport.meanLightLuminance - contrastReport.meanDarkLuminance) >= 0.18f)
+        val separatorOk = finderReport.separatorsClear || !basic
+        val logoOk = !logoReport.hasProtectedOverlap && logoReport.isWithinErrorCorrectionCapacity
+        val advisories = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         val suggestions = mutableListOf<RepairReason>()
 
-        if (design.style != QrStyle.BASIC && design.style != QrStyle.D25 ||
-            design.basicProfile == BasicGeometryProfile.EF_PARITY
-        ) {
-            if (minMargin < 0.99f) {
-                warnings.add("Quiet zone ($minMargin modules) is less than the required 1 module margin for artistic/parity QR.")
-                suggestions.add(RepairReason.RESTORE_QUIET_ZONE)
-            }
-        } else if (design.style != QrStyle.D25) {
-            if (!quietZoneReport.hasFourModuleMargin) {
-                warnings.add("Quiet zone ($minMargin modules) is less than the standard 4 modules margin.")
-                suggestions.add(RepairReason.RESTORE_QUIET_ZONE)
-            }
+        if (minMargin < minRequiredMargin - 0.01f) {
+            val target = if (quietZoneOk) advisories else warnings
+            target.add("Quiet zone ($minMargin modules) is below the required margin of ${minRequiredMargin.toInt()}.")
+            suggestions.add(RepairReason.RESTORE_QUIET_ZONE)
+        } else if (basic && design.basicProfile != BasicGeometryProfile.EF_PARITY && !quietZoneReport.hasFourModuleMargin) {
+            advisories.add("Quiet zone ($minMargin modules) is less than the standard 4 modules margin.")
+            suggestions.add(RepairReason.RESTORE_QUIET_ZONE)
         }
 
         if (!contrastReport.isContrastAdequate) {
-            warnings.add("Low luminance separation (${String.format(Locale.US, "%.2f", contrastReport.separation)}); modules may blend into background.")
-            if (!decodeMatches) {
-                suggestions.add(RepairReason.INCREASE_CONTRAST)
-            }
+            val blocking = !decodeMatches || (isStrict && !contrastOk)
+            val target = if (blocking) warnings else advisories
+            target.add("Low luminance separation (${String.format(Locale.US, "%.2f", contrastReport.separation)}). Modules may blend into the background.")
+            if (blocking) suggestions.add(RepairReason.INCREASE_CONTRAST)
         }
 
         if (!finderReport.findersIntact || !finderReport.separatorsClear) {
-            warnings.add("Finder patterns or separators may be distorted by artistic styling.")
-            if (!decodeMatches) {
-                suggestions.add(RepairReason.RESTORE_FINDER_GEOMETRY)
-            }
+            val blocking = !decodeMatches || (isStrict && !separatorOk)
+            val target = if (blocking) warnings else advisories
+            target.add("Finder patterns or separators may be distorted by artistic styling.")
+            if (blocking) suggestions.add(RepairReason.RESTORE_FINDER_GEOMETRY)
         }
 
         if (logoReport.hasProtectedOverlap) {
-            warnings.add("Logo overlaps critical protected function patterns (finders/timing).")
+            warnings.add("Logo covers a finder, separator, timing, format or version module.")
             suggestions.add(RepairReason.REDUCE_LOGO_SIZE)
         } else if (!logoReport.isWithinErrorCorrectionCapacity) {
-            warnings.add("Logo occludes ${String.format(Locale.US, "%.1f", logoReport.affectedDataFraction * 100)}% of data modules, exceeding error correction recovery capacity.")
+            warnings.add("Logo occludes ${String.format(Locale.US, "%.1f", logoReport.affectedDataFraction * 100)}% of data modules, above the recommended limit for this correction level.")
             suggestions.add(RepairReason.ELEVATE_ERROR_CORRECTION)
+            suggestions.add(RepairReason.REDUCE_LOGO_SIZE)
+        }
+
+        if (logoReport.hasAlignmentOverlap && !decodeMatches) {
+            warnings.add("The center logo covers an alignment marker. Try a smaller logo or remove it.")
             suggestions.add(RepairReason.REDUCE_LOGO_SIZE)
         }
 
@@ -356,18 +385,7 @@ object ScanabilityValidator {
         }
 
         val tier = if (isStrict) ValidationTier.STRICT_COMPLIANCE else ValidationTier.FAST_PREVIEW
-        // Zero D25 false positives: D25 MUST genuinely decode via WeChatQR / ML Kit just like every other style.
-        val isScanReady = if (decodeMatches) {
-            val logoOk = !logoReport.hasProtectedOverlap && logoReport.isWithinErrorCorrectionCapacity
-            if (isStrict) {
-                // In strict validation mode, hard-gate quiet zone compliance, contrast separation, and separator clearance (AUDIT C-01 / C-02)
-                logoOk && quietZoneOk && contrastReport.isContrastAdequate && finderReport.separatorsClear
-            } else {
-                logoOk
-            }
-        } else {
-            false
-        }
+        val isScanReady = decodeMatches && logoOk && (!isStrict || (quietZoneOk && contrastOk && separatorOk))
 
         return ScanabilityReport(
             isScanReady = isScanReady,
@@ -377,7 +395,7 @@ object ScanabilityValidator {
             logo = logoReport,
             decodeResult = decodeResult,
             errorCorrection = matrix.ecLevel,
-            warnings = warnings,
+            warnings = warnings + advisories,
             repairSuggestions = suggestions.distinct(),
             tier = tier
         )
@@ -388,7 +406,8 @@ object ScanabilityValidator {
         geometry: QrGeometry,
         matrix: QrMatrix,
         design: QrDesign,
-        is25D: Boolean = false
+        d25Proj: D25Geometry.Projection?,
+        logoFootprint: Region?,
     ): ContrastReport {
         val darkLuminances = mutableListOf<Float>()
         val lightLuminances = mutableListOf<Float>()
@@ -401,7 +420,7 @@ object ScanabilityValidator {
             else -> design.moduleStyle.scale
         }.coerceIn(0.1f, 1.0f)
         val dataShape = design.moduleStyle.shape
-        val useCenterOnly = is25D ||
+        val useCenterOnly = d25Proj != null ||
             (design.style != QrStyle.BASIC && design.style != QrStyle.BUBBLE)
         val sampleOffsets = when {
             design.style == QrStyle.BUBBLE -> listOf(
@@ -420,59 +439,36 @@ object ScanabilityValidator {
             }
         }
 
-        val logoRect = if (!is25D) {
-            design.logo?.let { logo ->
-                if (logo.bitmap != null && logo.scaleFraction > 0.001f) {
-                    geometry.computeLogoRect(logo.scaleFraction)
-                } else null
-            }
-        } else null
-        val d25LogoRadiusModules = if (is25D && design.logo?.bitmap != null && (design.logo?.scaleFraction ?: 0f) > 0.001f) {
-            matrix.size * design.logo!!.scaleFraction * 0.55f
-        } else 0f
-        val d25CenterModule = matrix.size / 2f
+        val rawBgColor = design.backdropStyle.color ?: design.palette.background
+        val rawFgColor = when (design.style) {
+            QrStyle.IMAGE -> design.dataColorDark
+            QrStyle.BUBBLE -> design.clusterStyle.dataColor
+            QrStyle.IMAGE_RESAMPLE -> design.dataColorDark
+            QrStyle.DSJ -> design.veilDsjStyle.horizontalLineColor
+            QrStyle.RANDOM_RECTANGLE -> design.randomRectColor
+            QrStyle.FUNCTION -> design.veilFunctionStyle.dataColor
+            else -> design.palette.foreground
+        }
+        val rawLightColor = when (design.style) {
+            QrStyle.IMAGE -> design.dataColorLight
+            else -> rawBgColor
+        }
+        val bgIsTranslucent = Color.alpha(rawLightColor) < 128 || Color.alpha(rawBgColor) < 128
+        val hasPhotoBacking = design.style == QrStyle.IMAGE ||
+            design.style == QrStyle.IMAGE_FILL ||
+            design.style == QrStyle.IMAGE_RESAMPLE ||
+            design.backgroundImage != null
+        val intendedBgLum = effectiveDisplayedLuminance(rawLightColor)
+        val intendedFgLum = effectiveDisplayedLuminance(rawFgColor)
+        val expectInvertedHint = !bgIsTranslucent && !hasPhotoBacking && (intendedFgLum > intendedBgLum + 0.05f)
 
-        val d25Proj = if (is25D) {
-            D25Geometry.computeProjection(
-                n = matrix.size,
-                outputWidth = geometry.outputWidthFloat,
-                outputHeight = geometry.outputHeightFloat,
-                quietZoneLeft = geometry.quietZoneLeftFloat,
-                quietZoneTop = geometry.quietZoneTopFloat,
-                quietZoneRight = geometry.quietZoneRightFloat,
-                quietZoneBottom = geometry.quietZoneBottomFloat,
-                angleDegrees = design.depthStyle.angleDegrees
-            )
-        } else null
-
-        val intendedBgLum = ImageColorAnalyzer.relativeLuminance(design.backdropStyle.color ?: design.palette.background)
-        val intendedFgLum = ImageColorAnalyzer.relativeLuminance(
-            when (design.style) {
-                QrStyle.BUBBLE -> design.clusterStyle.dataColor
-                QrStyle.IMAGE_RESAMPLE -> design.dataColorDark
-                else -> design.palette.foreground
-            }
-        )
-        val expectInverted = intendedFgLum > intendedBgLum + 0.05f
-
+        // At small output sizes a footprint can reach a neighbouring module
+        // after rounding. Give each module one vote, not nine edge samples.
+        val footprint = FloatArray(sampleOffsets.size)
         for (row in 0 until matrix.size step step) {
             for (col in 0 until matrix.size step step) {
-                val (cx, cy) = if (d25Proj != null) {
-                    val u = col + 0.5f
-                    val v = row + 0.5f
-                    Pair(d25Proj.screenX(u, v), d25Proj.screenY(u, v, 0f))
-                } else {
-                    geometry.moduleCenter(col, row)
-                }
-                if (logoRect != null && cx in logoRect.left..logoRect.right && cy in logoRect.top..logoRect.bottom) {
-                    continue
-                }
-                if (d25LogoRadiusModules > 0f &&
-                    kotlin.math.abs(col + 0.5f - d25CenterModule) <= d25LogoRadiusModules &&
-                    kotlin.math.abs(row + 0.5f - d25CenterModule) <= d25LogoRadiusModules
-                ) {
-                    continue
-                }
+                val (cx, cy) = moduleCenter(geometry, col, row, d25Proj)
+                if (logoFootprint?.contains(cx.toInt(), cy.toInt()) == true) continue
                 val isDark = matrix.isDark(col, row)
                 if (design.style == QrStyle.BUBBLE) {
                     if (isDark) {
@@ -482,7 +478,7 @@ object ScanabilityValidator {
                         for ((ox, oy) in sampleOffsets) {
                             val px = (cx + ox).toInt().coerceIn(0, bitmap.width - 1)
                             val py = (cy + oy).toInt().coerceIn(0, bitmap.height - 1)
-                            val lum = ImageColorAnalyzer.relativeLuminance(bitmap.getPixel(px, py))
+                            val lum = compositeOverWhiteLuminance(bitmap[px, py])
                             val dist = kotlin.math.abs(lum - intendedBgLum)
                             if (dist > bestDist) {
                                 bestDist = dist
@@ -493,23 +489,18 @@ object ScanabilityValidator {
                     } else {
                         val px = cx.toInt().coerceIn(0, bitmap.width - 1)
                         val py = cy.toInt().coerceIn(0, bitmap.height - 1)
-                        lightLuminances.add(ImageColorAnalyzer.relativeLuminance(bitmap.getPixel(px, py)))
+                        lightLuminances.add(compositeOverWhiteLuminance(bitmap[px, py]))
                     }
                 } else {
-                    for ((ox, oy) in sampleOffsets) {
+                    for (i in sampleOffsets.indices) {
+                        val (ox, oy) = sampleOffsets[i]
                         val px = (cx + ox).toInt().coerceIn(0, bitmap.width - 1)
                         val py = (cy + oy).toInt().coerceIn(0, bitmap.height - 1)
-                        val pixel = bitmap.getPixel(px, py)
-
-                        // Relative luminance following W3C WCAG 2.1 linearized sRGB standard (Audit C-03)
-                        val lum = ImageColorAnalyzer.relativeLuminance(pixel)
-
-                        if (isDark) {
-                            darkLuminances.add(lum)
-                        } else {
-                            lightLuminances.add(lum)
-                        }
+                        footprint[i] = compositeOverWhiteLuminance(bitmap[px, py])
                     }
+                    if (footprint.size > 1) footprint.sort()
+                    val samples = if (isDark) darkLuminances else lightLuminances
+                    samples.add(footprint[footprint.size / 2])
                 }
             }
         }
@@ -533,7 +524,14 @@ object ScanabilityValidator {
         val p75Light = lightLuminances[(lightLuminances.size * 0.75).toInt().coerceIn(0, lightLuminances.lastIndex)]
         val p90Light = lightLuminances[(lightLuminances.size * 0.90).toInt().coerceIn(0, lightLuminances.lastIndex)]
 
-        val minSeparation = if (is25D) 0.22f else 0.25f
+        val minSeparation = if (d25Proj != null) 0.22f else 0.25f
+        // For photo-backed or transparent designs, determine polarity from the actual rendered
+        // luminance distribution instead of assuming palette.background (transparent reads as #000000).
+        val expectInverted = if (bgIsTranslucent || hasPhotoBacking) {
+            meanDark > meanLight + 0.02f
+        } else {
+            expectInvertedHint
+        }
         val (separation, polarityOk) = if (expectInverted) {
             val rawInv = p10Dark - p90Light
             val robustInv = minOf(p25Dark - p75Light, meanDark - meanLight)
@@ -557,6 +555,34 @@ object ScanabilityValidator {
         )
     }
 
+    private fun compositeOverWhiteLuminance(pixel: Int): Float {
+        val a = Color.alpha(pixel)
+        if (a >= 255) return ImageColorAnalyzer.relativeLuminance(pixel)
+        val alpha = a / 255f
+        val r = (Color.red(pixel) * alpha + 255f * (1f - alpha)).toInt().coerceIn(0, 255)
+        val g = (Color.green(pixel) * alpha + 255f * (1f - alpha)).toInt().coerceIn(0, 255)
+        val b = (Color.blue(pixel) * alpha + 255f * (1f - alpha)).toInt().coerceIn(0, 255)
+        return ImageColorAnalyzer.relativeLuminance(r, g, b)
+    }
+
+    private fun effectiveDisplayedLuminance(color: Int): Float =
+        if (Color.alpha(color) < 128) 1.0f else compositeOverWhiteLuminance(color)
+
+    private fun moduleCenter(
+        geometry: QrGeometry,
+        col: Int,
+        row: Int,
+        d25Proj: D25Geometry.Projection?,
+    ): Pair<Float, Float> {
+        return if (d25Proj != null) {
+            val u = col + 0.5f
+            val v = row + 0.5f
+            Pair(d25Proj.screenX(u, v), d25Proj.screenY(u, v, 0f))
+        } else {
+            geometry.moduleCenter(col, row)
+        }
+    }
+
     private fun getModuleLuminance(
         bitmap: Bitmap,
         geometry: QrGeometry,
@@ -564,40 +590,20 @@ object ScanabilityValidator {
         row: Int,
         d25Proj: D25Geometry.Projection? = null
     ): Float {
-        val (cx, cy) = if (d25Proj != null) {
-            val u = col + 0.5f
-            val v = row + 0.5f
-            Pair(d25Proj.screenX(u, v), d25Proj.screenY(u, v, 0f))
-        } else {
-            geometry.moduleCenter(col, row)
-        }
+        val (cx, cy) = moduleCenter(geometry, col, row, d25Proj)
         val px = cx.toInt().coerceIn(0, bitmap.width - 1)
         val py = cy.toInt().coerceIn(0, bitmap.height - 1)
-        val pixel = bitmap.getPixel(px, py)
-        return ImageColorAnalyzer.relativeLuminance(pixel)
+        return compositeOverWhiteLuminance(bitmap[px, py])
     }
 
     private fun verifyFinderIntegrity(
         bitmap: Bitmap,
         geometry: QrGeometry,
         matrix: QrMatrix,
-        design: QrDesign,
-        isResample: Boolean = false,
-        is25D: Boolean = false
+        isResample: Boolean,
+        d25Proj: D25Geometry.Projection?,
     ): FinderIntegrityReport {
         val n = matrix.size
-        val d25Proj = if (is25D) {
-            D25Geometry.computeProjection(
-                n = n,
-                outputWidth = geometry.outputWidthFloat,
-                outputHeight = geometry.outputHeightFloat,
-                quietZoneLeft = geometry.quietZoneLeftFloat,
-                quietZoneTop = geometry.quietZoneTopFloat,
-                quietZoneRight = geometry.quietZoneRightFloat,
-                quietZoneBottom = geometry.quietZoneBottomFloat,
-                angleDegrees = design.depthStyle.angleDegrees
-            )
-        } else null
         val finderCenters = listOf(
             Pair(3, 3),
             Pair(3, n - 4),
@@ -609,17 +615,11 @@ object ScanabilityValidator {
 
         for ((fcCol, fcRow) in finderCenters) {
             val coreLum = getModuleLuminance(bitmap, geometry, fcCol, fcRow, d25Proj = d25Proj)
-            // Center core MUST be dark
-            if (coreLum > 0.65f) {
-                allIntact = false
-                break
-            }
 
             // In artistic resample QR, finders have a hollow transparent inner ring
             // and continuous background behind separators. For D25 we ALSO check that extruded walls haven't
             // swallowed the finder light ring!
             if (!isResample) {
-                // Light ring (radius 2) should be lighter than core
                 val lightRingLums = listOf(
                     getModuleLuminance(bitmap, geometry, (fcCol + 2).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
                     getModuleLuminance(bitmap, geometry, (fcCol - 2).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
@@ -627,12 +627,7 @@ object ScanabilityValidator {
                     getModuleLuminance(bitmap, geometry, fcCol, (fcRow - 2).coerceIn(0, n - 1), d25Proj = d25Proj)
                 )
                 val avgLightRing = lightRingLums.average().toFloat()
-                if (avgLightRing < coreLum || avgLightRing < 0.35f) {
-                    allIntact = false
-                    break
-                }
 
-                // Outer ring (radius 3) should be darker than light ring
                 val outerRingLums = listOf(
                     getModuleLuminance(bitmap, geometry, (fcCol + 3).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
                     getModuleLuminance(bitmap, geometry, (fcCol - 3).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
@@ -640,7 +635,12 @@ object ScanabilityValidator {
                     getModuleLuminance(bitmap, geometry, fcCol, (fcRow - 3).coerceIn(0, n - 1), d25Proj = d25Proj)
                 )
                 val avgOuterRing = outerRingLums.average().toFloat()
-                if (avgOuterRing > 0.65f || avgOuterRing > avgLightRing) {
+
+                // Contrast-relative ring check supports both normal (dark-on-light, including bright
+                // colored finders such as green/cyan on white) AND inverted (light-on-dark) polarity.
+                val normalOk = (avgLightRing - coreLum) >= 0.16f && (avgLightRing - avgOuterRing) >= 0.16f
+                val invertedOk = (coreLum - avgLightRing) >= 0.16f && (avgOuterRing - avgLightRing) >= 0.16f
+                if (!normalOk && !invertedOk) {
                     allIntact = false
                     break
                 }
@@ -655,21 +655,26 @@ object ScanabilityValidator {
 
         // Check top-left separator modules (for non-resample styles including D25 so dark walls don't bridge separators)
         if (!isResample) {
-            var separatorDarkCount = 0
+            val tlCoreLum = getModuleLuminance(bitmap, geometry, 3, 3, d25Proj = d25Proj)
+            val tlRingLum = getModuleLuminance(bitmap, geometry, 5, 3, d25Proj = d25Proj)
+            val invertedFinder = tlCoreLum > tlRingLum + 0.12f
+            var separatorObstructedCount = 0
             var totalSeparatorSamples = 0
             for (r in 0..7) {
                 if (7 < n && r < n) {
                     totalSeparatorSamples++
-                    if (getModuleLuminance(bitmap, geometry, 7, r, d25Proj = d25Proj) < 0.40f) separatorDarkCount++
+                    val lum = getModuleLuminance(bitmap, geometry, 7, r, d25Proj = d25Proj)
+                    if (if (invertedFinder) lum > 0.60f else lum < 0.40f) separatorObstructedCount++
                 }
             }
             for (c in 0..7) {
                 if (c < n && 7 < n) {
                     totalSeparatorSamples++
-                    if (getModuleLuminance(bitmap, geometry, c, 7, d25Proj = d25Proj) < 0.40f) separatorDarkCount++
+                    val lum = getModuleLuminance(bitmap, geometry, c, 7, d25Proj = d25Proj)
+                    if (if (invertedFinder) lum > 0.60f else lum < 0.40f) separatorObstructedCount++
                 }
             }
-            if (totalSeparatorSamples > 0 && separatorDarkCount.toFloat() / totalSeparatorSamples > 0.35f) {
+            if (totalSeparatorSamples > 0 && separatorObstructedCount.toFloat() / totalSeparatorSamples > 0.35f) {
                 separatorsClear = false
             }
         }
@@ -680,42 +685,55 @@ object ScanabilityValidator {
         )
     }
 
+    private fun buildLogoFootprint(geometry: QrGeometry, design: QrDesign): Region? {
+        val logo = design.logo ?: return null
+        if (logo.effectiveBitmap == null || logo.scaleFraction <= 0.001f) return null
+        val logoRect = geometry.computeLogoRect(logo.scaleFraction)
+        // Match VeilIconPipeline's clip and border. Bounding-box intersections
+        // count empty circle corners and even the next row at exact boundaries.
+        val clip = if (logo.shape == LogoShape.CIRCLE) {
+            Path().apply { addCircle(logoRect.centerX(), logoRect.centerY(), logoRect.width() / 2f, Path.Direction.CW) }
+        } else {
+            QrVisualGeometry.createSquirclePath(logoRect)
+        }
+        val border = logo.borderColor ?: design.palette.background.takeIf { logo.backgroundMode != LogoBackgroundMode.NONE }
+        val outline = if (border != null && Color.alpha(border) > 0) {
+            val paint = Paint().apply {
+                style = Paint.Style.FILL_AND_STROKE
+                strokeWidth = if (logo.borderWidth > 0f) logo.borderWidth else 100f / logoRect.width()
+            }
+            Path().also { paint.getFillPath(clip, it) }
+        } else clip
+        return Region().apply {
+            setPath(outline, Region(0, 0, geometry.outputWidth, geometry.outputHeight))
+        }
+    }
+
     private fun analyzeLogoOcclusion(
         geometry: QrGeometry,
         matrix: QrMatrix,
-        design: QrDesign
+        d25Proj: D25Geometry.Projection?,
+        footprint: Region?,
     ): LogoOcclusionReport {
-        val logo = design.logo
-        if (logo == null || logo.bitmap == null || logo.scaleFraction <= 0.001f) {
-            return LogoOcclusionReport(
-                hasProtectedOverlap = false,
-                affectedDataModules = 0,
-                affectedDataFraction = 0f,
-                isWithinErrorCorrectionCapacity = true
-            )
-        }
-
-        val logoRect = geometry.computeLogoRect(logo.scaleFraction)
-        val (cols, rows) = geometry.mapPixelRectToModules(logoRect)
+        if (footprint == null) return LogoOcclusionReport(false, 0, 0f, true)
 
         var protectedOverlap = false
+        var alignmentOverlap = false
         var totalDataModules = 0
         var coveredDataModules = 0
 
         for (r in 0 until matrix.size) {
             for (c in 0 until matrix.size) {
-                val isProtected = matrix.functionMask.isProtected(c, r)
-                val inLogo = c in cols && r in rows
-
-                if (inLogo && isProtected) {
-                    protectedOverlap = true
-                }
-
-                if (!isProtected) {
-                    totalDataModules++
-                    if (inLogo) {
-                        coveredDataModules++
-                    }
+                val role = matrix.functionMask[c, r]
+                if (role == FunctionPatternType.DATA) totalDataModules++
+                val (cx, cy) = moduleCenter(geometry, c, r, d25Proj)
+                if (!footprint.contains(cx.toInt(), cy.toInt())) continue
+                when (role) {
+                    FunctionPatternType.DATA -> coveredDataModules++
+                    // Versions such as 7 have a marker at the exact center.
+                    // Its overlap alone doesn't prove that decoding failed.
+                    FunctionPatternType.ALIGNMENT_CENTER, FunctionPatternType.ALIGNMENT_OTHER -> alignmentOverlap = true
+                    else -> protectedOverlap = true
                 }
             }
         }
@@ -724,8 +742,7 @@ object ScanabilityValidator {
             coveredDataModules.toFloat() / totalDataModules
         } else 0f
 
-        // Maximum allowed data loss per Error Correction specification:
-        // L: ~7%, M: ~15%, Q: ~25%, H: ~30%
+        // Conservative area limits. The exact decode is checked independently.
         val maxAllowed = when (matrix.ecLevel) {
             ErrorCorrectionLevel.L -> 0.05f
             ErrorCorrectionLevel.M -> 0.12f
@@ -737,7 +754,8 @@ object ScanabilityValidator {
             hasProtectedOverlap = protectedOverlap,
             affectedDataModules = coveredDataModules,
             affectedDataFraction = coveredFraction,
-            isWithinErrorCorrectionCapacity = coveredFraction <= maxAllowed && !protectedOverlap
+            isWithinErrorCorrectionCapacity = coveredFraction <= maxAllowed,
+            hasAlignmentOverlap = alignmentOverlap,
         )
     }
 }

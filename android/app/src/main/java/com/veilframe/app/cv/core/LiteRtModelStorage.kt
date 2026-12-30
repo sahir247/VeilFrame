@@ -20,15 +20,10 @@ internal object LiteRtModelStorage {
         require(key.matches(Regex("[a-z0-9-]+"))) { "Invalid LiteRT model cache key" }
         val app = context.applicationContext
         val directory = app.noBackupFilesDir
-        val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            app.packageManager.getPackageInfo(
-                app.packageName,
-                PackageManager.PackageInfoFlags.of(0)
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            app.packageManager.getPackageInfo(app.packageName, 0)
-        }
+        val packageInfo = app.packageManager.getPackageInfo(
+            app.packageName,
+            PackageManager.PackageInfoFlags.of(0)
+        )
         val apkRevision = packageInfo.lastUpdateTime
         val prefix = "vf-litert-$key-"
         val destination = File(directory, "$prefix${BuildConfig.VERSION_CODE}-$apkRevision.tflite")

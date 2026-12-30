@@ -319,6 +319,8 @@ struct NativeInstance {
 static std::unordered_map<jlong, std::shared_ptr<NativeInstance>> g_instance_registry;
 static std::atomic<jlong> g_next_handle{1};
 static RuntimeState g_runtime_state = RuntimeState::UNINITIALIZED;
+// Only a successful acquire entitles this runtime to release the shared GPU.
+static bool g_runtime_gpu_acquired = false;
 static size_t g_active_operations = 0;
 static std::mutex g_lifecycle_mutex;
 static std::condition_variable g_lifecycle_cv;
@@ -506,6 +508,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeGlobalInit(JNIEnv* env
 
     {
         std::lock_guard<std::mutex> lock(g_lifecycle_mutex);
+        g_runtime_gpu_acquired = gpu_instance_created;
         g_runtime_state = RuntimeState::READY;
     }
     g_lifecycle_cv.notify_all();
@@ -516,6 +519,8 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeGlobalInit(JNIEnv* env
 JNIEXPORT void JNICALL
 Java_com_veilframe_app_upscale_inference_NcnnNative_nativeGlobalDestroy(JNIEnv* env, jclass clazz) {
     try {
+        bool release_gpu = false;
+        std::unordered_map<jlong, std::shared_ptr<NativeInstance>> retired;
         {
             std::unique_lock<std::mutex> lock(g_lifecycle_mutex);
             g_lifecycle_cv.wait(lock, [] {
@@ -524,18 +529,23 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeGlobalDestroy(JNIEnv* 
             if (g_runtime_state != RuntimeState::READY) return;
             if (!g_instance_registry.empty()) {
                 LOGW("Draining %zu orphaned instance handle(s) during NCNN global teardown", g_instance_registry.size());
-                g_instance_registry.clear();
+                for (const auto& entry : g_instance_registry) {
+                    entry.second->cancelled.store(true);
+                }
+                retired.swap(g_instance_registry);
             }
-
-            // Prevent new operations first, then wait for every operation lease.
-            // This includes calls whose handle was removed by nativeDestroyInstance
-            // but whose shared instance pointer is still being used by inference.
             g_runtime_state = RuntimeState::STOPPING;
+            release_gpu = g_runtime_gpu_acquired;
+            g_runtime_gpu_acquired = false;
+        }
+        // Do not release GPU tensors while holding the global registry lock.
+        retired.clear();
+        {
+            std::unique_lock<std::mutex> lock(g_lifecycle_mutex);
             g_lifecycle_cv.wait(lock, [] { return g_active_operations == 0; });
         }
-
         release_cached_global_refs(env);
-        veilframe::release_gpu_instance();
+        if (release_gpu) veilframe::release_gpu_instance();
 
         {
             std::lock_guard<std::mutex> lock(g_lifecycle_mutex);
@@ -556,7 +566,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeGetGpuCount(JNIEnv* en
         OperationLease operation;
         {
             std::lock_guard<std::mutex> lock(g_lifecycle_mutex);
-            if (g_runtime_state != RuntimeState::READY) return 0;
+            if (g_runtime_state != RuntimeState::READY || !g_runtime_gpu_acquired) return 0;
             ++g_active_operations;
             operation = OperationLease(true);
         }
@@ -576,7 +586,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeGetGpuDeviceName(JNIEn
         OperationLease operation;
         {
             std::lock_guard<std::mutex> lock(g_lifecycle_mutex);
-            if (g_runtime_state != RuntimeState::READY) return nullptr;
+            if (g_runtime_state != RuntimeState::READY || !g_runtime_gpu_acquired) return nullptr;
             ++g_active_operations;
             operation = OperationLease(true);
         }
@@ -607,6 +617,8 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeCreateInstance(
                 LOGE("nativeCreateInstance called while NCNN runtime is not ready");
                 return 0;
             }
+            if (gpuid < -1 || (gpuid >= 0 &&
+                (!g_runtime_gpu_acquired || gpuid >= ncnn::get_gpu_count()))) return 0;
             ++g_active_operations;
             operation = OperationLease(true);
         }
@@ -672,6 +684,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeDestroyInstance(
             ++g_active_operations;
             operation = OperationLease(true);
             instance_to_drop = std::move(it->second);
+            instance_to_drop->cancelled.store(true);
             g_instance_registry.erase(it);
         }
         // Drop the registry owner before releasing our lifecycle lease; any
@@ -717,6 +730,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeLoadModel(
         }
         std::lock_guard<std::mutex> instance_guard(lease.instance->call_mutex);
 
+        if (lease.instance->cancelled.load()) return -10;
         if (!paramPath || !binPath ||
             (scale != 2 && scale != 3 && scale != 4) ||
             tilesize < 64 || tilesize > 384 ||
@@ -779,7 +793,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeLoadModel(
             ret = -23;
         }
 
-        return ret;
+        return lease.instance->cancelled.load() ? -10 : ret;
     } catch (const std::bad_alloc&) {
         LOGE("nativeLoadModel out of memory");
         return -11;
@@ -804,6 +818,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeProcessStreaming(
         return -3;
     }
     std::lock_guard<std::mutex> instance_guard(lease.instance->call_mutex);
+    if (lease.instance->cancelled.load()) return -10;
 
     if (!inputDirectBuffer || !valid_image_dimensions(width, height, channels) ||
         !valid_output_dimensions(width, height, lease.instance->engine->scale)) {
@@ -821,7 +836,9 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeProcessStreaming(
         return -3;
     }
 
-    lease.instance->cancelled.store(false);
+    // Each handle owns one operation lifetime; cancellation before inference
+    // or while waiting for the call mutex must not be erased on entry.
+    if (lease.instance->cancelled.load()) return -10;
     CallbackUserData udata{};
     udata.env = env;
     udata.row_callback = rowCallback;
@@ -845,7 +862,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeProcessStreaming(
             &udata
         );
         if (udata.has_exception || env->ExceptionCheck()) return -12; // JNI delivers any pending Java exception to the caller.
-        if (udata.cancelled) return -10;
+        if (udata.cancelled || lease.instance->cancelled.load()) return -10;
         if (udata.callback_failed) return -13; // Consumer/storage failure; never trigger GPU fallback.
         if (ret == -100 || ret == -101 || ret == -102) return -11; // NCNN failed to allocate an output/device tensor.
         if (ret != 0) return lease.instance->engine->has_gpu() ? -2 : -4;
@@ -874,6 +891,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeProcessStripStreaming(
         return -3;
     }
     std::lock_guard<std::mutex> instance_guard(lease.instance->call_mutex);
+    if (lease.instance->cancelled.load()) return -10;
 
     if (!valid_image_dimensions(width, height, channels) ||
         !valid_strip_output_dimensions(width, height, lease.instance->engine->scale) ||
@@ -882,7 +900,9 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeProcessStripStreaming(
         return -3;
     }
 
-    lease.instance->cancelled.store(false);
+    // Each handle owns one operation lifetime; cancellation before inference
+    // or while waiting for the call mutex must not be erased on entry.
+    if (lease.instance->cancelled.load()) return -10;
     CallbackUserData udata{};
     udata.env = env;
     udata.strip_callback = stripCallback;
@@ -908,7 +928,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeProcessStripStreaming(
             &udata
         );
         if (udata.has_exception || env->ExceptionCheck()) return -12; // JNI delivers any pending Java exception to the caller.
-        if (udata.cancelled) return -10;
+        if (udata.cancelled || lease.instance->cancelled.load()) return -10;
         if (udata.callback_failed) return -13; // Consumer/storage failure; never trigger GPU fallback.
         if (ret == -100 || ret == -101 || ret == -102) return -11; // NCNN failed to allocate an output/device tensor.
         if (ret != 0) return lease.instance->engine->has_gpu() ? -2 : -4;
@@ -1079,12 +1099,22 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
     jfieldID argbField = env->GetStaticFieldID(configClass, "ARGB_8888", "Landroid/graphics/Bitmap$Config;");
     if (!argbField) return nullptr;
     jobject argbConfig = env->GetStaticObjectField(configClass, argbField);
+    if (env->ExceptionCheck() || !argbConfig) return nullptr;
 
     jobject dstBitmap = env->CallStaticObjectMethod(
         bitmapClass, createBitmapMethod,
         targetW, targetH, argbConfig
     );
-    if (!dstBitmap) return nullptr;
+    if (env->ExceptionCheck() || !dstBitmap) return nullptr;
+
+    AndroidBitmapInfo dst_info;
+    if (AndroidBitmap_getInfo(env, dstBitmap, &dst_info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        dst_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        static_cast<int>(dst_info.width) != targetW ||
+        static_cast<int>(dst_info.height) != targetH ||
+        dst_info.stride < static_cast<uint32_t>(targetW) * 4u) {
+        return nullptr;
+    }
 
     veilframe::BitmapPixelScope src_scope(env, srcBitmap);
     if (!src_scope.locked || !src_scope.pixels) return nullptr;
@@ -1094,7 +1124,8 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
 
     const unsigned char* src_rgba = reinterpret_cast<const unsigned char*>(src_scope.pixels);
     unsigned char* dst_rgba = reinterpret_cast<unsigned char*>(dst_scope.pixels);
-    const int src_stride = src_info.stride;
+    const size_t src_stride = static_cast<size_t>(src_info.stride);
+    const size_t dst_stride = static_cast<size_t>(dst_info.stride);
 
     struct FilterWeights {
         int indices[8];
@@ -1142,7 +1173,12 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
             }
         }
 
-        std::vector<float> temp_buf(static_cast<size_t>(targetW) * src_h * 4);
+        const size_t max_temp_elems = static_cast<size_t>(64 * 1024 * 1024); // 256 MiB float cap
+        const size_t row_elems = static_cast<size_t>(targetW) * 4u;
+        if (src_h <= 0 || targetW <= 0 || static_cast<size_t>(src_h) > max_temp_elems / row_elems) {
+            return nullptr;
+        }
+        std::vector<float> temp_buf(static_cast<size_t>(src_h) * row_elems);
         #pragma omp parallel for
         for (int y = 0; y < src_h; y++) {
             const unsigned char* in_row = src_rgba + y * src_stride;
@@ -1169,7 +1205,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
         #pragma omp parallel for
         for (int y = 0; y < targetH; y++) {
             const FilterWeights& fw = v_weights[y];
-            unsigned char* out_row = dst_rgba + y * targetW * 4;
+            unsigned char* out_row = dst_rgba + static_cast<size_t>(y) * dst_stride;
 
             for (int x = 0; x < targetW; x++) {
                 float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;

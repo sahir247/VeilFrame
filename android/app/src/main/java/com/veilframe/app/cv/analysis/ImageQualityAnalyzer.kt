@@ -203,9 +203,12 @@ object ImageQualityAnalyzer {
         val ranges = MatOfFloat(0f, 256f)
         val mask = Mat()
         try {
-            Imgproc.calcHist(listOf(luma), channels, mask, hist, histSize, ranges)
+            Imgproc.calcHist(ArrayList(listOf(luma)), channels, mask, hist, histSize, ranges)
             val total = luma.rows().toDouble() * luma.cols()
-            val clipped = hist.get(if (high) 255 else 0, 0)[0]
+            // OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1).
+            val bins = FloatArray(256)
+            hist.get(IntArray(hist.dims()), bins)
+            val clipped = bins[if (high) 255 else 0].toDouble()
             return clipped / total
         } finally {
             hist.release()
@@ -236,14 +239,16 @@ object ImageQualityAnalyzer {
         val ranges = MatOfFloat(0f, 256f)
         val mask = Mat()
         try {
-            Imgproc.calcHist(listOf(luma), channels, mask, hist, histSize, ranges)
+            Imgproc.calcHist(ArrayList(listOf(luma)), channels, mask, hist, histSize, ranges)
             val total = luma.rows().toDouble() * luma.cols()
+            val bins = FloatArray(256)
+            hist.get(IntArray(hist.dims()), bins)
             var cumulative = 0.0
             var p5 = 0
             var p5Found = false
             var p95 = 255
             for (bin in 0 until 256) {
-                cumulative += hist.get(bin, 0)[0]
+                cumulative += bins[bin].toDouble()
                 if (!p5Found && cumulative >= total * 0.05) {
                     p5 = bin
                     p5Found = true

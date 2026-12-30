@@ -11,6 +11,7 @@ import subprocess
 import shutil
 import zipfile
 import tarfile
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -345,10 +346,20 @@ def download_and_install_ffmpeg(
 
     temp_archive = target_bin_dir / f"ffmpeg_download{archive_ext}"
 
+    class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            parsed = urllib.parse.urlparse(newurl)
+            if parsed.scheme.lower() != "https" or not parsed.netloc:
+                raise ValueError(f"Refusing non-HTTPS redirect target: {newurl}")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
     def _do_download(download_url: str) -> bool:
         import time as _time
+        parsed_url = urllib.parse.urlparse(download_url)
+        if parsed_url.scheme.lower() != "https" or not parsed_url.netloc:
+            raise ValueError(f"Refusing non-HTTPS download URL: {download_url}")
         if progress_callback:
-            domain = download_url.split('/')[2] if '/' in download_url else download_url
+            domain = parsed_url.netloc
             progress_callback(5, f"Connecting to {domain}...")
         req = urllib.request.Request(
             download_url,
@@ -361,7 +372,8 @@ def download_and_install_ffmpeg(
         deadline = _time.monotonic() + TOTAL_TIMEOUT_SEC
         sha_hasher = hashlib.sha256()
 
-        with urllib.request.urlopen(req, timeout=30) as resp, open(temp_archive, "wb") as out_file:
+        opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+        with opener.open(req, timeout=30) as resp, open(temp_archive, "wb") as out_file:
             total_size = int(resp.headers.get("content-length", 0))
             downloaded = 0
             block_size = 1024 * 128  # 128 KB chunks

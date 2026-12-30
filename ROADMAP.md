@@ -10,7 +10,30 @@
 
 ## Release Milestones & Architecture Status
 
-### v2.3.1 (Current)
+### v2.3.2 — Android release candidate
+
+The [release notes](RELEASE_NOTES.md) describe this branch. Published downloads are listed on [GitHub Releases](https://github.com/sahir247/VeilFrame/releases).
+
+- **HTML and PDF.** Open a single HTML, HTM or XHTML document. Auto looks up references inside a selected folder. Manual selection and skipping are available. Optional internet access is decided after file selection. The viewer includes Find, zoom, desktop layout, script controls, PNG saving and printing. PDF preview and export share the same settings and 50-page limit.
+- **QR Studio.** Swipe between tabs without stealing slider gestures. ASCII offers Letter and Plain `##`. ASCII Image adds automatic or manual protection. Both default to 2048 px. Static image pickers are separate from animated inputs.
+- **Video and scanner.** Editing tools pause the main video. Stable focus and exposure permit immediate capture. Unsettled shots prompt a retry after the decision window. Page editing includes rotation, hold-to-compare and opt-in Deep Unblur.
+- **Runtime.** Reduce transient buffers in photo and PDF workflows, limit VeilNet CPU tile sizes, and avoid double retries after a backend fallback.
+- **Android 13+ Platform Baseline (`minSdk = 33`, `versionCode = 232`)**:
+  - Raised minimum SDK from API 26 to API 33, requiring native JCA Ed25519 signature verification and scoped Android 13+ media permissions without legacy fallbacks.
+  - Rejects raw update manifests missing a valid Ed25519 signature (`ManifestSignatureStatus.Absent` / `Invalid`).
+- **24-Tool PDF Studio, Vector Print Studio & Security Hardening**:
+  - Fixed real AES-128 encryption (`StandardProtectionPolicy.isPreferAES = true`) with split user/owner passwords and independent form-fill permissions.
+  - Added PDFBox `LayerUtility` / `PDFormXObject` vector imposition in Print Studio alongside raster DPI/JPEG/bleed export (`36–600 DPI`, `4,096 px` edge cap).
+  - Upgraded PDF to Image (manual selection, ZIP/individual export, DPI/scale/max-edge/custom px) and shared `VfDpiSelectorSection` across Image Studio (`36–1200 DPI`), Image to PDF, Document Scanner, and Extract Text & OCR (`36–360 DPI`).
+  - Hardened `PdfFormFiller`, `PdfSigner`, `PdfUnlocker`, `TextExtractor`, `PdfMetadataManager` (XMP clear), `PdfMerger`, `PdfCompressor`, and `PdfWatermarker`.
+  - Closed DOCX `Carlito` (Calibri metric-compatible) font and `w:ind`/`w:numPr/w:ilvl` hanging bullet indent gaps.
+- **Compose UI Truncation Fixes, Keyboard Dismiss & Motion Lab Capacity**:
+  - Eliminated fixed-height inner scroll clipping in portrait `PdfExtractPagesComposeScreen` (unified `LazyVerticalGrid` header + pinned footer) and narrow-row truncation in Print Studio margin/gutter fields, Background Remover engine chips/portrait drawer, Image Studio flip/blur chips, and Video Studio crop flip chips.
+  - Added global IME hide + clear focus on outside tap and inline search fields.
+  - Enforced Motion Lab streaming timing (`StreamingFractionMatrix` / `LazyVfrPresentationList`) and upfront disk capacity checks (`MotionLabDiskBudget.requireUpfrontJobFit`).
+- **Release packaging.** The Android target is ARM64. Desktop, macOS and Python builds depend on changes to those sources. The prior packages remain on the 2.3.1 release page.
+
+### v2.3.1 (Previous Release)
 - **VeilNet-Nano On-Device Neural PRNU Purification (`VeilNetNanoNative`, `veilnet_jni.cpp`)**:
   - 8,643-parameter FP16 NCNN model (17.62 KB binary) bundled directly in assets, operating with dilation-4 wide-band de-correlation to scramble camera-specific sensor fingerprints and AI attribution manifolds.
   - Seam-free 480px core sliding tiling with 16px reflection halos supporting arbitrary 4K/8K/50MP+ resolutions.
@@ -38,7 +61,7 @@
 - **M3 Expressive Tonal Hierarchy & Stacked Predictive Back (`NavigationMotionController`)**:
   - Applied a 4-tier surface-container tonal ladder across all Android layouts with stacked-page navigation transitions synchronized to Predictive Back gestures.
 
-### v2.3.0 (Stable)
+### v2.3.0 — Release history
 - **Motion Lab RIFE v4 AI Neural Frame Synthesis & 60 FPS Target**:
   - Neural frame interpolation powered by RIFE v4 model, pairing with OpenCV DIS and Farnebäck algorithms.
   - Dedicated default 60 FPS interpolation mode with dynamic temporal spacing ($t=0.5$ or $t=0.25, 0.5, 0.75$).
@@ -48,7 +71,7 @@
 - **Physical Hardware & Vulkan Compute Validation**:
   - Validated on Qualcomm Snapdragon (Adreno 730/740) and MediaTek Dimensity 7300 (Mali-G615 MC2).
 - **PDF Studio & Signature Smoothing**:
-  - Symmetrical 10-card PDF Studio Hub layout (112dp uniform height).
+  - Expanded PDF Studio Hub into a 24-tool Compose workspace (4 sections; earlier v2.3.0 launched as a 10-card XML grid).
   - High-precision Catmull-Rom / Bézier vector signature pad with velocity-based stroke tapering and 3.5× supersampling.
 - **Background Download Engine & Permission Hardening**:
   - Foreground download service with silent in-dialog progress and auto-promotion to notifications on backgrounding.
@@ -79,8 +102,8 @@
 - **AI Context Bundler Depth Bounds & Markdown Multi-Format Export**:
   - Explicit `--max-depth` controls bounding recursive directory traversal.
   - Unified "Save As" menu (MD/PDF/DOCX) and light/dark PDF theming.
-- **In-Tree Custom OpenCV 4.14.0 SDK & WeChatQRCode Integration**:
-  - Native build targeting NDK r27b for `arm64-v8a` and `x86_64` with fail-closed SHA-256 verification.
+- **In-Tree Custom OpenCV SDK & WeChatQRCode Integration**:
+  - Native build targeting NDK r27b (`27.2.12479018`) for `arm64-v8a` and `x86_64` (upgraded to OpenCV `5.1.0` in `:opencv-sdk`) with fail-closed SHA-256 verification.
   - 34 Phase B6 cancellation checkpoints across heavy vision loops.
 
 ### v2.2.8 (Previous Release)
@@ -187,9 +210,9 @@
 
 ---
 
-### v2.3.0 & v3.0 Planned Milestones: Hardware Acceleration, ML Segmentation & Desktop Architecture
+### Longer-term milestones for Hardware Acceleration, ML Segmentation & Desktop Architecture
 - **Hardware Security Module (HSM) Integration**: Direct PKCS#11 HSM support for enterprise cryptographic audit signing of RFC 8785 manifests.
-- **Deep Learning Portrait Segmentation**: MODNet ONNX runtime model integration providing neural subject segmentation for Background Remover alongside GrabCut classical vision.
+- **Deep Learning Portrait Segmentation**: Completed via NCNN `U^2-Net-P` / `MODNet` and LiteRT `2.5.0` ColorOS Lift & Shift (`image_matting_mobile.tflite`), superseding earlier ONNX plans.
 - **Multi-Parser Container Consensus**: Multi-engine cross-validation of container syntax using `ffprobe`, `MediaInfo`, and native Rust bitstream parsers.
 - **Zero-Copy GPU Paths**: Direct GPU texture sharing and shader-based color transforms for high-throughput batch media processing.
 - **Audit Reproducibility CLI**: `veilframe audit-reproduce <audit_bundle_dir>` for 1-click deterministic re-verification of transformation manifests.

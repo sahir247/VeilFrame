@@ -15,11 +15,13 @@ import com.veilframe.app.qr.model.QrMatrix
 import com.veilframe.app.qr.model.QrOutputResult
 import com.veilframe.app.qr.validation.ScanabilityReport
 import com.veilframe.app.qr.validation.ScanabilityValidator
+import kotlinx.coroutines.ensureActive
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.Locale
+import androidx.core.graphics.createBitmap
 
 /**
  * Multi-frame Animated QR Code engine for VeilFrame.
@@ -90,12 +92,17 @@ object AnimatedQrGenerator {
             return x
         }
 
-        fun lcm(a: Long, b: Long): Long {
-            if (a == 0L || b == 0L) return 0L
-            return (a / gcd(a, b)) * b
+        fun safeLcm(a: Long, b: Long): Long {
+            if (a <= 0L || b <= 0L) return 0L
+            val g = gcd(a, b)
+            return try {
+                Math.multiplyExact(a / g, b)
+            } catch (_: ArithmeticException) {
+                0L
+            }
         }
 
-        val rawLcm = lcm(totalImgDur, totalLogoDur)
+        val rawLcm = safeLcm(totalImgDur, totalLogoDur)
         val targetDuration = if (rawLcm in 1..maxDurationMs) rawLcm else minOf(maxOf(totalImgDur, totalLogoDur), maxDurationMs)
 
         val result = mutableListOf<ReconciledFrame>()
@@ -147,6 +154,349 @@ object AnimatedQrGenerator {
     }
 
     /**
+     * Returns true when [extractReconciledFrames] covers the entire LCM loop of animated image and
+     * logo tracks without truncating at [maxFrames] or [maxDurationMs] (Q04).
+     */
+    fun isAnimationCycleFullyCovered(
+        design: QrDesign,
+        maxFrames: Int = 360,
+        maxDurationMs: Long = 30_000L,
+    ): Boolean {
+        val imgFrames = design.imageSource.animatedFrames
+        val logoFrames = design.logo?.animatedFrames
+        if (imgFrames.isNullOrEmpty() || logoFrames.isNullOrEmpty()) {
+            val count = maxOf(imgFrames?.size ?: 0, logoFrames?.size ?: 0)
+            return count <= maxFrames
+        }
+        val imgDelays = design.imageSource.frameDelaysMs ?: emptyList()
+        val logoDelays = design.logo?.frameDelaysMs ?: emptyList()
+        // A-P1-10: Use the exact same fallback rule as reconcileAnimationTimelines and guard LCM overflow.
+        val safeImgDur = imgFrames.indices.sumOf {
+            imgDelays.getOrElse(it) { imgDelays.lastOrNull() ?: 100 }.coerceAtLeast(10).toLong()
+        }
+        val safeLogoDur = logoFrames.indices.sumOf {
+            logoDelays.getOrElse(it) { logoDelays.lastOrNull() ?: 100 }.coerceAtLeast(10).toLong()
+        }
+        fun gcd(a: Long, b: Long): Long {
+            var x = a; var y = b
+            while (y != 0L) { val t = y; y = x % y; x = t }
+            return x
+        }
+        val rawLcm = if (safeImgDur <= 0L || safeLogoDur <= 0L) {
+            0L
+        } else {
+            try {
+                Math.multiplyExact(safeImgDur / gcd(safeImgDur, safeLogoDur), safeLogoDur)
+            } catch (_: ArithmeticException) {
+                0L
+            }
+        }
+        if (rawLcm <= 0L || rawLcm > maxDurationMs) return false
+        val reconciled = reconcileAnimationTimelines(
+            imageFrames = imgFrames,
+            imageDelaysMs = imgDelays,
+            logoFrames = logoFrames,
+            logoDelaysMs = logoDelays,
+            maxDurationMs = maxDurationMs,
+            maxFrames = maxFrames + 1,
+        )
+        return reconciled.size <= maxFrames && reconciled.sumOf { it.durationMs.toLong() } == rawLcm
+    }
+
+    /**
+     * Builds a `settb=1/1000,setpts=...` filter script using a balanced binary expression tree
+     * (depth `O(log2(N))`, <= 10 for 360 frames) so FFmpeg `eval.c` `MAX_DEPTH=100` is never hit (A-P0-2).
+     */
+    internal fun buildExactPtsFilterScript(durationsMs: List<Int>): String {
+        val safe = durationsMs.map { it.coerceAtLeast(1) }
+        var acc = 0L
+        val starts = LongArray(safe.size)
+        for (i in safe.indices) {
+            starts[i] = acc
+            acc += safe[i]
+        }
+        fun buildTree(lo: Int, hi: Int): String {
+            if (lo == hi) return starts[lo].toString()
+            val mid = (lo + hi) ushr 1
+            return "if(lt(N,${mid + 1}),${buildTree(lo, mid)},${buildTree(mid + 1, hi)})"
+        }
+        val expr = if (starts.isEmpty()) "0" else "if(lt(N,${starts.size}),${buildTree(0, starts.lastIndex)},$acc)"
+        return "settb=1/1000,setpts='$expr'"
+    }
+
+    /**
+     * Rewrites APNG `fcTL` delay_num/delay_den fields to exact durations and recomputes CRC32 (A-P1-19).
+     * Validates PNG signature, `acTL`, `Long` bounds, and exact `fcTL` count before writing atomically.
+     */
+    internal fun patchApngFrameDurations(file: File, durationsMs: List<Int>) {
+        if (durationsMs.isEmpty() || !file.isFile) return
+        val bytes = file.readBytes()
+        val pngSig = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+        if (bytes.size < 8 || !pngSig.indices.all { bytes[it] == pngSig[it] }) return
+        var pos = 8L
+        val end = bytes.size.toLong()
+        var hasActl = false
+        var truncated = false
+        var fctlIndex = 0
+        while (pos + 12L <= end) {
+            val p = pos.toInt()
+            val len = ((bytes[p].toLong() and 0xFF) shl 24) or
+                ((bytes[p + 1].toLong() and 0xFF) shl 16) or
+                ((bytes[p + 2].toLong() and 0xFF) shl 8) or
+                (bytes[p + 3].toLong() and 0xFF)
+            val dataStart = pos + 8L
+            val crcStart = dataStart + len
+            if (len < 0L || crcStart + 4L > end) {
+                truncated = true
+                break
+            }
+            val t0 = bytes[p + 4]; val t1 = bytes[p + 5]; val t2 = bytes[p + 6]; val t3 = bytes[p + 7]
+            if (t0 == 'a'.code.toByte() && t1 == 'c'.code.toByte() && t2 == 'T'.code.toByte() && t3 == 'L'.code.toByte()) {
+                hasActl = true
+            }
+            val isFctl = t0 == 'f'.code.toByte() && t1 == 'c'.code.toByte() &&
+                t2 == 'T'.code.toByte() && t3 == 'L'.code.toByte()
+            if (isFctl && len == 26L) {
+                if (fctlIndex >= durationsMs.size) {
+                    return
+                }
+                val rawMs = durationsMs[fctlIndex].coerceAtLeast(1).toLong()
+                var num = rawMs
+                var den = 1000L
+                while (num > 65535L && den > 1L) {
+                    den = maxOf(1L, den / 10L)
+                    num = (rawMs * den + 500L) / 1000L
+                }
+                val delayNum = num.coerceIn(1L, 65535L).toInt()
+                val delayDen = den.coerceIn(1L, 65535L).toInt()
+                val delayPos = dataStart.toInt() + 20
+                bytes[delayPos] = ((delayNum ushr 8) and 0xFF).toByte()
+                bytes[delayPos + 1] = (delayNum and 0xFF).toByte()
+                bytes[delayPos + 2] = ((delayDen ushr 8) and 0xFF).toByte()
+                bytes[delayPos + 3] = (delayDen and 0xFF).toByte()
+                val crc = java.util.zip.CRC32()
+                crc.update(bytes, p + 4, 4 + len.toInt())
+                val crcVal = crc.value.toInt()
+                val c = crcStart.toInt()
+                bytes[c] = ((crcVal ushr 24) and 0xFF).toByte()
+                bytes[c + 1] = ((crcVal ushr 16) and 0xFF).toByte()
+                bytes[c + 2] = ((crcVal ushr 8) and 0xFF).toByte()
+                bytes[c + 3] = (crcVal and 0xFF).toByte()
+                fctlIndex++
+            }
+            pos = crcStart + 4L
+        }
+        if (truncated || !hasActl || fctlIndex != durationsMs.size) return
+        writeBytesAtomically(file, bytes)
+    }
+
+    private fun writeBytesAtomically(target: File, bytes: ByteArray) {
+        val tmp = File(target.parentFile ?: return, "${target.name}.patch.${System.nanoTime()}.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                target.writeBytes(bytes)
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete()
+        }
+    }
+
+    /**
+     * Adjusts MP4 video-track `stts` sample deltas and duration atoms (`mvhd`/`tkhd`/`mdhd`/`elst`)
+     * with `Long`-safe box parsing, `hdlr == "vide"` filtering, timescale scaling, v0/v1 support,
+     * RLE `stts` run handling, and atomic file replacement (A-P1-18).
+     */
+    internal fun patchMp4FinalDuration(file: File, durationsMs: List<Int>) {
+        if (durationsMs.isEmpty() || !file.isFile) return
+        val totalMs = durationsMs.sumOf { it.coerceAtLeast(1).toLong() }
+        val bytes = file.readBytes()
+        val fileEnd = bytes.size.toLong()
+        fun u32(off: Long): Long {
+            val o = off.toInt()
+            return ((bytes[o].toLong() and 0xFF) shl 24) or
+                ((bytes[o + 1].toLong() and 0xFF) shl 16) or
+                ((bytes[o + 2].toLong() and 0xFF) shl 8) or
+                (bytes[o + 3].toLong() and 0xFF)
+        }
+        fun u64(off: Long): Long = (u32(off) shl 32) or u32(off + 4L)
+        fun putU32(off: Long, value: Long) {
+            val o = off.toInt()
+            bytes[o] = ((value ushr 24) and 0xFF).toByte()
+            bytes[o + 1] = ((value ushr 16) and 0xFF).toByte()
+            bytes[o + 2] = ((value ushr 8) and 0xFF).toByte()
+            bytes[o + 3] = (value and 0xFF).toByte()
+        }
+        fun putU64(off: Long, value: Long) {
+            putU32(off, value ushr 32)
+            putU32(off + 4L, value)
+        }
+        fun boxName(off: Long): String = String(bytes, off.toInt(), 4, Charsets.ISO_8859_1)
+
+        fun nextBox(pos: Long, end: Long): Triple<String, Long, Long>? {
+            if (pos + 8L > end) return null
+            var size = u32(pos)
+            val type = boxName(pos + 4L)
+            var header = 8L
+            if (size == 1L) {
+                if (pos + 16L > end) return null
+                header = 16L
+                size = u64(pos + 8L)
+                if (size < 16L) return null
+            } else if (size == 0L) {
+                size = end - pos
+            }
+            if (size < header || pos > end - size) return null
+            val body = pos + header
+            val boxEnd = pos + size
+            return Triple(type, body, boxEnd)
+        }
+
+        fun findTrakTimescaleAndHandler(trakBody: Long, trakEnd: Long): Pair<String?, Long> {
+            var handler: String? = null
+            var ts = 1000L
+            var pos = trakBody
+            while (pos + 8L <= trakEnd) {
+                val box = nextBox(pos, trakEnd) ?: break
+                val (type, body, boxEnd) = box
+                if (type == "mdia") {
+                    var mp = body
+                    while (mp + 8L <= boxEnd) {
+                        val mb = nextBox(mp, boxEnd) ?: break
+                        val (mtype, mbody, mend) = mb
+                        if (mtype == "hdlr" && mbody + 12L <= mend) {
+                            handler = boxName(mbody + 8L)
+                        } else if (mtype == "mdhd") {
+                            val ver = bytes[mbody.toInt()].toInt() and 0xFF
+                            if (ver == 0 && mbody + 20L <= mend) ts = u32(mbody + 12L).coerceAtLeast(1L)
+                            else if (ver == 1 && mbody + 28L <= mend) ts = u32(mbody + 20L).coerceAtLeast(1L)
+                        }
+                        mp = mend
+                    }
+                }
+                pos = boxEnd
+            }
+            return handler to ts
+        }
+
+        var patched = false
+        var movieTimescale = 1000L
+        fun walk(start: Long, end: Long, inVideoTrak: Boolean, trackTimescale: Long) {
+            var pos = start
+            while (pos + 8L <= end) {
+                val box = nextBox(pos, end) ?: break
+                val (type, body, boxEnd) = box
+                when (type) {
+                    "moov" -> walk(body, boxEnd, false, trackTimescale)
+                    "trak" -> {
+                        val (handler, ts) = findTrakTimescaleAndHandler(body, boxEnd)
+                        if (handler == "vide") {
+                            walk(body, boxEnd, true, ts)
+                        }
+                    }
+                    "mdia", "minf", "stbl", "edts" -> if (inVideoTrak) walk(body, boxEnd, true, trackTimescale)
+                    "mvhd" -> {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        if (ver == 0 && body + 20L <= boxEnd) {
+                            movieTimescale = u32(body + 12L).coerceAtLeast(1L)
+                            val scaled = (totalMs * movieTimescale + 500L) / 1000L
+                            if (scaled <= 0xFFFFFFFFL) {
+                                putU32(body + 16L, scaled)
+                                patched = true
+                            }
+                        } else if (ver == 1 && body + 32L <= boxEnd) {
+                            movieTimescale = u32(body + 20L).coerceAtLeast(1L)
+                            putU64(body + 24L, (totalMs * movieTimescale + 500L) / 1000L)
+                            patched = true
+                        }
+                    }
+                    "tkhd" -> if (inVideoTrak) {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
+                        if (ver == 0 && body + 24L <= boxEnd && scaled <= 0xFFFFFFFFL) {
+                            putU32(body + 20L, scaled)
+                            patched = true
+                        } else if (ver == 1 && body + 36L <= boxEnd) {
+                            putU64(body + 28L, scaled)
+                            patched = true
+                        }
+                    }
+                    "elst" -> if (inVideoTrak && body + 8L <= boxEnd) {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        val entryCount = u32(body + 4L)
+                        val scaled = (totalMs * movieTimescale + 500L) / 1000L
+                        if (entryCount == 1L && ver == 0 && body + 20L <= boxEnd && scaled <= 0xFFFFFFFFL) {
+                            val mediaTime = u32(body + 12L).toInt()
+                            if (mediaTime >= 0) {
+                                putU32(body + 8L, scaled)
+                                patched = true
+                            }
+                        } else if (entryCount == 1L && ver == 1 && body + 28L <= boxEnd) {
+                            val mediaTime = u64(body + 16L)
+                            if (mediaTime >= 0L) {
+                                putU64(body + 8L, scaled)
+                                patched = true
+                            }
+                        }
+                    }
+                    "mdhd" -> if (inVideoTrak) {
+                        val ver = bytes[body.toInt()].toInt() and 0xFF
+                        if (ver == 0 && body + 20L <= boxEnd) {
+                            val ts = u32(body + 12L).coerceAtLeast(1L)
+                            val scaled = (totalMs * ts + 500L) / 1000L
+                            if (scaled <= 0xFFFFFFFFL) {
+                                putU32(body + 16L, scaled)
+                                patched = true
+                            }
+                        } else if (ver == 1 && body + 32L <= boxEnd) {
+                            val ts = u32(body + 20L).coerceAtLeast(1L)
+                            putU64(body + 24L, (totalMs * ts + 500L) / 1000L)
+                            patched = true
+                        }
+                    }
+                    "stts" -> if (inVideoTrak && body + 8L <= boxEnd) {
+                        val entryCount = u32(body + 4L)
+                        if (entryCount > 0L && entryCount <= (boxEnd - body - 8L) / 8L) {
+                            var sampleCount = 0L
+                            var cursor = 0
+                            var runsAlign = true
+                            val runDeltas = LongArray(entryCount.toInt())
+                            for (i in 0 until entryCount.toInt()) {
+                                val cnt = u32(body + 8L + i * 8L)
+                                sampleCount += cnt
+                                if (cursor + cnt > durationsMs.size.toLong() || cnt <= 0L) {
+                                    runsAlign = false
+                                } else {
+                                    val first = durationsMs[cursor].coerceAtLeast(1).toLong()
+                                    for (k in 1 until cnt.toInt()) {
+                                        if (durationsMs[cursor + k].coerceAtLeast(1).toLong() != first) {
+                                            runsAlign = false
+                                            break
+                                        }
+                                    }
+                                    runDeltas[i] = ((first * trackTimescale + 500L) / 1000L).coerceAtLeast(1L)
+                                    cursor += cnt.toInt()
+                                }
+                            }
+                            if (runsAlign && sampleCount == durationsMs.size.toLong()) {
+                                for (i in runDeltas.indices) {
+                                    if (runDeltas[i] <= 0xFFFFFFFFL) {
+                                        putU32(body + 8L + i * 8L + 4L, runDeltas[i])
+                                    }
+                                }
+                                patched = true
+                            }
+                        }
+                    }
+                }
+                pos = boxEnd
+            }
+        }
+        walk(0L, fileEnd, false, 1000L)
+        if (patched) writeBytesAtomically(file, bytes)
+    }
+
+    /**
      * Extracts reconciled frames across both animated image source and animated logo.
      */
     fun extractReconciledFrames(design: QrDesign, maxFrames: Int = 360): List<ReconciledFrame> {
@@ -170,9 +520,9 @@ object AnimatedQrGenerator {
 
         if (hasImgAnim && hasLogoAnim) {
             return reconcileAnimationTimelines(
-                imageFrames = imgFrames!!,
+                imageFrames = imgFrames,
                 imageDelaysMs = imgDelays,
-                logoFrames = logoFrames!!,
+                logoFrames = logoFrames,
                 logoDelaysMs = logoDelays,
                 maxFrames = maxFrames
             )
@@ -180,7 +530,7 @@ object AnimatedQrGenerator {
 
         if (hasImgAnim) {
             val singleLogo = design.logo?.effectiveBitmap
-            return imgFrames!!.mapIndexed { idx, bmp ->
+            return imgFrames.mapIndexed { idx, bmp ->
                 val delay = imgDelays.getOrElse(idx) { imgDelays.lastOrNull() ?: 100 }
                 ReconciledFrame(bmp, singleLogo, delay)
             }
@@ -233,7 +583,7 @@ object AnimatedQrGenerator {
 
         val hasAnimatedLogo = baseDesign.logo?.isAnimated == true && !baseDesign.logo.animatedFrames.isNullOrEmpty()
         val logoSource = if (hasAnimatedLogo) {
-            val lFrames = baseDesign.logo!!.animatedFrames!!
+            val lFrames = baseDesign.logo.animatedFrames!!
             val lDelays = baseDesign.logo.frameDelaysMs ?: emptyList()
             val safeLDelays = lFrames.indices.map { i ->
                 maxOf(10, lDelays.getOrElse(i) { lDelays.lastOrNull() ?: 100 })
@@ -406,7 +756,7 @@ object AnimatedQrGenerator {
         if (reconciled.isNotEmpty()) {
             return reconciled.map { rf ->
                 QrFrame(
-                    bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+                    bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: createBitmap(1, 1, Bitmap.Config.ARGB_8888),
                     durationMs = rf.durationMs
                 )
             }
@@ -445,7 +795,7 @@ object AnimatedQrGenerator {
 
         for (rf in reconciled) {
             val sourceFrame = QrFrame(
-                bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+                bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: createBitmap(1, 1, Bitmap.Config.ARGB_8888),
                 durationMs = rf.durationMs
             )
             val imgSource = if (rf.imageBitmap != null) {
@@ -898,30 +1248,21 @@ object AnimatedQrGenerator {
             }
 
             val isVariableTiming = frameDurations.distinct().size > 1
+            val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
             val cmd = if (isVariableTiming) {
-                val concatFile = File(tempDir, "input.txt")
-                val sb = StringBuilder()
-                sb.append("ffconcat version 1.0\n")
-                for ((idx, dur) in frameDurations.withIndex()) {
-                    val durSec = String.format(Locale.US, "%.4f", dur / 1000.0)
-                    sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", idx)).append("'\n")
-                    sb.append("duration ").append(durSec).append("\n")
-                }
-                sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", frameDurations.size - 1)).append("'\n")
-                concatFile.writeText(sb.toString())
-                "-y -f concat -safe 0 -i \"${concatFile.absolutePath}\" -plays $loops -f apng \"${outputFile.absolutePath}\""
+                val filterScript = File(tempDir, "apng_pts.txt")
+                filterScript.writeText(buildExactPtsFilterScript(frameDurations))
+                // Q03: Exact N frames at millisecond PTS without repeating the last frame.
+                "-y -framerate 1000 -i \"$inputPattern\" -filter_script:v \"${filterScript.absolutePath}\" -fps_mode passthrough -plays $loops -f apng \"${outputFile.absolutePath}\""
             } else {
-                val frameDurMs = frameDurations.firstOrNull() ?: (1000 / fps.coerceAtLeast(1))
-                val effectiveFps = if (frameDurMs > 0 && frameDurMs != 1000 / fps) {
-                    kotlin.math.round(1000.0 / frameDurMs).toInt().coerceIn(1, 120)
-                } else fps
-                val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
-                "-y -framerate $effectiveFps -i \"$inputPattern\" -plays $loops -f apng \"${outputFile.absolutePath}\""
+                val frameDurMs = frameDurations.firstOrNull()?.coerceAtLeast(1) ?: (1000 / fps.coerceAtLeast(1))
+                "-y -framerate 1000/$frameDurMs -i \"$inputPattern\" -plays $loops -f apng \"${outputFile.absolutePath}\""
             }
 
             val session = FFmpegKit.execute(cmd)
             val returnCode = session.returnCode
             return if (ReturnCode.isSuccess(returnCode)) {
+                patchApngFrameDurations(outputFile, frameDurations.map { it.coerceAtLeast(1) })
                 QrOutputResult.Success(outputFile)
             } else {
                 QrOutputResult.Failure(
@@ -951,26 +1292,15 @@ object AnimatedQrGenerator {
     ): String {
         val durations = renderedFrames.map { it.durationMs.coerceAtLeast(1) }
         val isVariableTiming = durations.distinct().size > 1
+        val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
 
         return if (isVariableTiming) {
-            val concatFile = File(tempDir, "input.txt")
-            val sb = StringBuilder()
-            sb.append("ffconcat version 1.0\n")
-            for ((idx, frame) in renderedFrames.withIndex()) {
-                val durSec = String.format(Locale.US, "%.4f", frame.durationMs.coerceAtLeast(1) / 1000.0)
-                sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", idx)).append("'\n")
-                sb.append("duration ").append(durSec).append("\n")
-            }
-            sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", renderedFrames.size - 1)).append("'\n")
-            concatFile.writeText(sb.toString())
-            "-y -f concat -safe 0 -i \"${concatFile.absolutePath}\" -plays $loops -f apng \"${outputFile.absolutePath}\""
+            val filterScript = File(tempDir, "apng_pts.txt")
+            filterScript.writeText(buildExactPtsFilterScript(durations))
+            "-y -framerate 1000 -i \"$inputPattern\" -filter_script:v \"${filterScript.absolutePath}\" -fps_mode passthrough -plays $loops -f apng \"${outputFile.absolutePath}\""
         } else {
-            val frameDurMs = durations.firstOrNull() ?: (1000 / fps.coerceAtLeast(1))
-            val effectiveFps = if (frameDurMs > 0 && frameDurMs != 1000 / fps) {
-                kotlin.math.round(1000.0 / frameDurMs).toInt().coerceIn(1, 120)
-            } else fps
-            val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
-            "-y -framerate $effectiveFps -i \"$inputPattern\" -plays $loops -f apng \"${outputFile.absolutePath}\""
+            val frameDurMs = durations.firstOrNull()?.coerceAtLeast(1) ?: (1000 / fps.coerceAtLeast(1))
+            "-y -framerate 1000/$frameDurMs -i \"$inputPattern\" -plays $loops -f apng \"${outputFile.absolutePath}\""
         }
     }
 
@@ -1135,28 +1465,22 @@ object AnimatedQrGenerator {
             }
 
             val isVariableTiming = frameDurations.distinct().size > 1
+            val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
             val cmd = if (isVariableTiming) {
-                val concatFile = File(tempDir, "input.txt")
-                val sb = StringBuilder()
-                sb.append("ffconcat version 1.0\n")
-                for ((idx, dur) in frameDurations.withIndex()) {
-                    val durSec = String.format(Locale.US, "%.4f", dur / 1000.0)
-                    sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", idx)).append("'\n")
-                    sb.append("duration ").append(durSec).append("\n")
-                }
-                sb.append("file '").append(String.format(Locale.US, "frame_%04d.png", frameDurations.size - 1)).append("'\n")
-                concatFile.writeText(sb.toString())
-                "-y -f concat -safe 0 -i \"${concatFile.absolutePath}\" -vsync vfr -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
+                val filterScript = File(tempDir, "mp4_pts.txt")
+                filterScript.writeText(buildExactPtsFilterScript(frameDurations))
+                // Q03: Exact N frames at millisecond PTS without 25fps quantization or extra duplicate frame.
+                "-y -framerate 1000 -i \"$inputPattern\" -filter_script:v \"${filterScript.absolutePath}\" -fps_mode vfr -video_track_timescale 1000 -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
             } else {
-                val frameDurMs = frameDurations.firstOrNull() ?: 66
-                val effectiveFps = if (fps > 0) fps else kotlin.math.round(1000.0 / frameDurMs).toInt().coerceIn(1, 120)
-                val inputPattern = File(tempDir, "frame_%04d.png").absolutePath
-                "-y -framerate $effectiveFps -i \"$inputPattern\" -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
+                val frameDurMs = frameDurations.firstOrNull()?.coerceAtLeast(1) ?: (1000 / fps.coerceAtLeast(1))
+                // Q03: Exact rational CFR frame rate avoids integer rounding drift.
+                "-y -framerate 1000/$frameDurMs -i \"$inputPattern\" -video_track_timescale 1000 -c:v libx264 -pix_fmt yuv420p -movflags +faststart \"${outputFile.absolutePath}\""
             }
 
             val session = FFmpegKit.execute(cmd)
             val returnCode = session.returnCode
             return if (ReturnCode.isSuccess(returnCode)) {
+                patchMp4FinalDuration(outputFile, frameDurations.map { it.coerceAtLeast(1) })
                 QrOutputResult.Success(outputFile)
             } else {
                 QrOutputResult.Failure(
@@ -1242,6 +1566,7 @@ object AnimatedQrGenerator {
         val geometry = QrGeometry.fromDesign(matrix.size, outputSize, outputSize, baseDesign)
 
         for ((idx, frame) in sourceFrames.withIndex()) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
             val renderResult = renderFrameResultAt(matrix, baseDesign, frame, accumulatedMs, outputSize, geometry)
             when (renderResult) {
                 is QrOutputResult.Failure -> {
@@ -1249,14 +1574,14 @@ object AnimatedQrGenerator {
                 }
                 is QrOutputResult.Success -> {
                     val frameDesign = baseDesign.copy(outputSize = outputSize)
-                    val report = ScanabilityValidator.validateStrict(
-                        renderResult.value.bitmap,
-                        frameDesign,
-                        matrix,
-                        expectedContent
-                    )
+                    val bitmap = renderResult.value.bitmap
+                    val report = try {
+                        ScanabilityValidator.validateStrict(bitmap, frameDesign, matrix, expectedContent)
+                    } finally {
+                        if (bitmap !== frame.bitmap) bitmap.recycle()
+                    }
                     frameReports.add(report)
-                    if (!report.isStrictlyCompliant) {
+                    if (!com.veilframe.app.qr.exporter.QrExporter.isVerified(report, expectedContent)) {
                         failureReasons.add("Frame $idx failed strict validation: ${report.warnings.joinToString("; ")}")
                     }
                 }
@@ -1264,14 +1589,14 @@ object AnimatedQrGenerator {
             accumulatedMs += frame.durationMs
         }
 
-        val allReady = frameReports.size == sourceFrames.size && frameReports.all { it.isStrictlyCompliant }
+        val allReady = frameReports.size == sourceFrames.size && frameReports.all { com.veilframe.app.qr.exporter.QrExporter.isVerified(it, expectedContent) }
         val worstSeparation = frameReports.minOfOrNull { it.contrast.separation } ?: 0f
         val worstMargin = frameReports.minOfOrNull { it.quietZone.minMargin } ?: 0f
 
         return AnimatedScanabilityReport(
             isAllFramesScanReady = allReady,
             totalFrames = sourceFrames.size,
-            passedFrames = frameReports.count { it.isStrictlyCompliant },
+            passedFrames = frameReports.count { com.veilframe.app.qr.exporter.QrExporter.isVerified(it, expectedContent) },
             frameReports = frameReports,
             worstSeparation = worstSeparation,
             worstQuietZoneMargin = worstMargin,
@@ -1290,7 +1615,27 @@ object AnimatedQrGenerator {
         baseDesign: QrDesign,
         expectedContent: String
     ): AnimatedScanabilityReport {
-        val extracted = AnimatedMediaHelper.extractFrames(context, uri)
-        return validateAnimatedFramesStrict(matrix, baseDesign, extracted, expectedContent, baseDesign.outputSize)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val file = File.createTempFile("qr_verify_input_", ".media", context.cacheDir)
+            try {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw java.io.IOException("Cannot open encoded animation")
+                input.use { stream ->
+                    file.outputStream().use { output ->
+                        val block = ByteArray(64 * 1024)
+                        var size = 0L
+                        while (true) {
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            val count = stream.read(block)
+                            if (count < 0) break
+                            size += count
+                            require(size <= 128L * 1024 * 1024) { "Encoded animation input exceeds verification limit" }
+                            output.write(block, 0, count)
+                        }
+                    }
+                }
+                com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.verify(context, file, matrix, baseDesign, expectedContent)
+            } finally { file.delete() }
+        }
     }
 }

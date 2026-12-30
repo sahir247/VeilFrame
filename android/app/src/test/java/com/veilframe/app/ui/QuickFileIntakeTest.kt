@@ -6,11 +6,10 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Validates the Quick File Intake component layout and recommendation routing:
- * - Uniform heights, proper padding, and non-clipping text in activity_main.xml
- * - Matched styles across secondary suggested engine buttons
- * - Flagship engine recommendations (Image Studio, Video Studio, PDF Quick Tool popup, Markdown Studio) in MainActivity.kt
- * - Intelligent cryptographic signature detection and password protection handling for PDF
+ * Validates the Compose Quick File Intake screen and async recommendation routing:
+ * - Single intake surface with Change/Remove and primary + secondary FlowRow actions
+ * - Persistent intake across Tools / Back (Audit #06 — cleared only via Remove or Change)
+ * - Photo, Video, PDF, Markdown, and Office recommendations
  */
 class QuickFileIntakeTest {
 
@@ -24,209 +23,77 @@ class QuickFileIntakeTest {
         return f1
     }
 
-    @Test
-    fun `quick file intake layout defines uniform button heights and zero style mismatch`() {
-        val layoutFile = getFile("src/main/res/layout/layout_home_dashboard.xml").let {
-            if (it.exists()) it else getFile("src/main/res/layout/activity_main.xml")
-        }
-        assertTrue("Home layout XML must exist", layoutFile.exists())
-        val xml = layoutFile.readText()
-
-        // btnSuggestEngine1 must be Primary filled button with full width
-        assertTrue("btnSuggestEngine1 must use Widget.VeilFrame.Button.Primary",
-            xml.contains("android:id=\"@+id/btnSuggestEngine1\"") &&
-            xml.contains("style=\"@style/Widget.VeilFrame.Button.Primary\"")
-        )
-
-        // btnSuggestEngine2 and btnSuggestEngine3 must share the EXACT SAME style (Action tonal)
-        // to prevent mismatched heights and uneven visual weights
-        assertFalse("btnSuggestEngine3 must NOT use Widget.VeilFrame.Button.Utility (which caused 40dp vs 48dp mismatch)",
-            xml.contains("android:id=\"@+id/btnSuggestEngine3\"\n                                style=\"@style/Widget.VeilFrame.Button.Utility\"")
-        )
-
-        // Verify layoutHomeSuggestedEngines is oriented vertically with hero primary + 2 secondary columns
-        assertTrue("layoutHomeSuggestedEngines must be vertical to stack hero button above secondary row",
-            xml.contains("android:id=\"@+id/layoutHomeSuggestedEngines\"")
-        )
-
-        // Verify intake picker doc button uses concise 'PDF' label to prevent text clipping
-        assertTrue("btnHomeIntakeDoc must use concise 'PDF' label",
-            xml.contains("android:id=\"@+id/btnHomeIntakeDoc\"") &&
-            xml.contains("android:text=\"PDF\"")
-        )
-    }
-
     private fun getIntakeCode(): String {
         val mainActivityFile = getFile("src/main/java/com/veilframe/app/MainActivity.kt")
         val coordinatorFile = getFile("src/main/java/com/veilframe/app/ui/intake/HomeFileIntakeCoordinator.kt")
-        return (if (mainActivityFile.exists()) mainActivityFile.readText() else "") +
-                "\n" +
-                (if (coordinatorFile.exists()) coordinatorFile.readText() else "")
+        return mainActivityFile.readText() + "\n" + coordinatorFile.readText()
     }
 
     @Test
-    fun `quick file intake routes to flagship workspaces with reliable uri passing`() {
+    fun `compose home intake offers uniform pickers, Change, Remove, and FlowRow actions without unverified footer`() {
+        val screenFile = getFile("src/main/java/com/veilframe/app/ui/compose/home/HomeComposeScreen.kt")
+        val stringsFile = getFile("src/main/res/values/strings.xml")
+        assertTrue("HomeComposeScreen.kt must exist", screenFile.exists())
+        assertTrue("strings.xml must exist", stringsFile.exists())
+        val code = screenFile.readText()
+        val stringsXml = stringsFile.readText()
+        assertTrue(code.contains("R.string.vf_home_pick_photo") && stringsXml.contains("<string name=\"vf_home_pick_photo\">Photo</string>"))
+        assertTrue(code.contains("R.string.vf_home_pick_video") && stringsXml.contains("<string name=\"vf_home_pick_video\">Video</string>"))
+        assertTrue(code.contains("R.string.vf_home_pick_document") && stringsXml.contains("<string name=\"vf_home_pick_document\">Document</string>"))
+        assertTrue(code.contains("R.string.vf_home_change") && stringsXml.contains("<string name=\"vf_home_change\">Change</string>"))
+        assertTrue(code.contains("R.string.vf_home_remove") && stringsXml.contains("<string name=\"vf_home_remove\">Remove</string>"))
+        assertTrue(code.contains("FlowRow("))
+        assertTrue(code.contains("LoadingIndicator"))
+        assertFalse("Home footer claim must stay removed (Audit #19)", code.contains("SHA-256 verified"))
+    }
+
+    @Test
+    fun `quick file intake routes to flagship workspaces including Remove location data for photos`() {
         val mainActivityFile = getFile("src/main/java/com/veilframe/app/MainActivity.kt")
-        assertTrue("MainActivity.kt must exist", mainActivityFile.exists())
         val code = getIntakeCode()
 
-        // MainActivity must delegate to HomeFileIntakeCoordinator
-        assertTrue("MainActivity must wire HomeFileIntakeCoordinator",
-            mainActivityFile.readText().contains("homeFileIntakeCoordinator.handleHomeFileIntake(uri)")
-        )
-
-        // Image intake must route to Image Studio with handleImagesSelected
-        assertTrue("Image intake must recommend Image Studio",
-            code.contains("openImageStudio()") &&
-            code.contains("imageStudioController.handleImagesSelected(listOf(uri))")
-        )
-
-        // Video intake must recommend Open in Video Studio, Remove Metadata, Motion Lab
-        assertTrue("Video intake must recommend Open in Video Studio",
-            code.contains("\"Open in Video Studio\"") &&
-            code.contains("videoStudioController.handleVideosSelected(listOf(uri))")
-        )
-        assertTrue("Video intake must recommend Remove Metadata",
-            code.contains("\"Remove Metadata\"") &&
-            code.contains("openTool(ToolMode.VIDEO_CLEANER)")
-        )
-        assertTrue("Video intake must recommend Motion Lab",
-            code.contains("\"Motion Lab\"") &&
-            code.contains("motionLabController.setSource(uri)")
-        )
-
-        // SAF read permission must be persisted on intake
-        assertTrue("safStorageManager must persist read permission on file intake",
-            code.contains("safStorageManager.persistReadPermission(uri)")
-        )
+        assertTrue(mainActivityFile.readText().contains("homeFileIntakeCoordinator.handleHomeFileIntake(uri, source)"))
+        assertTrue(code.contains("openImageStudio()") && code.contains("imageStudioController.handleImagesSelected(listOf(uri))"))
+        assertTrue(code.contains("\"Remove location data\"") && code.contains("openTool(ToolMode.IMAGE_CLEANER)"))
+        assertTrue(code.contains("\"Open in Video Studio\"") && code.contains("videoStudioController.handleVideosSelected(listOf(uri))"))
+        assertTrue(code.contains("\"Remove Metadata\"") && code.contains("openTool(ToolMode.VIDEO_CLEANER)"))
+        assertTrue(code.contains("\"Motion Lab\"") && code.contains("motionLabController.setSource(uri)"))
+        assertTrue(code.contains("safStorageManager.persistReadPermission(uri)"))
+        assertTrue("Intake metadata must run off main thread with token guard", code.contains("Dispatchers.IO") && code.contains("tokenGate.isCurrent"))
     }
 
     @Test
     fun `markdown intake provides preview, theme-matched save as pdf, and docx conversion`() {
-        val mainActivityFile = getFile("src/main/java/com/veilframe/app/MainActivity.kt")
-        assertTrue("MainActivity.kt must exist", mainActivityFile.exists())
         val code = getIntakeCode()
-
-        // Markdown detection
-        assertTrue("Must detect markdown files",
-            code.contains("val isMarkdown") &&
-            code.contains(".endsWith(\".md\")")
-        )
-
-        // View Markdown
-        assertTrue("Must offer View Markdown action",
-            code.contains("\"View Markdown\"") &&
-            code.contains("openMarkdownViewer(uri, displayName)")
-        )
-
-        // Save as PDF with theme popup
-        assertTrue("Must offer Save as PDF action with theme popup",
-            code.contains("\"Save as PDF\"") &&
-            code.contains("showMarkdownPdfThemePopup(uri, displayName)") &&
-            code.contains("exportToPdfWithTheme")
-        )
-
-        // Save as DOCX
-        assertTrue("Must offer Save as DOCX action",
-            code.contains("\"Save as DOCX\"") &&
-            code.contains("exportMarkdownToDocx(uri, displayName)") &&
-            code.contains("MarkdownDocxExporter.exportToDocx")
-        )
+        assertTrue(code.contains("HomeIntakeKind.MARKDOWN"))
+        assertTrue(code.contains("\"View Markdown\"") && code.contains("openMarkdownViewer(uri, displayName)"))
+        assertTrue(code.contains("\"Save as PDF\"") && code.contains("showMarkdownPdfThemePopup(uri, displayName)"))
+        assertTrue(code.contains("\"Save as DOCX\"") && code.contains("MarkdownDocxExporter.exportToDocx"))
     }
 
     @Test
     fun `pdf intake intelligently inspects cryptographic signatures and handles password protection`() {
-        val mainActivityFile = getFile("src/main/java/com/veilframe/app/MainActivity.kt")
-        assertTrue("MainActivity.kt must exist", mainActivityFile.exists())
         val code = getIntakeCode()
-
-        // Intelligent signature check
-        assertTrue("Must check signatureDictionaries on PDF document",
-            code.contains("doc.signatureDictionaries")
-        )
-
-        // Encrypted PDF password popup
-        assertTrue("Must trigger password dialog when PDF is encrypted",
-            code.contains("showPdfPasswordDialog") &&
-            code.contains("PdfUnlockEngine.checkEncryption(bytes)")
-        )
-
-        // Verify Signature routing
-        assertTrue("Must offer Verify Signature when cryptographic signatures are present",
-            code.contains("\"Verify Signature\"") &&
-            code.contains("pdfSignatureController.loadPdfBytes")
-        )
-
-        // PDF Quick Tool popup
-        assertTrue("Must provide PDF Quick Tool popup with full suite of tools",
-            code.contains("showPdfQuickToolPopup") &&
-            code.contains("DialogPdfQuickToolPickerBinding")
-        )
-    }
-
-    @Test
-    fun `pdf quick tool popup layout exists and contains tool container`() {
-        val dialogFile = getFile("src/main/res/layout/dialog_pdf_quick_tool_picker.xml")
-        assertTrue("dialog_pdf_quick_tool_picker.xml must exist", dialogFile.exists())
-        val dialogXml = dialogFile.readText()
-        assertTrue("dialog must have containerPdfToolsList", dialogXml.contains("containerPdfToolsList"))
-
-        val itemFile = getFile("src/main/res/layout/item_pdf_quick_tool_option.xml")
-        assertTrue("item_pdf_quick_tool_option.xml must exist", itemFile.exists())
-        val itemXml = itemFile.readText()
-        assertTrue("item must have tvToolOptionTitle and ivToolOptionIcon",
-            itemXml.contains("tvToolOptionTitle") &&
-            itemXml.contains("ivToolOptionIcon")
-        )
+        assertTrue(code.contains("doc.signatureDictionaries"))
+        assertTrue(code.contains("showPdfPasswordDialog") && code.contains("PdfUnlockEngine.checkEncryption(bytes)"))
+        assertTrue(code.contains("\"Verify Signature\"") && code.contains("pdfSignatureController.loadPdfBytes"))
+        assertTrue(code.contains("showPdfQuickToolPopup") && code.contains("showFileActionsComposeSheet"))
     }
 
     @Test
     fun `doc intake provides Doc to PDF recommendation with QuickTool DOC_TO_PDF`() {
         val code = getIntakeCode()
-        assertTrue("Must detect office document files",
-            code.contains("val isDoc") &&
-            code.contains(".endsWith(\".docx\")") &&
-            code.contains(".endsWith(\".xlsx\")")
-        )
-
-        assertTrue("Must offer Doc to PDF action for office documents",
-            code.contains("\"Doc to PDF\"") &&
-            code.contains("openQuickTool(com.veilframe.app.pdf.PdfQuickToolController.QuickMode.DOC_TO_PDF)")
-        )
+        assertTrue(code.contains("\"Doc to PDF\""))
+        assertTrue(code.contains("PdfQuickToolController.QuickMode.DOC_TO_PDF"))
     }
 
     @Test
-    fun `navigation to tools releases file from quick intake`() {
-        val navFile = getFile("src/main/java/com/veilframe/app/navigation/MainNavigationController.kt")
-        assertTrue("MainNavigationController must exist", navFile.exists())
-        val navCode = navFile.readText()
-
-        assertTrue("MainNavigationController must call clearHomeFileIntake on nav_tools",
-            navCode.contains("(activity as? MainActivity)?.clearHomeFileIntake()")
-        )
-
-        val mainFile = getFile("src/main/java/com/veilframe/app/MainActivity.kt")
-        val mainCode = mainFile.readText()
-        assertTrue("MainActivity must clear home file intake on btnSeeAllTools",
-            mainCode.replace("\r\n", "\n").contains("binding.btnSeeAllTools.setOnClickListener {\n            clearHomeFileIntake()")
-        )
-    }
-
-    @Test
-    fun `bg remover in tools catalogue uses ic_eraser and concise subtext`() {
-        val catFile = getFile("src/main/res/layout/layout_tools_catalogue.xml")
-        assertTrue("Catalogue layout must exist", catFile.exists())
-        val catXml = catFile.readText()
-
-        assertTrue("cardToolBgRemover must have BG Remover title",
-            catXml.contains("android:id=\"@+id/cardToolBgRemover\"") &&
-            catXml.contains("android:text=\"BG Remover\"")
-        )
-        assertTrue("cardToolBgRemover must use ic_eraser icon",
-            catXml.contains("@drawable/ic_eraser")
-        )
-        assertTrue("QR studio must use concise generator and scanner subtext",
-            catXml.contains("Generator &amp; scanner")
-        )
+    fun `navigation to tools preserves Home intake file instead of silently clearing it`() {
+        val navCode = getFile("src/main/java/com/veilframe/app/navigation/MainNavigationController.kt").readText()
+        assertFalse("Switching tabs must NOT wipe picked Home intake (Audit #06)", navCode.contains("clearHomeFileIntake()"))
+        val mainCode = getFile("src/main/java/com/veilframe/app/MainActivity.kt").readText()
+        assertTrue(mainCode.contains("onClearIntakeFile = { clearHomeFileIntake() }"))
+        assertTrue(mainCode.contains("onOpenToolsForIntake = homeFileIntakeCoordinator::showFileActions"))
+        assertTrue(mainCode.contains("SharedSourcePickerSheet.SourceType.FILES -> launchers.launchQualityFilePicker()"))
     }
 }

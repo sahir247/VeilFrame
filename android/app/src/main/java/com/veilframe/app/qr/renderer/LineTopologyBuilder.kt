@@ -394,7 +394,6 @@ object LineTopologyBuilder {
                 }
             }
 
-            else -> {}
         }
 
         // 1. Emit all line spine segments with applied lengthFraction and roundCaps

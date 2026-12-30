@@ -15,11 +15,23 @@ data class RembgProgress(
     val message: String,
 )
 
+data class RembgMattingSummary(
+    val primaryModel: RembgModel,
+    val usedModels: Set<RembgModel>,
+    val humanCount: Int = 0,
+    val objectCount: Int = 0,
+    val roiPassesRun: Int = 0,
+    val routedToObjectModel: Boolean = false,
+    val detectorFailed: Boolean = false,
+)
+
 data class RembgResult(
     val cutoutBitmap: Bitmap,
     val sourceInfo: RembgSourceInfo,
     val model: RembgModel,
     val warnings: List<String> = emptyList(),
+    val originalMatte: RembgAlphaMatte? = null,
+    val mattingSummary: RembgMattingSummary? = null,
 )
 
 enum class RembgExportFormat {

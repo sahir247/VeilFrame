@@ -148,7 +148,7 @@ object Geometry {
         val srcMat = MatOfPoint2f(*src.toTypedArray())
         val dstMat = MatOfPoint2f(*dst.toTypedArray())
         try {
-            return Imgproc.getPerspectiveTransform(srcMat, dstMat)
+            return org.opencv.geometry.Geometry.getPerspectiveTransform(srcMat, dstMat)
         } finally {
             srcMat.release()
             dstMat.release()

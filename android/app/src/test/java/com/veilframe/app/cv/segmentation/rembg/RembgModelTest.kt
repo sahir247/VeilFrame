@@ -78,4 +78,36 @@ class RembgModelTest {
             ColorOsMattingPlugin.detectMimeFormat(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()))
         )
     }
+
+    @Test
+    fun testAllRembgAndRifeModelUrlsPinCommitsInsteadOfFloatingMain() {
+        val rawGitHubRefRegex = Regex("""https://raw\.githubusercontent\.com/[^/]+/[^/]+/([^/]+)/""")
+        val jsdelivrRefRegex = Regex("""https://cdn\.jsdelivr\.net/gh/[^/]+/[^@]+@([^/]+)/""")
+        fun assertPinnedUrl(label: String, url: String) {
+            if (url.isBlank()) return
+            val refMatch = rawGitHubRefRegex.find(url) ?: jsdelivrRefRegex.find(url)
+            if (refMatch != null) {
+                val ref = refMatch.groupValues[1]
+                assertTrue(
+                    "$label must pin an immutable commit SHA or tag, not '$ref' ($url)",
+                    ref != "main" && ref != "master" && (ref.matches(Regex("[0-9a-f]{40}")) || ref.startsWith("v"))
+                )
+            }
+        }
+        for (model in RembgModel.entries) {
+            if (!model.isBundled) {
+                assertPinnedUrl("${model.id} downloadUrl", model.downloadUrl)
+                assertPinnedUrl("${model.id} paramDownloadUrl", model.paramDownloadUrl)
+                assertTrue("${model.id} fallbackDownloadUrl must point to GitHub Release asset", model.fallbackDownloadUrl.contains("/releases/download/"))
+                assertTrue(RembgModelDownloadManager.isAllowedModelUrl(model.downloadUrl))
+                assertTrue(RembgModelDownloadManager.isAllowedModelUrl(model.fallbackDownloadUrl))
+            }
+        }
+        for (rife in com.veilframe.app.media.rife.RifeModelRegistry.ALL_MODELS) {
+            assertPinnedUrl("${rife.id} paramUrl", rife.paramUrl)
+            assertPinnedUrl("${rife.id} binUrl", rife.binUrl)
+            assertPinnedUrl("${rife.id} paramFallbackUrl", rife.paramFallbackUrl.orEmpty())
+            assertPinnedUrl("${rife.id} binFallbackUrl", rife.binFallbackUrl.orEmpty())
+        }
+    }
 }

@@ -1,7 +1,7 @@
 # VeilFrame Model Pipeline — quantized variant publishing (F15)
 
 Fail-closed tooling for producing and publishing **fp16 / int8** variants of the
-Real-ESRGAN-family ONNX catalog, per `docs/UPSCALER_STABILITY_FIX_PLAN.md` (F15)
+Real-ESRGAN-family ONNX catalog, per `docs/audits/UPSCALER_STABILITY_FIX_PLAN.md` (F15)
 and ADR 0006.
 
 ## Why quantized variants

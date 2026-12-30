@@ -2,25 +2,20 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="36dp"
     android:height="36dp"
-    android:viewportWidth="36"
-    android:viewportHeight="36">
-
-    <!-- Shield Outer -->
+    android:viewportWidth="108"
+    android:viewportHeight="108">
     <path
         android:fillColor="@color/vf_brand_shield"
-        android:pathData="M18,2 L31,7 L31,17 C31,25.5 25.6,31.8 18,34 C10.4,31.8 5,25.5 5,17 L5,7 Z" />
-
-    <!-- Inner Shield Surface -->
+        android:strokeColor="@color/vf_brand_stroke"
+        android:strokeWidth="3"
+        android:pathData="M30,4 H78 A26,26 0 0,1 104,30 V78 A26,26 0 0,1 78,104 H30 A26,26 0 0,1 4,78 V30 A26,26 0 0,1 30,4 Z" />
     <path
         android:fillColor="@color/vf_brand_inner"
-        android:pathData="M18,6 L27,9.5 L27,17 C27,22.9 23.5,27.5 18,29.5 C12.5,27.5 9,22.9 9,17 L9,9.5 Z" />
-
-    <!-- Veil Forensics Emblem -->
-    <path
-        android:fillColor="@color/vf_brand_shield"
-        android:pathData="M11.5,17.5 C13.8,13.5 16,12 18,12 C20,12 22.2,13.5 24.5,17.5 C22.2,21.5 20,23 18,23 C16,23 13.8,21.5 11.5,17.5 Z" />
-
+        android:pathData="M30,30 L41,30 L54,64 L58.44,52.4 L69.37,52.4 L59.5,78 L48.5,78 Z" />
     <path
         android:fillColor="@color/vf_brand_inner"
-        android:pathData="M18,15.2 A2.3,2.3 0,1 0,18,19.8 A2.3,2.3 0,1 0,18,15.2" />
+        android:pathData="M64.13,37.5 L75.11,37.5 L71.99,45.6 L61.04,45.6 Z" />
+    <path
+        android:fillColor="@color/vf_brand_accent"
+        android:pathData="M55,30 H78 V37.5 H55 Z" />
 </vector>

@@ -3,6 +3,7 @@ package com.veilframe.app.media.rife
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -62,6 +63,19 @@ class RifeModelManager(private val context: Context) {
             if (!uri.scheme.equals("https", ignoreCase = true)) return false
             val host = uri.host ?: return false
             return isAllowedHost(host)
+        }
+
+        internal fun hasArbitraryTimestepInput(paramFile: File): Boolean {
+            return try {
+                paramFile.bufferedReader().useLines { lines ->
+                    lines.take(32).any { line ->
+                        val tokens = line.trim().split(Regex("\\s+"))
+                        tokens.firstOrNull() == "Input" && tokens.drop(1).any { it == "in2" }
+                    }
+                }
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 
@@ -187,7 +201,7 @@ class RifeModelManager(private val context: Context) {
     }
 
     fun setSelectedModel(spec: RifeModelSpec) {
-        prefs.edit().putString(RifeModelRegistry.PREF_SELECTED_MODEL_ID, spec.id).apply()
+        prefs.edit { putString(RifeModelRegistry.PREF_SELECTED_MODEL_ID, spec.id) }
     }
 
     /**
@@ -204,6 +218,17 @@ class RifeModelManager(private val context: Context) {
 
     val requiredPadding: Int
         get() = getSelectedModel().requiredPadding
+
+    /**
+     * Returns true when the model accepts an arbitrary fractional timestep tensor (`in2`) in its
+     * NCNN `flownet.param` graph, allowing native RIFE interpolation on VFR timelines.
+     */
+    fun supportsVfrInterpolation(spec: RifeModelSpec = getSelectedModel()): Boolean {
+        if (!spec.supportsArbitraryTimestep) return false
+        val param = File(getModelDir(spec), "flownet.param")
+        if (!param.isFile || !param.canRead()) return spec.supportsArbitraryTimestep
+        return hasArbitraryTimestepInput(param)
+    }
 
     /**
      * Checks whether the currently active model is ready for inference.
@@ -282,7 +307,7 @@ class RifeModelManager(private val context: Context) {
             if (nextAvailable != null) {
                 setSelectedModel(nextAvailable)
             } else {
-                prefs.edit().remove(RifeModelRegistry.PREF_SELECTED_MODEL_ID).apply()
+                prefs.edit { remove(RifeModelRegistry.PREF_SELECTED_MODEL_ID) }
             }
         }
 
@@ -482,7 +507,7 @@ class RifeModelManager(private val context: Context) {
                 break
             }
 
-            val conn = connection ?: throw IllegalStateException("Connection null")
+            val conn = connection
             val totalBytes = conn.contentLengthLong
             if (totalBytes > maxBytes) {
                 throw SecurityException("Reported file size ($totalBytes bytes) exceeds maximum limit ($maxBytes bytes)")

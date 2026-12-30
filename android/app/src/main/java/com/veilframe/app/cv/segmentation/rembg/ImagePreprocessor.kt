@@ -3,6 +3,7 @@ package com.veilframe.app.cv.segmentation.rembg
 import android.graphics.Bitmap
 import java.nio.FloatBuffer
 import kotlin.math.max
+import androidx.core.graphics.scale
 
 /**
  * Port of rembg BaseSession.normalize() from Cel-Android — scales pixels by max channel value,
@@ -17,7 +18,7 @@ object ImagePreprocessor {
         val rgb = if (source.width == model.inputWidth && source.height == model.inputHeight) {
             source
         } else {
-            Bitmap.createScaledBitmap(source, model.inputWidth, model.inputHeight, true)
+            source.scale(model.inputWidth, model.inputHeight)
         }
         val pixels = IntArray(model.inputWidth * model.inputHeight)
         rgb.getPixels(pixels, 0, model.inputWidth, 0, 0, model.inputWidth, model.inputHeight)

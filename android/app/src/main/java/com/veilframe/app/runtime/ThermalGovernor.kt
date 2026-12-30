@@ -42,7 +42,6 @@ object ThermalGovernor {
 
     @Synchronized
     fun register(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         if (listener != null) {
             registrations++
             return
@@ -62,7 +61,6 @@ object ThermalGovernor {
 
     @Synchronized
     fun unregister() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         registrations = (registrations - 1).coerceAtLeast(0)
         if (registrations > 0) return // another workspace still needs the listener
         val pm = powerManager
@@ -104,26 +102,20 @@ object ThermalGovernor {
         get() {
             if (overrideThrottledForTesting == true) return ThermalResponse.FULL_THROTTLE
             if (overrideThrottledForTesting == false) return ThermalResponse.NONE
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return ThermalResponse.NONE
             return responseForStatus(status)
         }
 
     /** SEVERE or worse → full efficiency mode (workers 1, smaller chunks). */
     val isThrottled: Boolean
-        get() = overrideThrottledForTesting ?: (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            status >= PowerManager.THERMAL_STATUS_SEVERE
-        )
+        get() = overrideThrottledForTesting ?: (status >= PowerManager.THERMAL_STATUS_SEVERE)
 
     /** MODERATE or worse → mild reduction. */
     val isMildlyThrottled: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            status >= PowerManager.THERMAL_STATUS_MODERATE
+        get() = status >= PowerManager.THERMAL_STATUS_MODERATE
 
     /** CRITICAL or worse → abort heavy jobs cooperatively (typed ThermalShutdownException). */
     val isCritical: Boolean
-        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            status >= PowerManager.THERMAL_STATUS_CRITICAL
+        get() = status >= PowerManager.THERMAL_STATUS_CRITICAL
 
     /** True when running on battery below 20% — heavy jobs drop to efficiency profile. */
     fun batteryConstrained(context: Context): Boolean {
@@ -138,7 +130,6 @@ object ThermalGovernor {
 
     /** Human-readable status for diagnostics panels and honest status lines. */
     fun statusName(): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "unsupported (API<29)"
         return when (status) {
             PowerManager.THERMAL_STATUS_NONE -> "none"
             PowerManager.THERMAL_STATUS_LIGHT -> "light"

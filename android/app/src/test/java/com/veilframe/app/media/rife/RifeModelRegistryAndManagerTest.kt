@@ -164,4 +164,44 @@ class RifeModelRegistryAndManagerTest {
         modelDir.delete()
         RifeModelManager.invalidateChecksumCache()
     }
+
+    @Test
+    fun testSupportsVfrInterpolationDetectsArbitraryTimestepInputInParamGraph() {
+        val manager = RifeModelManager(context)
+        val model = RifeModelRegistry.RIFE_V4_25
+        val modelDir = manager.getModelDir(model).apply { mkdirs() }
+        val paramFile = File(modelDir, "flownet.param")
+        try {
+            // Valid RIFE v4 graph declaring in0, in1, and timestep blob in2
+            paramFile.writeText(
+                """
+                7767517
+                120 140
+                Input in0 0 1 in0
+                Input in1 0 1 in1
+                Input in2 0 1 in2
+                Convolution conv0 1 1 in0 feat0 0=32
+                """.trimIndent()
+            )
+            assertTrue("RIFE v4 graph with Input in2 must support VFR", RifeModelManager.hasArbitraryTimestepInput(paramFile))
+            assertTrue("supportsVfrInterpolation must return true when in2 exists", manager.supportsVfrInterpolation(model))
+
+            // Fixed-midpoint graph omitting in2 must be rejected for arbitrary VFR timesteps
+            paramFile.writeText(
+                """
+                7767517
+                80 95
+                Input in0 0 1 in0
+                Input in1 0 1 in1
+                Convolution conv0 1 1 in0 feat0 0=32
+                """.trimIndent()
+            )
+            assertFalse("Fixed-midpoint graph without in2 must not advertise VFR support", RifeModelManager.hasArbitraryTimestepInput(paramFile))
+            assertFalse("supportsVfrInterpolation must return false when in2 is absent", manager.supportsVfrInterpolation(model))
+            assertFalse("Spec flag supportsArbitraryTimestep=false must short-circuit to false", manager.supportsVfrInterpolation(model.copy(supportsArbitraryTimestep = false)))
+        } finally {
+            paramFile.delete()
+            modelDir.delete()
+        }
+    }
 }

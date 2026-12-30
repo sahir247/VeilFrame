@@ -23,7 +23,15 @@ data class WhatsappStatusValidationReport(
     val audioSampleRate: Int?,
     val audioBitrateKbps: Int?,
     val warnings: List<String>,
-    val displayAspectRatio: String = "1:1"
+    val displayAspectRatio: String = "1:1",
+    val hasElst: Boolean? = null,
+    val hasCtts: Boolean? = null,
+    val hasMoof: Boolean? = null,
+    val hasFastStart: Boolean? = null,
+    val overallBitrateKbps: Int? = null,
+    val colorPrimaries: String? = null,
+    val colorTransfer: String? = null,
+    val colorSpace: String? = null,
 ) {
     val error: String? get() = warnings.firstOrNull()
 
@@ -35,9 +43,31 @@ data class WhatsappStatusValidationReport(
         sb.append("  Pixel Format: $pixelFormat (Target: yuv420p)\n")
         sb.append("  Frame Rate:   ${String.format(Locale.US, "%.2f", fps)} fps (Target: 29.97)\n")
         sb.append("  Duration:     ${String.format(Locale.US, "%.2f", durationSec)}s\n")
-        sb.append("  Size:         ${String.format(Locale.US, "%.2f", sizeBytes / (1024.0 * 1024.0))} MB\n")
+        sb.append(
+            "  Size:         ${String.format(Locale.US, "%.2f", sizeBytes / 1_000_000.0)} MB (${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    sizeBytes / (1024.0 * 1024.0)
+                )
+            } MiB)\n"
+        )
         if (videoBitrateKbps != null) {
             sb.append("  Video Rate:   ${videoBitrateKbps} kbps\n")
+        }
+        if (overallBitrateKbps != null) {
+            val cliffNote = if (overallBitrateKbps > WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS) {
+                " (> ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k: WhatsApp HD may downscale)"
+            } else {
+                " (<= ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k HD passthrough target)"
+            }
+            sb.append("  Overall Rate: ${overallBitrateKbps} kbps$cliffNote\n")
+        }
+        if (colorPrimaries != null || colorTransfer != null || colorSpace != null) {
+            sb.append("  Color VUI:    ${colorPrimaries ?: "unset"} / ${colorTransfer ?: "unset"} / ${colorSpace ?: "unset"}\n")
+        }
+        if (hasElst != null || hasCtts != null || hasMoof != null || hasFastStart != null) {
+            sb.append("  MP4 Boxes:    elst=$hasElst ctts=$hasCtts moof=$hasMoof faststart=$hasFastStart\n")
         }
         if (hasAudio) {
             sb.append("  Audio:        $audioCodec • ${audioSampleRate ?: 44100} Hz • ${audioBitrateKbps ?: 128} kbps\n")
@@ -106,13 +136,21 @@ object WhatsappStatusOutputValidator {
         if (expectedDar != null && expectedDar > 0.0 && actualHeight > 0) {
             val darDiffPercent = Math.abs(actualDar - expectedDar) / expectedDar
             if (darDiffPercent > 0.03) {
-                warnings.add(String.format(Locale.US, "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)", actualDar, actualDarStr, expectedDar))
+                warnings.add(
+                    String.format(
+                        Locale.US,
+                        "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)",
+                        actualDar,
+                        actualDarStr,
+                        expectedDar
+                    )
+                )
             }
         }
 
-        // 16 MiB file size ceiling check
-        if (WhatsappStatusRateControl.exceedsSizeCeiling(fileSizeBytes)) {
-            warnings.add("Output exceeds 16 MiB ceiling: ${String.format(Locale.US, "%.2f", fileSizeBytes / (1024.0 * 1024.0))} MB")
+        // File size ceiling check (honors spec.maxSizeBytes: 15.5 MB decimal or 16 MiB Classic)
+        if (fileSizeBytes > spec.maxSizeBytes) {
+            warnings.add(formatSizeCeilingWarning(fileSizeBytes, spec.maxSizeBytes))
         }
 
         return WhatsappStatusValidationReport(
@@ -134,6 +172,30 @@ object WhatsappStatusOutputValidator {
         )
     }
 
+    private fun formatSizeCeilingWarning(fileSizeBytes: Long, maxSizeBytes: Long): String {
+        return if (maxSizeBytes == WhatsappStatusRateControl.WHATSAPP_STATUS_PASSTHROUGH_CEILING_BYTES) {
+            String.format(
+                Locale.US,
+                "Output exceeds %.1f MB ceiling: %.2f MB",
+                maxSizeBytes / 1_000_000.0,
+                fileSizeBytes / 1_000_000.0,
+            )
+        } else {
+            val mibLimit = maxSizeBytes / (1024.0 * 1024.0)
+            val limitLabel = if (mibLimit % 1.0 == 0.0) {
+                mibLimit.toInt().toString()
+            } else {
+                String.format(Locale.US, "%.1f", mibLimit)
+            }
+            String.format(
+                Locale.US,
+                "Output exceeds %s MiB ceiling: %.2f MiB",
+                limitLabel,
+                fileSizeBytes / (1024.0 * 1024.0),
+            )
+        }
+    }
+
     fun validate(outFile: File, spec: WhatsappStatusValidationSpec): WhatsappStatusValidationReport {
         val warnings = mutableListOf<String>()
         val expectedResolution = spec.resolution
@@ -144,6 +206,10 @@ object WhatsappStatusOutputValidator {
         var fps = 0.0
         var durSec = 0.0
         var videoBitrateKbps: Int? = null
+        var overallBitrateKbps: Int? = null
+        var colorPrimaries: String? = null
+        var colorTransfer: String? = null
+        var colorSpace: String? = null
         var hasAudio = false
         var audioCodec: String? = null
         var audioSampleRate: Int? = null
@@ -175,6 +241,10 @@ object WhatsappStatusOutputValidator {
             val info = session?.mediaInformation
             if (info != null) {
                 durSec = info.duration?.toDoubleOrNull() ?: 0.0
+                val fmtBr = info.bitrate?.toLongOrNull()
+                if (fmtBr != null && fmtBr > 0L) {
+                    overallBitrateKbps = (fmtBr / 1000L).toInt()
+                }
 
                 for (stream in info.streams) {
                     if (stream.type == "video") {
@@ -182,6 +252,9 @@ object WhatsappStatusOutputValidator {
                         height = stream.height?.toInt() ?: height
                         videoCodec = stream.codec ?: videoCodec
                         pixelFormat = stream.getStringProperty("pix_fmt") ?: stream.format ?: pixelFormat
+                        colorPrimaries = stream.getStringProperty("color_primaries")
+                        colorTransfer = stream.getStringProperty("color_transfer")
+                        colorSpace = stream.getStringProperty("color_space")
 
                         val rFrameRate = stream.realFrameRate
                         if (!rFrameRate.isNullOrBlank()) {
@@ -247,14 +320,51 @@ object WhatsappStatusOutputValidator {
         if (expectedDar != null && expectedDar > 0.0 && height > 0) {
             val darDiffPercent = Math.abs(actualDar - expectedDar) / expectedDar
             if (darDiffPercent > 0.03) {
-                warnings.add(String.format(Locale.US, "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)", actualDar, actualDarStr, expectedDar))
+                warnings.add(
+                    String.format(
+                        Locale.US,
+                        "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)",
+                        actualDar,
+                        actualDarStr,
+                        expectedDar
+                    )
+                )
             }
         }
 
-        // 16 MiB file size ceiling check
+        // File size ceiling check (honors spec.maxSizeBytes: 15.5 MB decimal or 16 MiB Classic)
         val fileSizeBytes = outFile.length()
-        if (WhatsappStatusRateControl.exceedsSizeCeiling(fileSizeBytes)) {
-            warnings.add("Output exceeds 16 MiB ceiling: ${String.format(Locale.US, "%.2f", fileSizeBytes / (1024.0 * 1024.0))} MB")
+        if (fileSizeBytes > spec.maxSizeBytes) {
+            warnings.add(formatSizeCeilingWarning(fileSizeBytes, spec.maxSizeBytes))
+        }
+
+        // MP4 box inspection for WhatsApp raw-upload invariants (streaming headers only, skips mdat).
+        val boxReport = Mp4BoxInspector.inspect(outFile)
+        if (spec.requireZeroEditList) {
+            if (!boxReport.validStructure) {
+                warnings.add("Invalid or truncated MP4 container structure")
+            }
+            if (boxReport.hasElst) {
+                warnings.add("Edit-list (elst) present (${boxReport.elstCount}); WhatsApp may force transcode")
+            }
+            if (boxReport.hasMoof) {
+                warnings.add("Fragmented MP4 (moof/mvex) detected")
+            }
+            if (!boxReport.hasFastStart) {
+                warnings.add("moov atom is not placed before mdat (faststart missing)")
+            }
+            if (fps > 30.01) {
+                warnings.add(String.format(Locale.US, "Frame rate %.2f fps exceeds WhatsApp 30 fps gate", fps))
+            }
+            if (colorPrimaries != null && !colorPrimaries.equals("bt709", ignoreCase = true)) {
+                warnings.add("Color primaries '$colorPrimaries' != bt709")
+            }
+            if (colorTransfer != null && !colorTransfer.equals("bt709", ignoreCase = true)) {
+                warnings.add("Color transfer '$colorTransfer' != bt709")
+            }
+            if (colorSpace != null && !colorSpace.equals("bt709", ignoreCase = true)) {
+                warnings.add("Color space '$colorSpace' != bt709")
+            }
         }
 
         return WhatsappStatusValidationReport(
@@ -265,14 +375,22 @@ object WhatsappStatusOutputValidator {
             height = height,
             fps = fps,
             durationSec = durSec,
-            sizeBytes = outFile.length(),
+            sizeBytes = fileSizeBytes,
             videoBitrateKbps = videoBitrateKbps,
             hasAudio = hasAudio,
             audioCodec = audioCodec,
             audioSampleRate = audioSampleRate,
             audioBitrateKbps = audioBitrateKbps,
             warnings = warnings,
-            displayAspectRatio = actualDarStr
+            displayAspectRatio = actualDarStr,
+            hasElst = boxReport.hasElst,
+            hasCtts = boxReport.hasCtts,
+            hasMoof = boxReport.hasMoof,
+            hasFastStart = boxReport.hasFastStart,
+            overallBitrateKbps = overallBitrateKbps,
+            colorPrimaries = colorPrimaries,
+            colorTransfer = colorTransfer,
+            colorSpace = colorSpace,
         )
     }
 }

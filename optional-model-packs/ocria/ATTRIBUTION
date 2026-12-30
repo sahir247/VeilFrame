@@ -1,0 +1,12 @@
+OCRia-nano-1.5.2 Model Pack — Attribution Notice
+
+Licensor: LlamaIndex, Inc.
+Original Model Repository: https://huggingface.co/llamaindex/OCRia-nano
+Reference Runtime Software: https://github.com/run-llama/liteparse (Apache License, Version 2.0; separate from the Model and Licensed Code)
+License: OCRia-nano Model License (modified AI Pubs Open RAIL-M v0.1) — see ../../licenses/OCRia-LICENSE.txt
+
+Notice:
+- This attribution is provided strictly as required by Sections 4 and 7 of the OCRia-nano Model License.
+- Nothing in VeilFrame implies endorsement by LlamaIndex, Inc. or any Contributor.
+- The OCRia-nano Model, Derivatives of the Model, and Licensed Code (character sets and model metadata) are governed exclusively by the OCRia-nano Model License, including the Attachment A use-based restrictions, and NOT by VeilFrame's GPL-3.0 license.
+- VeilFrame's own source code rights under GPL-3.0 are unaffected by this optional model pack.

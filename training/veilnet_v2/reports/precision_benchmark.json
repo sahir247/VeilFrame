@@ -1,0 +1,20 @@
+{
+  "fp32": {
+    "median_ms": 220.98439998808317,
+    "peak_alloc_gb": 1.767837696,
+    "peak_reserved_gb": 2.420113408,
+    "nans": 0
+  },
+  "fp16": {
+    "median_ms": 150.49429997452535,
+    "peak_alloc_gb": 1.03019008,
+    "peak_reserved_gb": 1.199570944,
+    "nans": 10
+  },
+  "bf16": {
+    "median_ms": 183.78600000869483,
+    "peak_alloc_gb": 1.030583296,
+    "peak_reserved_gb": 1.201668096,
+    "nans": 0
+  }
+}

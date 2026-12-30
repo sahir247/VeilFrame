@@ -4,10 +4,13 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.os.bundleOf
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.setFragmentResult
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
-import com.veilframe.app.databinding.SheetSharedSourcePickerBinding
+import com.veilframe.app.R
+import com.veilframe.app.ui.compose.picker.SharedSourcePickerContent
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 
 /**
  * Shared modal source picker offering Camera, Photos, and Files.
@@ -37,9 +40,6 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
         DOCUMENT_SCANNER
     }
 
-    private var _binding: SheetSharedSourcePickerBinding? = null
-    private val binding get() = _binding!!
-
     // Optional legacy callback for direct in-memory invocation
     private var onSourceSelected: ((SourceType) -> Unit)? = null
 
@@ -48,105 +48,82 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        _binding = SheetSharedSourcePickerBinding.inflate(inflater, container, false)
-        return binding.root
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-
         val args = arguments
         val requestKey = args?.getString(ARG_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
         val modeName = args?.getString(ARG_MODE) ?: Mode.MEDIA.name
-        val mode = try {
-            Mode.valueOf(modeName)
-        } catch (e: Exception) {
-            Mode.MEDIA
-        }
+        val mode = runCatching { Mode.valueOf(modeName) }.getOrDefault(Mode.MEDIA)
         val customTitle = args?.getString(ARG_TITLE)
-
-        // Configure UI based on Mode
-        when (mode) {
-            Mode.DOCUMENT_SCANNER -> {
-                binding.tvPickerTitle.text = customTitle ?: "Scan Document"
-                binding.tvLabelCamera.text = "Take Photo"
-                binding.tvLabelPhotos.text = "Choose Photos"
-                binding.tvLabelFiles.text = "Import Files"
-                binding.btnSourceCamera.visibility = View.VISIBLE
-                binding.btnSourcePhotos.visibility = View.VISIBLE
-                binding.btnSourceFiles.visibility = View.VISIBLE
-            }
-            Mode.IMAGE -> {
-                binding.tvPickerTitle.text = customTitle ?: "Select Image"
-                binding.tvLabelCamera.text = "Camera"
-                binding.tvLabelPhotos.text = "Photos"
-                binding.tvLabelFiles.text = "Files"
-                binding.btnSourceCamera.visibility = View.VISIBLE
-                binding.btnSourcePhotos.visibility = View.VISIBLE
-                binding.btnSourceFiles.visibility = View.VISIBLE
-            }
-            Mode.VIDEO -> {
-                binding.tvPickerTitle.text = customTitle ?: "Select Video"
-                binding.tvLabelCamera.text = "Record"
-                binding.tvLabelPhotos.text = "Videos"
-                binding.tvLabelFiles.text = "Files"
-                binding.btnSourceCamera.visibility = View.VISIBLE
-                binding.btnSourcePhotos.visibility = View.VISIBLE
-                binding.btnSourceFiles.visibility = View.VISIBLE
-            }
-            Mode.MEDIA -> {
-                binding.tvPickerTitle.text = customTitle ?: "Choose Media Source"
-                binding.tvLabelCamera.text = "Camera"
-                binding.tvLabelPhotos.text = "Photos"
-                binding.tvLabelFiles.text = "Files"
-                binding.btnSourceCamera.visibility = View.VISIBLE
-                binding.btnSourcePhotos.visibility = View.VISIBLE
-                binding.btnSourceFiles.visibility = View.VISIBLE
-            }
-        }
-
         val isCameraEnabled = args?.getBoolean(ARG_CAMERA_ENABLED, true) ?: true
         val cameraDisabledReason = args?.getString(ARG_CAMERA_DISABLED_REASON)
 
-        if (!isCameraEnabled) {
-            binding.btnSourceCamera.isEnabled = false
-            binding.btnSourceCamera.alpha = 0.38f
-            binding.btnSourceCamera.contentDescription = "Camera, disabled. ${cameraDisabledReason ?: "Camera capture is not supported for this workspace"}"
-            binding.btnSourceCamera.setOnClickListener(null)
-        } else {
-            binding.btnSourceCamera.isEnabled = true
-            binding.btnSourceCamera.alpha = 1.0f
-            binding.btnSourceCamera.contentDescription = null
-            binding.btnSourceCamera.setOnClickListener {
-                notifySelection(requestKey, SourceType.CAMERA)
+        val ctx = requireContext()
+        val (title, cameraLabel, photosLabel, filesLabel) = when (mode) {
+            Mode.DOCUMENT_SCANNER -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_scan_doc),
+                ctx.getString(R.string.vf_picker_take_photo),
+                ctx.getString(R.string.vf_picker_choose_photos),
+                ctx.getString(R.string.vf_picker_import_files),
+            )
+            Mode.IMAGE -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_select_image),
+                ctx.getString(R.string.vf_picker_camera),
+                ctx.getString(R.string.vf_picker_photos),
+                ctx.getString(R.string.vf_picker_files),
+            )
+            Mode.VIDEO -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_select_video),
+                ctx.getString(R.string.vf_picker_record),
+                ctx.getString(R.string.vf_picker_videos),
+                ctx.getString(R.string.vf_picker_files),
+            )
+            Mode.MEDIA -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_choose_media),
+                ctx.getString(R.string.vf_picker_camera),
+                ctx.getString(R.string.vf_picker_photos),
+                ctx.getString(R.string.vf_picker_files),
+            )
+        }
+        return ComposeView(ctx).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = ctx) {
+                    SharedSourcePickerContent(
+                        title = title,
+                        cameraLabel = cameraLabel,
+                        photosLabel = photosLabel,
+                        filesLabel = filesLabel,
+                        isCameraEnabled = isCameraEnabled,
+                        cameraDisabledReason = cameraDisabledReason,
+                        onSelect = { source -> notifySelection(requestKey, source) },
+                        onCancel = { dismiss() },
+                    )
+                }
             }
         }
-
-        binding.btnSourcePhotos.setOnClickListener {
-            notifySelection(requestKey, SourceType.PHOTOS)
-        }
-
-        binding.btnSourceFiles.setOnClickListener {
-            notifySelection(requestKey, SourceType.FILES)
-        }
-
-        binding.btnPickerCancel.setOnClickListener {
-            dismiss()
-        }
     }
+
+    override fun onStart() {
+        super.onStart()
+        dialog?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            ?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+    }
+
+    private data class PickerLabels(
+        val title: String,
+        val camera: String,
+        val photos: String,
+        val files: String,
+    )
 
     private fun notifySelection(requestKey: String, sourceType: SourceType) {
         setFragmentResult(
             requestKey,
-            bundleOf(EXTRA_SOURCE_TYPE to sourceType.name)
+            android.os.Bundle().apply {
+                putString(EXTRA_SOURCE_TYPE, sourceType.name)
+            },
         )
         onSourceSelected?.invoke(sourceType)
         dismiss()
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
     }
 
     companion object {
@@ -170,13 +147,13 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
             cameraDisabledReason: String? = null
         ): SharedSourcePickerSheet {
             return SharedSourcePickerSheet().apply {
-                arguments = bundleOf(
-                    ARG_REQUEST_KEY to requestKey,
-                    ARG_TITLE to title,
-                    ARG_MODE to mode.name,
-                    ARG_CAMERA_ENABLED to isCameraEnabled,
-                    ARG_CAMERA_DISABLED_REASON to cameraDisabledReason
-                )
+                arguments = android.os.Bundle().apply {
+                    putString(ARG_REQUEST_KEY, requestKey)
+                    putString(ARG_TITLE, title)
+                    putString(ARG_MODE, mode.name)
+                    putBoolean(ARG_CAMERA_ENABLED, isCameraEnabled)
+                    putString(ARG_CAMERA_DISABLED_REASON, cameraDisabledReason)
+                }
             }
         }
 
@@ -200,7 +177,7 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
          * Backwards-compatible factory accepting [MediaType] and direct lambda.
          */
         fun newInstance(
-            title: String = "Choose Media Source",
+            title: String? = null,
             mediaType: MediaType = MediaType.IMAGE_AND_VIDEO,
             isCameraEnabled: Boolean = true,
             cameraDisabledReason: String? = null,

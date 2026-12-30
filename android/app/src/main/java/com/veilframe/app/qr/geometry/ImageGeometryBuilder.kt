@@ -13,6 +13,7 @@ import com.veilframe.app.qr.image.SamplingObjective
 import com.veilframe.app.qr.image.SpatialModuleContext
 import com.veilframe.app.qr.model.*
 import com.veilframe.app.qr.renderer.VeilPositionPatternGeometry
+import androidx.core.graphics.get
 
 /**
  * Builds a unified, authoritative [QrGeometryIr] representation for [com.veilframe.app.qr.QrStyle.IMAGE].
@@ -202,7 +203,7 @@ object ImageGeometryBuilder {
             if (preprocessedBackdrop != null && !preprocessedBackdrop.isRecycled && width > 0f && height > 0f) {
                 val bx = ((cx / width) * preprocessedBackdrop.width).toInt().coerceIn(0, preprocessedBackdrop.width - 1)
                 val by = ((cy / height) * preprocessedBackdrop.height).toInt().coerceIn(0, preprocessedBackdrop.height - 1)
-                val bPixel = preprocessedBackdrop.getPixel(bx, by)
+                val bPixel = preprocessedBackdrop[bx, by]
                 val bAlpha = (((bPixel ushr 24) and 0xFF) / 255.0f) * design.backdropStyle.imageAlpha.coerceIn(0f, 1f)
                 if (bAlpha > 0f) {
                     r = (((bPixel ushr 16) and 0xFF) * bAlpha + r * (1f - bAlpha)).toInt()
@@ -214,7 +215,7 @@ object ImageGeometryBuilder {
             // 3. Composite watermark image frame pixel over backdrop
             val fx = (normU * frame.width).toInt().coerceIn(0, frame.width - 1)
             val fy = (normV * frame.height).toInt().coerceIn(0, frame.height - 1)
-            val fPixel = frame.getPixel(fx, fy)
+            val fPixel = frame[fx, fy]
             val fAlpha = (((fPixel ushr 24) and 0xFF) / 255.0f) * imageAlpha
             if (fAlpha > 0f) {
                 r = (((fPixel ushr 16) and 0xFF) * fAlpha + r * (1f - fAlpha)).toInt()

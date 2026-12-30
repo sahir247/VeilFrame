@@ -9,6 +9,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import com.veilframe.app.qr.model.ImageScaleMode
 import kotlin.math.roundToInt
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.withClip
 
 /**
  * Abstract pixel data provider decoupling sampling logic from Android Bitmap framework.
@@ -22,7 +25,7 @@ interface PixelSource {
 class BitmapPixelSource(val bitmap: Bitmap) : PixelSource {
     override val width: Int get() = bitmap.width
     override val height: Int get() = bitmap.height
-    override fun getPixel(x: Int, y: Int): Int = bitmap.getPixel(x, y)
+    override fun getPixel(x: Int, y: Int): Int = bitmap[x, y]
 }
 
 /**
@@ -62,7 +65,7 @@ class PreScaledPixelSource(
     override val width: Int get() = targetWidth
     override val height: Int get() = targetHeight
     override fun getPixel(x: Int, y: Int): Int {
-        if (bitmap != null && !bitmap.isRecycled) return bitmap.getPixel(x, y)
+        if (bitmap != null && !bitmap.isRecycled) return bitmap[x, y]
         if (pixels != null && x in 0 until targetWidth && y in 0 until targetHeight) {
             return pixels[y * targetWidth + x]
         }
@@ -377,7 +380,7 @@ object ImageScaleResolver {
         val tw = targetWidth.coerceAtLeast(1)
         val th = targetHeight.coerceAtLeast(1)
 
-        val output = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(tw, th, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
 
         // EF parity: newly allocated Bitmap is 0x00000000 (transparent), matching
@@ -589,9 +592,8 @@ object ImageScaleResolver {
             isFilterBitmap = true
             this.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
         }
-        canvas.save()
-        canvas.clipRect(dstBounds)
-        canvas.drawBitmap(bitmap, matrix, paint)
-        canvas.restore()
+        canvas.withClip(dstBounds) {
+            drawBitmap(bitmap, matrix, paint)
+        }
     }
 }

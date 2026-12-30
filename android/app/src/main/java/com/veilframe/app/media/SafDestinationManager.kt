@@ -2,12 +2,16 @@ package com.veilframe.app.media
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.edit
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
+import com.veilframe.app.storage.VerifiedMediaTransfer
+import androidx.core.net.toUri
 
 /**
  * Manages Storage Access Framework (SAF) tree URIs, persistable permissions,
@@ -29,34 +33,34 @@ class SafDestinationManager(private val context: Context) {
     var videoDestinationUri: Uri?
         get() {
             val uriStr = prefs.getString(KEY_VIDEO_DEST_URI, null) ?: return null
-            return try { Uri.parse(uriStr) } catch (_: Exception) { null }
+            return try { uriStr.toUri() } catch (_: Exception) { null }
         }
         set(value) {
-            prefs.edit().apply {
+            prefs.edit {
                 if (value != null) putString(KEY_VIDEO_DEST_URI, value.toString())
                 else remove(KEY_VIDEO_DEST_URI)
-            }.apply()
+            }
         }
 
     var videoDestinationName: String
         get() = prefs.getString(KEY_VIDEO_DEST_NAME, "Movies/VeilFrame") ?: "Movies/VeilFrame"
-        set(value) = prefs.edit().putString(KEY_VIDEO_DEST_NAME, value).apply()
+        set(value) = prefs.edit { putString(KEY_VIDEO_DEST_NAME, value) }
 
     var imageDestinationUri: Uri?
         get() {
             val uriStr = prefs.getString(KEY_IMAGE_DEST_URI, null) ?: return null
-            return try { Uri.parse(uriStr) } catch (_: Exception) { null }
+            return try { uriStr.toUri() } catch (_: Exception) { null }
         }
         set(value) {
-            prefs.edit().apply {
+            prefs.edit {
                 if (value != null) putString(KEY_IMAGE_DEST_URI, value.toString())
                 else remove(KEY_IMAGE_DEST_URI)
-            }.apply()
+            }
         }
 
     var imageDestinationName: String
         get() = prefs.getString(KEY_IMAGE_DEST_NAME, "Pictures/VeilFrame") ?: "Pictures/VeilFrame"
-        set(value) = prefs.edit().putString(KEY_IMAGE_DEST_NAME, value).apply()
+        set(value) = prefs.edit { putString(KEY_IMAGE_DEST_NAME, value) }
 
     fun takePersistablePermission(uri: Uri) {
         try {
@@ -76,6 +80,47 @@ class SafDestinationManager(private val context: Context) {
             uri.lastPathSegment ?: "Custom Folder"
         }
     }
+
+    /**
+     * Publish a newly created document and verify its bytes by reopening it.
+     * Never overwrite a pre-existing document; only the returned created URI
+     * belongs to the caller's batch. Providers need not implement atomic writes.
+     */
+    fun copyVerifiedFileToDocumentTree(
+        file: File, treeUri: Uri, mimeType: String, checkpoint: () -> Unit
+    ): Uri {
+        val expectedLength = file.length()
+        require(file.isFile && expectedLength > 0L) { "Invalid encoded output" }
+        checkpoint()
+        val admitted=VerifiedMediaTransfer.snapshot(expectedLength,{ file.inputStream() },checkpoint)
+        val tree = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("Destination unavailable")
+        val created = tree.createFile(mimeType, file.name) ?: throw IOException("Destination refused output")
+        try {
+            VerifiedMediaTransfer.copyAndVerify(expectedLength,admitted,{ file.inputStream() },
+                { context.contentResolver.openOutputStream(created.uri,"wt") },
+                { context.contentResolver.openInputStream(created.uri) },checkpoint)
+            checkpoint()
+            return created.uri
+        } catch (failure: Throwable) {
+            if (!deleteCreatedDocument(created.uri)) {
+                Log.e(TAG, "Provider refused cleanup of an incomplete newly created document")
+                if (failure is kotlinx.coroutines.CancellationException) {
+                    failure.addSuppressed(IOException("Destination cleanup failed; a partial file may remain"))
+                } else {
+                    throw IOException("Destination transfer failed and cleanup was refused; a partial file may remain", failure)
+                }
+            }
+            throw failure
+        }
+    }
+
+    /** Only use with URIs returned from this batch's createFile calls. */
+    fun deleteCreatedDocument(uri: Uri): Boolean =
+        try { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+        catch (failure: Exception) {
+            Log.w(TAG, "Provider refused deletion of a newly created document", failure)
+            false
+        }
 
     fun copyFileToDocumentTree(file: File, treeUri: Uri, mimeType: String): Uri? {
         val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return null

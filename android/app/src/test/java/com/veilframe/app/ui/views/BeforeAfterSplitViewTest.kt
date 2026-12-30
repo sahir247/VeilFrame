@@ -1,5 +1,11 @@
 package com.veilframe.app.ui.views
 
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -12,6 +18,25 @@ import org.robolectric.RuntimeEnvironment
  */
 @RunWith(RobolectricTestRunner::class)
 class BeforeAfterSplitViewTest {
+
+    @Test
+    fun comparisonRespondsToProgressActionsAndKeyboardWithoutDragging() {
+        val view = BeforeAfterSplitView(RuntimeEnvironment.getApplication())
+        val image = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        view.setBitmaps(image, image)
+        val info = view.createAccessibilityNodeInfo()
+        assertEquals(50f, requireNotNull(info.rangeInfo).current, 0.01f)
+        val setProgress = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+        assertFalse(view.performAccessibilityAction(setProgress, Bundle()))
+        val args = Bundle().apply { putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, 80f) }
+        assertTrue(view.performAccessibilityAction(setProgress, args))
+        assertEquals(0.8f, view.splitFraction, 0.001f)
+        assertTrue(view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD, null))
+        assertEquals(0.7f, view.splitFraction, 0.001f)
+        val key = KeyEvent.KEYCODE_DPAD_RIGHT
+        assertTrue(view.onKeyDown(key, KeyEvent(KeyEvent.ACTION_DOWN, key)))
+        assertEquals(0.8f, view.splitFraction, 0.001f)
+    }
 
     @Test
     fun `test background mode enum definitions`() {

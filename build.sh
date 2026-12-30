@@ -222,7 +222,7 @@ do_verify() {
     fi
 }
 do_android_apk() {
-    echo "==> Building VeilFrame Android Release APK (VeilFrame-android-arm64.apk)..."
+    echo "==> Building VeilFrame Android Release APK (VeilFrame-android-arm64-v8a.apk)..."
     if [ ! -d "android" ]; then
         echo "ERROR: android directory not found!"
         exit 1
@@ -256,7 +256,7 @@ do_android_apk() {
         exit 1
     fi
 
-    cp "${APK}" dist/VeilFrame-android-arm64.apk
+    cp "${APK}" dist/VeilFrame-android-arm64-v8a.apk
     echo "✓ Android V2/V3-signed APK output ready"
 }
 

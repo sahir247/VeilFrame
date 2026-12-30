@@ -48,7 +48,7 @@ object ImpositionEngine {
         val marginRightPt = PaperSize.mmToPoints(config.marginRightMm)
         val gutterXPt = PaperSize.mmToPoints(config.gutterXMm)
         val gutterYPt = PaperSize.mmToPoints(config.gutterYMm)
-        val bleedPt = PaperSize.mmToPoints(config.bleedMm)
+        val bleedPt = PaperSize.mmToPoints(config.bleedMm.coerceAtLeast(0f))
 
         val gridCols = maxOf(1, config.gridCols)
         val gridRows = maxOf(1, config.gridRows)
@@ -144,6 +144,7 @@ object ImpositionEngine {
                     gutterYPt = gutterYPt,
                     placements = placements,
                     bleedPt = bleedPt,
+                    bleedMethod = config.bleedMethod,
                     showCropMarks = config.showCropMarks,
                     showRegistrationTargets = config.showRegistrationTargets,
                     showSafeZone = config.showSafeZones,
@@ -178,7 +179,7 @@ object ImpositionEngine {
         val marginLeftPt = PaperSize.mmToPoints(config.marginLeftMm)
         val marginRightPt = PaperSize.mmToPoints(config.marginRightMm)
         val gutterPt = PaperSize.mmToPoints(if (isHorizontalBinding) config.gutterXMm else config.gutterYMm)
-        val bleedPt = PaperSize.mmToPoints(config.bleedMm)
+        val bleedPt = PaperSize.mmToPoints(config.bleedMm.coerceAtLeast(0f))
 
         // Calculate cell sizes
         val (cellWidth, cellHeight) = if (isHorizontalBinding) {
@@ -311,54 +312,44 @@ object ImpositionEngine {
         }
 
         // Left / Top placement
-        if (leftPageIdx >= -1) {
-            val transform = calculatePlacementTransform(
-                sourceWidth = sourceWidthPt,
-                sourceHeight = sourceHeightPt,
-                cellWidth = cellWidth,
-                cellHeight = cellHeight,
-                fitMode = config.fitMode
+        val leftTransform = calculatePlacementTransform(
+            sourceWidth = sourceWidthPt,
+            sourceHeight = sourceHeightPt,
+            cellWidth = cellWidth,
+            cellHeight = cellHeight,
+            fitMode = config.fitMode
+        )
+        placements.add(
+            PagePlacement(
+                sourcePageIndex = leftPageIdx,
+                xPt = firstX + (cellWidth - leftTransform.renderWidth) / 2f,
+                yPt = firstY + (cellHeight - leftTransform.renderHeight) / 2f,
+                widthPt = leftTransform.renderWidth,
+                heightPt = leftTransform.renderHeight,
+                scaleX = leftTransform.scaleX,
+                scaleY = leftTransform.scaleY
             )
-            val px = firstX + (cellWidth - transform.renderWidth) / 2f
-            val py = firstY + (cellHeight - transform.renderHeight) / 2f
-
-            placements.add(
-                PagePlacement(
-                    sourcePageIndex = leftPageIdx,
-                    xPt = px,
-                    yPt = py,
-                    widthPt = transform.renderWidth,
-                    heightPt = transform.renderHeight,
-                    scaleX = transform.scaleX,
-                    scaleY = transform.scaleY
-                )
-            )
-        }
+        )
 
         // Right / Bottom placement
-        if (rightPageIdx >= -1) {
-            val transform = calculatePlacementTransform(
-                sourceWidth = sourceWidthPt,
-                sourceHeight = sourceHeightPt,
-                cellWidth = cellWidth,
-                cellHeight = cellHeight,
-                fitMode = config.fitMode
+        val rightTransform = calculatePlacementTransform(
+            sourceWidth = sourceWidthPt,
+            sourceHeight = sourceHeightPt,
+            cellWidth = cellWidth,
+            cellHeight = cellHeight,
+            fitMode = config.fitMode
+        )
+        placements.add(
+            PagePlacement(
+                sourcePageIndex = rightPageIdx,
+                xPt = secondX + (cellWidth - rightTransform.renderWidth) / 2f,
+                yPt = secondY + (cellHeight - rightTransform.renderHeight) / 2f,
+                widthPt = rightTransform.renderWidth,
+                heightPt = rightTransform.renderHeight,
+                scaleX = rightTransform.scaleX,
+                scaleY = rightTransform.scaleY
             )
-            val px = secondX + (cellWidth - transform.renderWidth) / 2f
-            val py = secondY + (cellHeight - transform.renderHeight) / 2f
-
-            placements.add(
-                PagePlacement(
-                    sourcePageIndex = rightPageIdx,
-                    xPt = px,
-                    yPt = py,
-                    widthPt = transform.renderWidth,
-                    heightPt = transform.renderHeight,
-                    scaleX = transform.scaleX,
-                    scaleY = transform.scaleY
-                )
-            )
-        }
+        )
 
         return SheetLayout(
             sheetIndex = sheetIdx,
@@ -372,9 +363,12 @@ object ImpositionEngine {
             gutterYPt = if (!isHorizontal) gutterPt else 0f,
             placements = placements,
             bleedPt = bleedPt,
+            bleedMethod = config.bleedMethod,
             showCropMarks = config.showCropMarks,
             showRegistrationTargets = config.showRegistrationTargets,
-            showSafeZone = config.showSafeZones
+            showSafeZone = config.showSafeZones,
+            showPageNumbers = config.showPageNumbers,
+            isHorizontalFold = !isHorizontal,
         )
     }
 
@@ -397,7 +391,7 @@ object ImpositionEngine {
         val marginRightPt = PaperSize.mmToPoints(config.marginRightMm)
         val gutterXPt = PaperSize.mmToPoints(config.gutterXMm)
         val gutterYPt = PaperSize.mmToPoints(config.gutterYMm)
-        val bleedPt = PaperSize.mmToPoints(config.bleedMm)
+        val bleedPt = PaperSize.mmToPoints(config.bleedMm.coerceAtLeast(0f))
 
         val gridCols = maxOf(1, config.gridCols)
         val gridRows = maxOf(1, config.gridRows)
@@ -452,9 +446,11 @@ object ImpositionEngine {
                             gutterYPt = gutterYPt,
                             placements = placements,
                             bleedPt = bleedPt,
+                            bleedMethod = config.bleedMethod,
                             showCropMarks = config.showCropMarks,
                             showRegistrationTargets = config.showRegistrationTargets,
-                            showSafeZone = config.showSafeZones
+                            showSafeZone = config.showSafeZones,
+                            showPageNumbers = config.showPageNumbers
                         )
                     )
                 }
@@ -511,9 +507,11 @@ object ImpositionEngine {
                             gutterYPt = gutterYPt,
                             placements = frontPlacements,
                             bleedPt = bleedPt,
+                            bleedMethod = config.bleedMethod,
                             showCropMarks = config.showCropMarks,
                             showRegistrationTargets = config.showRegistrationTargets,
-                            showSafeZone = config.showSafeZones
+                            showSafeZone = config.showSafeZones,
+                            showPageNumbers = config.showPageNumbers
                         )
                     )
 
@@ -559,9 +557,11 @@ object ImpositionEngine {
                             gutterYPt = gutterYPt,
                             placements = backPlacements,
                             bleedPt = bleedPt,
+                            bleedMethod = config.bleedMethod,
                             showCropMarks = config.showCropMarks,
                             showRegistrationTargets = config.showRegistrationTargets,
-                            showSafeZone = config.showSafeZones
+                            showSafeZone = config.showSafeZones,
+                            showPageNumbers = config.showPageNumbers
                         )
                     )
 
@@ -625,14 +625,14 @@ object ImpositionEngine {
         val marginBottomPt = PaperSize.mmToPoints(config.marginBottomMm)
         val marginLeftPt = PaperSize.mmToPoints(config.marginLeftMm)
         val marginRightPt = PaperSize.mmToPoints(config.marginRightMm)
-        val bleedPt = PaperSize.mmToPoints(config.bleedMm)
+        val bleedPt = PaperSize.mmToPoints(config.bleedMm.coerceAtLeast(0f))
 
         val availW = sheetWidth - marginLeftPt - marginRightPt
         val availH = sheetHeight - marginTopPt - marginBottomPt
 
         val crop = config.cropBox
-        val effectiveSourceWidth = sourceWidthPt * (1f - crop.leftPct - crop.rightPct)
-        val effectiveSourceHeight = sourceHeightPt * (1f - crop.topPct - crop.bottomPct)
+        val effectiveSourceWidth = (sourceWidthPt * (1f - crop.leftPct.coerceIn(0f, 0.99f) - crop.rightPct.coerceIn(0f, 0.99f))).coerceAtLeast(1f)
+        val effectiveSourceHeight = (sourceHeightPt * (1f - crop.topPct.coerceIn(0f, 0.99f) - crop.bottomPct.coerceIn(0f, 0.99f))).coerceAtLeast(1f)
 
         val transform = calculatePlacementTransform(
             sourceWidth = effectiveSourceWidth,
@@ -670,9 +670,11 @@ object ImpositionEngine {
                         )
                     ),
                     bleedPt = bleedPt,
+                    bleedMethod = config.bleedMethod,
                     showCropMarks = config.showCropMarks,
                     showRegistrationTargets = config.showRegistrationTargets,
-                    showSafeZone = config.showSafeZones
+                    showSafeZone = config.showSafeZones,
+                    showPageNumbers = config.showPageNumbers
                 )
             )
         }
@@ -690,7 +692,7 @@ object ImpositionEngine {
         sourceHeightPt: Float,
         config: ImpositionConfig
     ): List<SheetLayout> {
-        val bleedPt = PaperSize.mmToPoints(config.bleedMm)
+        val bleedPt = PaperSize.mmToPoints(config.bleedMm.coerceAtLeast(0f))
         val markMarginPt = PaperSize.mmToPoints(15f)
 
         val sheetWidth = sourceWidthPt + (bleedPt + markMarginPt) * 2f
@@ -723,9 +725,11 @@ object ImpositionEngine {
                         )
                     ),
                     bleedPt = bleedPt,
+                    bleedMethod = config.bleedMethod,
                     showCropMarks = config.showCropMarks,
                     showRegistrationTargets = config.showRegistrationTargets,
-                    showSafeZone = config.showSafeZones
+                    showSafeZone = config.showSafeZones,
+                    showPageNumbers = config.showPageNumbers
                 )
             )
         }
@@ -775,7 +779,7 @@ object ImpositionEngine {
                         val px = marginLeftPt + col * cellWidth
                         val py = marginTopPt
 
-                        val transform = calculatePlacementTransform(sourceWidthPt, sourceHeightPt, cellWidth, cellHeight, FitMode.FIT)
+                        val transform = calculatePlacementTransform(sourceWidthPt, sourceHeightPt, cellWidth, cellHeight, config.fitMode)
 
                         placements.add(
                             PagePlacement(
@@ -797,7 +801,7 @@ object ImpositionEngine {
                         val px = marginLeftPt + col * cellWidth
                         val py = marginTopPt + cellHeight
 
-                        val transform = calculatePlacementTransform(sourceWidthPt, sourceHeightPt, cellWidth, cellHeight, FitMode.FIT)
+                        val transform = calculatePlacementTransform(sourceWidthPt, sourceHeightPt, cellWidth, cellHeight, config.fitMode)
 
                         placements.add(
                             PagePlacement(
@@ -823,10 +827,13 @@ object ImpositionEngine {
                             marginLeftPt = marginLeftPt,
                             marginRightPt = marginRightPt,
                             placements = placements,
-                            bleedPt = PaperSize.mmToPoints(config.bleedMm),
-                            showCropMarks = true,
-                            showRegistrationTargets = false,
-                            showSafeZone = true
+                            bleedPt = PaperSize.mmToPoints(config.bleedMm.coerceAtLeast(0f)),
+                            bleedMethod = config.bleedMethod,
+                            showCropMarks = config.showCropMarks,
+                            showRegistrationTargets = config.showRegistrationTargets,
+                            showSafeZone = config.showSafeZones,
+                            showPageNumbers = config.showPageNumbers,
+                            isMiniZine8Page = true,
                         )
                     )
                 }

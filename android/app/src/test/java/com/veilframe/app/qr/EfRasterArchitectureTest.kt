@@ -22,8 +22,8 @@ import org.robolectric.annotation.GraphicsMode
  * Unit and differential tests verifying the EFQRCode 7.0.3 rasterization architecture:
  * 1. [EfRasterProfile] contract and [EfRasterBackend] / [SkiaEfRasterBackend] primitives.
  * 2. [EfImagePreprocessor] delegation to [EfRasterBackend].
- * 3. Prevention of second rasterization in [ImageFillRenderer] (DISCOVERY.txt Section 9).
- * 4. Verification that dither is disabled across parity paths (DISCOVERY.txt Section 10).
+ * 3. Prevention of second rasterization in [ImageFillRenderer] (docs/audits/DISCOVERY.txt Section 9).
+ * 4. Verification that dither is disabled across parity paths (docs/audits/DISCOVERY.txt Section 10).
  * 5. [PixelComparator] and [RasterBuffer] differential measurement engine.
  */
 @RunWith(RobolectricTestRunner::class)

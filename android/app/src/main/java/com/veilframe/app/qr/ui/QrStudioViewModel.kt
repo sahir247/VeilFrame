@@ -64,11 +64,15 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val exportProgress: Float? = null,
         val saveResult: String? = null,
         val lastSavedUri: Uri? = null,
+        // Tracks draft edits independently from transient saveResult toast messages (Audit #14).
+        val draftRevision: Long = 0L,
+        val exportedRevision: Long? = null,
         val errorMessage: String? = null,
         val repairNotice: String? = null,
 
         // Complete Structured Form State (Hydrated on Fragment restoration)
         val activePresetId: Int = com.veilframe.app.R.id.chip_preset_text,
+        val plainTextDraft: String = "",
         val wifiSsid: String = "",
         val wifiPassword: String = "",
         val wifiSecurityPos: Int = 0,
@@ -159,6 +163,13 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val resampleRngMode: RngMode = RngMode.SYSTEM_UNSEEDED,
         val resampleDitherMode: ResampleDitherMode = ResampleDitherMode.FLOYD_STEINBERG,
         val resampleMinVersion: Int = 6,
+        val resampleColoredDither: Boolean = false,
+        val asciiEnabled: Boolean = false,
+        val asciiImage: Boolean = false,
+        val asciiGlyph: AsciiGlyph = AsciiGlyph.LETTER,
+        val asciiSize: Int = 2048,
+        val standardSize: Int = 512,
+        val asciiProtection: AsciiProtection = AsciiProtection.AUTO,
         val backdropColor: Int? = null,
         val backdropCornerRadius: Float = 0.0f,
         val backdropImage: Bitmap? = null,
@@ -195,11 +206,38 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val isScanDetailsExpanded: Boolean = false,
         val isLowLight: Boolean = false
     ) {
+        val isAscii: Boolean get() = style == QrStyle.IMAGE_RESAMPLE && asciiEnabled
+        val isAsciiSymbols: Boolean get() = isAscii && !asciiImage
+        val isAsciiImage: Boolean get() = isAscii && asciiImage
         val isLoading: Boolean get() = isRenderingPreview || isExporting
+
+        fun hasUnsavedDraft(hasMedia: Boolean): Boolean {
+            if (exportedRevision == draftRevision) return false
+            return hasMedia || listOf(
+                content, plainTextDraft, wifiSsid, wifiPassword, vcardFirst, vcardLast,
+                vcardPhone, vcardEmail, vcardOrg, vcardUrl, emailRecipient, emailSubject,
+                emailBody, smsPhone, smsBody, upiVpa, upiAmount, upiPayeeName, upiNote,
+            ).any { it.isNotBlank() }
+        }
     }
 
+    // In-memory only: allow changing animation frame limits after recreation.
+    internal var animatedSourceUri: Uri? = null
+    internal var animatedLogoUri: Uri? = null
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
+
+    // Only user changes go through this path. Recomposition, preview completion,
+    // export feedback and UI-only toggles leave the draft identity unchanged.
+    private fun editDraft(change: (UiState) -> UiState) {
+        _state.update { current ->
+            val changed = change(current)
+            if (changed == current) current else changed.copy(
+                draftRevision = current.draftRevision + 1L,
+                exportedRevision = current.exportedRevision,
+            )
+        }
+    }
 
     internal var generateJob: Job? = null
     internal var exportJob: Job? = null
@@ -317,8 +355,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 block()
             } finally {
-                _state.value = _state.value.copy(isExporting = false)
-                activeExportCount.decrementAndGet()
+                val remaining=activeExportCount.decrementAndGet()
+                check(remaining>=0) { "Unbalanced QR export ownership" }
+                _state.value = _state.value.copy(isExporting = remaining>0)
                 drainSupersededBitmaps()
             }
         }
@@ -345,6 +384,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun resolveEffectiveQuietZone(): Int {
         val s = _state.value
         if (s.quietZoneChoice != null) return s.quietZoneChoice
+        if (s.isAscii) return 4
         return when (s.generationMode) {
             GenerationMode.PARITY_EF -> 1
             GenerationMode.SAFE -> 4
@@ -353,21 +393,40 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateContent(text: String) {
-        _state.value = _state.value.copy(content = text, repairNotice = null)
+        val current = _state.value
+        editDraft {
+            current.copy(
+                content = text,
+                repairNotice = null,
+                plainTextDraft = if (current.activePresetId == com.veilframe.app.R.id.chip_preset_text) text else current.plainTextDraft,
+            )
+        }
         regenerate(debounceMs = 250)
     }
 
     fun updateGeometryPolicy(policy: com.veilframe.app.qr.model.QrGeometryPolicy) {
-        _state.value = _state.value.copy(geometryPolicy = policy)
+        editDraft { it.copy(geometryPolicy = policy) }
         regenerate(debounceMs = 0)
     }
 
     fun updateGenerationMode(mode: GenerationMode) {
-        _state.value = _state.value.copy(generationMode = mode)
+        editDraft { it.copy(generationMode = mode) }
         regenerate(debounceMs = 0)
     }
 
-    fun updateStyle(style: QrStyle) {
+    fun updateAsciiProtection(level: AsciiProtection) {
+        if (_state.value.asciiProtection == level) return
+        editDraft { it.copy(asciiProtection = level, repairNotice = null) }
+        regenerate()
+    }
+
+    fun updateAsciiGlyph(glyph: AsciiGlyph) {
+        if (glyph == _state.value.asciiGlyph) return
+        editDraft { it.copy(asciiGlyph = glyph, repairNotice = null) }
+        regenerate(debounceMs = 0)
+    }
+
+    fun updateStyle(style: QrStyle, ascii: Boolean = false, image: Boolean = false) {
         val nextDef = com.veilframe.app.qr.registry.QrStyleRegistry.get(style)
         val cur = _state.value
         val updatedState = when (style) {
@@ -398,14 +457,50 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 repairNotice = null
             )
         }
-        _state.value = updatedState
+        val useAscii = ascii && style == QrStyle.IMAGE_RESAMPLE
+        val nextIsAsciiImage = useAscii && image
+        val leavingAsciiImage = cur.isAsciiImage && !nextIsAsciiImage
+        val asciiSize = if (cur.isAscii) cur.outputSize else cur.asciiSize
+        val standardSize = if (cur.isAscii) cur.standardSize else cur.outputSize
+        val retiredSource = if (leavingAsciiImage) cur.sourceImage else null
+        val retiredFrames = if (leavingAsciiImage) cur.animatedFrames else emptyList()
+        if (leavingAsciiImage) animatedSourceUri = null
+        editDraft {
+            updatedState.copy(
+                asciiEnabled = useAscii,
+                asciiImage = nextIsAsciiImage,
+                asciiSize = asciiSize,
+                standardSize = standardSize,
+                outputSize = if (useAscii) asciiSize else standardSize,
+                sourceImage = if (leavingAsciiImage) null else updatedState.sourceImage,
+                animatedFrames = if (leavingAsciiImage) emptyList() else updatedState.animatedFrames,
+                previewAnimatedFrames = if (leavingAsciiImage) emptyList() else updatedState.previewAnimatedFrames,
+            )
+        }
+        val gen = renderGeneration.get()
+        if (retiredSource != null) {
+            retireBitmap(retiredSource, gen, BitmapOwnership.USER_SUPPLIED)
+        }
+        for (frame in retiredFrames) {
+            if (frame.bitmap !== retiredSource) {
+                retireBitmap(frame.bitmap, gen, BitmapOwnership.USER_SUPPLIED)
+            }
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateMaxAnimationFrames(maxFrames: Int) {
         val clamped = maxFrames.coerceIn(12, 360)
         if (_state.value.maxAnimationFrames == clamped) return
-        _state.value = _state.value.copy(maxAnimationFrames = clamped)
+        // Q01: Immediately cap in-memory animated lists AND delays so reimport/export cannot drift.
+        editDraft { current ->
+            current.copy(
+                maxAnimationFrames = clamped,
+                animatedFrames = current.animatedFrames.take(clamped),
+                logoAnimatedFrames = current.logoAnimatedFrames.take(clamped),
+                logoFrameDelaysMs = current.logoFrameDelaysMs.take(clamped),
+            )
+        }
         if (isStyleAnimationActive(_state.value)) {
             regenerate(debounceMs = 0)
         }
@@ -413,40 +508,42 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun isStyleAnimationActive(s: UiState = _state.value): Boolean {
         val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
-        val sourceAnim = def.supportsAnimatedSource && s.animatedFrames.size > 1
+        val sourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.size > 1
         val logoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.size > 1
         return sourceAnim || logoAnim
     }
 
     fun updateOutputSize(size: Int) {
-        _state.value = _state.value.copy(outputSize = size.coerceIn(256, 4096))
+        editDraft { it.copy(outputSize = size.coerceIn(256, 4096)) }
         regenerate(debounceMs = 0)
     }
 
     fun updateErrorCorrection(choice: ErrorCorrectionChoice) {
-        _state.value = _state.value.copy(ecChoice = choice)
+        editDraft { it.copy(ecChoice = choice) }
         regenerate(debounceMs = 0)
     }
 
     fun updateForeground(color: Int) {
-        _state.value = _state.value.copy(foreground = color, repairNotice = null)
+        editDraft { it.copy(foreground = color, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun updateBackground(color: Int) {
-        _state.value = _state.value.copy(background = color, repairNotice = null)
+        editDraft { it.copy(background = color, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLogo(bmp: Bitmap?, autoRecycleSuperseded: Boolean = true) {
         val oldLogo = _state.value.logo
         val oldFrames = _state.value.logoAnimatedFrames
-        _state.value = _state.value.copy(
-            logo = bmp,
-            logoAnimatedFrames = emptyList(),
-            logoFrameDelaysMs = emptyList(),
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                logo = bmp,
+                logoAnimatedFrames = emptyList(),
+                logoFrameDelaysMs = emptyList(),
+                repairNotice = null
+            )
+        }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldLogo != null && oldLogo !== bmp) {
             retireBitmap(oldLogo, gen, BitmapOwnership.USER_SUPPLIED)
@@ -464,12 +561,14 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun removeLogo(autoRecycleSuperseded: Boolean = true) {
         val oldLogo = _state.value.logo
         val oldFrames = _state.value.logoAnimatedFrames
-        _state.value = _state.value.copy(
-            logo = null,
-            logoAnimatedFrames = emptyList(),
-            logoFrameDelaysMs = emptyList(),
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                logo = null,
+                logoAnimatedFrames = emptyList(),
+                logoFrameDelaysMs = emptyList(),
+                repairNotice = null
+            )
+        }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldLogo != null) {
             retireBitmap(oldLogo, gen, BitmapOwnership.USER_SUPPLIED)
@@ -483,13 +582,13 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateLogoFraction(fraction: Float) {
-        _state.value = _state.value.copy(logoFraction = fraction.coerceIn(0.10f, 0.33f))
+        editDraft { it.copy(logoFraction = fraction.coerceIn(0.10f, 0.33f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateBackgroundImage(bmp: Bitmap?, autoRecycleSuperseded: Boolean = true) {
         val oldBg = _state.value.backgroundImage
-        _state.value = _state.value.copy(backgroundImage = bmp, repairNotice = null)
+        editDraft { it.copy(backgroundImage = bmp, repairNotice = null) }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldBg != null && oldBg !== bmp) {
             retireBitmap(oldBg, gen, BitmapOwnership.USER_SUPPLIED)
@@ -499,7 +598,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeBackgroundImage(autoRecycleSuperseded: Boolean = true) {
         val oldBg = _state.value.backgroundImage
-        _state.value = _state.value.copy(backgroundImage = null, repairNotice = null)
+        editDraft { it.copy(backgroundImage = null, repairNotice = null) }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldBg != null) {
             retireBitmap(oldBg, gen, BitmapOwnership.USER_SUPPLIED)
@@ -508,14 +607,14 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateBackgroundImageAlpha(alpha: Float) {
-        _state.value = _state.value.copy(backgroundImageAlpha = alpha.coerceIn(0.05f, 1.0f))
+        editDraft { it.copy(backgroundImageAlpha = alpha.coerceIn(0.05f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateSourceImage(bmp: Bitmap?, autoRecycleSuperseded: Boolean = true) {
         val oldSrc = _state.value.sourceImage
         val oldFrames = _state.value.animatedFrames
-        _state.value = _state.value.copy(sourceImage = bmp, animatedFrames = emptyList(), repairNotice = null)
+        editDraft { it.copy(sourceImage = bmp, animatedFrames = emptyList(), repairNotice = null) }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldSrc != null && oldSrc !== bmp) {
             retireBitmap(oldSrc, gen, BitmapOwnership.USER_SUPPLIED)
@@ -531,21 +630,30 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateAnimatedFrames(frames: List<QrFrame>, autoRecycleSuperseded: Boolean = true) {
-        val firstBmp = frames.firstOrNull()?.bitmap
+        val cap = _state.value.maxAnimationFrames.coerceIn(12, 360)
+        val cappedFrames = frames.take(cap)
+        val firstBmp = cappedFrames.firstOrNull()?.bitmap
         val oldSrc = _state.value.sourceImage
         val oldFrames = _state.value.animatedFrames
-        _state.value = _state.value.copy(
-            sourceImage = firstBmp ?: _state.value.sourceImage,
-            animatedFrames = frames,
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                sourceImage = firstBmp ?: it.sourceImage,
+                animatedFrames = cappedFrames,
+                repairNotice = null
+            )
+        }
         val gen = renderGeneration.get()
-        if (autoRecycleSuperseded && oldSrc != null && oldSrc !== firstBmp && frames.none { it.bitmap === oldSrc }) {
+        if (autoRecycleSuperseded && oldSrc != null && oldSrc !== firstBmp && cappedFrames.none { it.bitmap === oldSrc }) {
             retireBitmap(oldSrc, gen, BitmapOwnership.USER_SUPPLIED)
         }
         if (autoRecycleSuperseded) {
             for (f in oldFrames) {
-                if (f.bitmap !== firstBmp && frames.none { it.bitmap === f.bitmap }) {
+                if (f.bitmap !== firstBmp && cappedFrames.none { it.bitmap === f.bitmap }) {
+                    retireBitmap(f.bitmap, gen, BitmapOwnership.USER_SUPPLIED)
+                }
+            }
+            for (f in frames.drop(cap)) {
+                if (cappedFrames.none { it.bitmap === f.bitmap }) {
                     retireBitmap(f.bitmap, gen, BitmapOwnership.USER_SUPPLIED)
                 }
             }
@@ -556,7 +664,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun removeSourceImage(autoRecycleSuperseded: Boolean = true) {
         val oldSrc = _state.value.sourceImage
         val oldFrames = _state.value.animatedFrames
-        _state.value = _state.value.copy(sourceImage = null, animatedFrames = emptyList(), repairNotice = null)
+        editDraft { it.copy(sourceImage = null, animatedFrames = emptyList(), repairNotice = null) }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldSrc != null) {
             retireBitmap(oldSrc, gen, BitmapOwnership.USER_SUPPLIED)
@@ -597,53 +705,55 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSourceImageScaleMode(mode: ImageScaleMode) {
-        _state.value = _state.value.copy(sourceImageScaleMode = mode)
+        editDraft { it.copy(sourceImageScaleMode = mode) }
         regenerate(debounceMs = 0)
     }
 
     fun updateSourceImageOpacity(opacity: Float) {
-        _state.value = _state.value.copy(sourceImageOpacity = opacity.coerceIn(0.05f, 1.0f))
+        editDraft { it.copy(sourceImageOpacity = opacity.coerceIn(0.05f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateSourceImageContrast(contrast: Float) {
-        _state.value = _state.value.copy(sourceImageContrast = contrast.coerceIn(-1.0f, 1.0f))
+        editDraft { it.copy(sourceImageContrast = contrast.coerceIn(-1.0f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateSourceImageExposure(exposure: Float) {
-        _state.value = _state.value.copy(sourceImageExposure = exposure.coerceIn(-1.0f, 1.0f))
+        editDraft { it.copy(sourceImageExposure = exposure.coerceIn(-1.0f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateImageAllowTransparent(enabled: Boolean) {
-        _state.value = _state.value.copy(imageAllowTransparent = enabled, repairNotice = null)
+        editDraft { it.copy(imageAllowTransparent = enabled, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun updateImageDataScale(scale: Float) {
         val clamped = maxOf(0f, scale)
-        _state.value = _state.value.copy(
-            imageDataScale = clamped,
-            dataScale = clamped.coerceIn(0.1f, 1.0f),
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                imageDataScale = clamped,
+                dataScale = clamped.coerceIn(0.1f, 1.0f),
+                repairNotice = null
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateResampleUseSourceAsBackdrop(use: Boolean) {
-        _state.value = _state.value.copy(resampleUseSourceAsBackdrop = use, repairNotice = null)
+        editDraft { it.copy(resampleUseSourceAsBackdrop = use, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun updateResampleBackdropOpacity(opacity: Float) {
-        _state.value = _state.value.copy(resampleBackdropOpacity = opacity.coerceIn(0.0f, 1.0f))
+        editDraft { it.copy(resampleBackdropOpacity = opacity.coerceIn(0.0f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateResampleBackdropImage(bmp: Bitmap?, autoRecycleSuperseded: Boolean = true) {
         val oldBmp = _state.value.resampleBackdropImage
-        _state.value = _state.value.copy(resampleBackdropImage = bmp, repairNotice = null)
+        editDraft { it.copy(resampleBackdropImage = bmp, repairNotice = null) }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldBmp != null && oldBmp !== bmp) {
             retireBitmap(oldBmp, gen, BitmapOwnership.USER_SUPPLIED)
@@ -653,7 +763,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeResampleBackdropImage(autoRecycleSuperseded: Boolean = true) {
         val oldBmp = _state.value.resampleBackdropImage
-        _state.value = _state.value.copy(resampleBackdropImage = null, repairNotice = null)
+        editDraft { it.copy(resampleBackdropImage = null, repairNotice = null) }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded && oldBmp != null) {
             retireBitmap(oldBmp, gen, BitmapOwnership.USER_SUPPLIED)
@@ -662,29 +772,31 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateTimingOnlyWhite(onlyWhite: Boolean) {
-        _state.value = _state.value.copy(timingOnlyWhite = onlyWhite, repairNotice = null)
+        editDraft { it.copy(timingOnlyWhite = onlyWhite, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun updateAlignOnlyWhite(onlyWhite: Boolean) {
-        _state.value = _state.value.copy(alignOnlyWhite = onlyWhite, repairNotice = null)
+        editDraft { it.copy(alignOnlyWhite = onlyWhite, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun randomizeResampleSeed() {
         val newSeed = kotlin.random.Random.nextLong()
-        _state.value = _state.value.copy(resampleSeed = newSeed, repairNotice = null)
+        editDraft { it.copy(resampleSeed = newSeed, repairNotice = null) }
         regenerate(debounceMs = 0)
     }
 
     fun terminateSession() {
+        animatedSourceUri = null
+        animatedLogoUri = null
         val currentGen = renderGeneration.incrementAndGet()
         generateJob?.cancel()
         generateJob = null
         exportJob?.cancel()
         exportJob = null
-        activeExportCount.set(0)
-
+        // Cancel requests, not readers: their finally blocks own the
+        // count and may still be using native bitmaps during cancellation.
         val s = _state.value
         val candidates = listOfNotNull(
             s.bitmap,
@@ -711,12 +823,14 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val oldPreviewFrames = _state.value.previewAnimatedFrames
         val currentSrc = _state.value.sourceImage
         val currentBmp = _state.value.bitmap
-        _state.value = _state.value.copy(
-            animatedFrames = emptyList(),
-            logoAnimatedFrames = emptyList(),
-            previewAnimatedFrames = emptyList(),
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                animatedFrames = emptyList(),
+                logoAnimatedFrames = emptyList(),
+                previewAnimatedFrames = emptyList(),
+                repairNotice = null
+            )
+        }
         val gen = renderGeneration.get()
         if (autoRecycleSuperseded) {
             for (f in oldAnimated) {
@@ -741,10 +855,31 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     fun undoAutoRepair() {
         val snapshot = preRepairSnapshot ?: return
         preRepairSnapshot = null
-        _state.value = snapshot.copy(
-            repairNotice = "Auto-Repair undone"
-        )
-        regenerate(customDesign = snapshot.design, debounceMs = 0)
+        editDraft { current ->
+            // Restore every field AutoRepairEngine can mutate while keeping unrelated later edits.
+            current.copy(
+                ecChoice = snapshot.ecChoice,
+                foreground = snapshot.foreground,
+                background = snapshot.background,
+                quietZoneChoice = snapshot.quietZoneChoice,
+                directionalQuietZone = snapshot.directionalQuietZone,
+                fractionalQuietZone = snapshot.fractionalQuietZone,
+                useAsymmetricQuietZone = snapshot.useAsymmetricQuietZone,
+                finderStyle = snapshot.finderStyle,
+                dataScale = snapshot.dataScale,
+                imageDataScale = snapshot.imageDataScale,
+                logoFraction = snapshot.logoFraction,
+                gradientStart = snapshot.gradientStart,
+                gradientEnd = snapshot.gradientEnd,
+                gradientType = snapshot.gradientType,
+                imageDataDarkColor = snapshot.imageDataDarkColor,
+                imageDataLightColor = snapshot.imageDataLightColor,
+                imageAllowTransparent = snapshot.imageAllowTransparent,
+                dataShape = snapshot.dataShape,
+                repairNotice = "Auto-Repair undone",
+            )
+        }
+        regenerate(debounceMs = 0)
     }
 
     fun autoRepair() {
@@ -754,7 +889,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val report = s.scanabilityReport ?: return
         val currentDesign = s.design ?: return
 
-        val repairResult = AutoRepairEngine.repair(currentDesign, report, effectiveContent)
+        val repairResult = AutoRepairEngine.repair(currentDesign, report, effectiveContent, mode = s.generationMode)
         if (repairResult.changesApplied.isEmpty()) {
             _state.value = s.copy(repairNotice = "No adjustments needed")
             return
@@ -765,16 +900,34 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
         val notice = repairResult.changesApplied.joinToString("; ")
         val repaired = repairResult.repairedDesign
-        _state.value = s.copy(
-            ecChoice = repaired.correction,
-            foreground = repaired.palette.foreground,
-            background = when (val bg = repaired.background) {
-                is BackgroundStyle.Solid -> bg.color
-                else -> s.background
-            },
-            design = repaired,
-            repairNotice = notice
-        )
+        val gradientCleared = repaired.palette.gradientStart == null && repaired.palette.gradientEnd == null
+        editDraft { current ->
+            current.copy(
+                ecChoice = repaired.correction,
+                foreground = repaired.palette.foreground,
+                background = when (val bg = repaired.background) {
+                    is BackgroundStyle.Solid -> bg.color
+                    else -> current.background
+                },
+                quietZoneChoice = repaired.explicitQuietZone,
+                directionalQuietZone = repaired.directionalQuietZone,
+                fractionalQuietZone = repaired.backdropStyle.fractionalQuietZone,
+                useAsymmetricQuietZone = repaired.directionalQuietZone != null,
+                finderStyle = repaired.eyeStyle.style,
+                dataScale = repaired.moduleStyle.scale,
+                imageDataScale = repaired.imageDataScale ?: current.imageDataScale,
+                logoFraction = repaired.logo?.scaleFraction ?: current.logoFraction,
+                gradientStart = repaired.palette.gradientStart,
+                gradientEnd = repaired.palette.gradientEnd,
+                gradientType = if (gradientCleared) GradientType.NONE else current.gradientType,
+                imageDataDarkColor = repaired.dataColorDark,
+                imageDataLightColor = repaired.dataColorLight,
+                imageAllowTransparent = repaired.allowTransparent,
+                dataShape = repaired.moduleStyle.shape,
+                design = repaired,
+                repairNotice = notice,
+            )
+        }
         regenerate(customDesign = repaired, debounceMs = 0)
     }
 
@@ -814,6 +967,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         activeRenderGenerations.add(generation)
 
         generateJob?.cancel()
+        // Don't show the previous design's advice during the input debounce.
+        _state.update { it.copy(scanabilityReport = null, errorMessage = null) }
         generateJob = viewModelScope.launch(Dispatchers.Default) {
             try {
                 if (debounceMs > 0) {
@@ -862,7 +1017,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                                 )
                             )
                         } else {
-                            design
+                            renderResult.design
                         }
                         val previewOutSize = if (latestState.maxAnimationFrames > 150) {
                             minOf(design.outputSize, 256)
@@ -947,7 +1102,6 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        super.onCleared()
         terminateSession()
     }
 
@@ -959,7 +1113,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val moduleFill = when {
             s.style == QrStyle.IMAGE_RESAMPLE -> ModuleFill.IMAGE_SAMPLED
             s.style == QrStyle.IMAGE_FILL -> ModuleFill.IMAGE
-            s.gradientStart != null && s.gradientEnd != null -> ModuleFill.LINEAR_GRADIENT
+            s.gradientType != GradientType.NONE && s.gradientStart != null && s.gradientEnd != null -> ModuleFill.LINEAR_GRADIENT
             else -> ModuleFill.SOLID
         }
         val moduleShape = when (s.style) {
@@ -986,7 +1140,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 // EFQRCode parity: BASIC, D25, and IMAGE use 1.0 data-module scale (or user configured).
                 // Other styles use 0.85 as VeilFrame's default.
                 scale = when (s.style) {
-                    QrStyle.D25 -> 1.0f
+                    QrStyle.D25 -> s.dataScale
                     QrStyle.IMAGE -> s.imageDataScale
                     else -> s.dataScale
                 },
@@ -1005,7 +1159,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 gradientEnd = s.gradientEnd,
                 gradientType = s.gradientType
             ),
-            background = if (s.backgroundImage != null) {
+            background = if (!s.isAscii && def.supportsBackgroundImage && s.backgroundImage != null) {
                 BackgroundStyle.Image(s.backgroundImage, s.backgroundImageAlpha)
             } else {
                 BackgroundStyle.Solid(s.background)
@@ -1110,7 +1264,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             quietZoneModules = s.quietZoneChoice ?: s.geometryPolicy.defaultQuietZoneModules(s.style),
             explicitQuietZone = s.quietZoneChoice,
             outputSize = effectiveSize,
-            backgroundImage = s.backgroundImage,
+            backgroundImage = if (!s.isAscii && def.supportsBackgroundImage) s.backgroundImage else null,
             backgroundImageAlpha = s.backgroundImageAlpha,
             imageFillMode = def.imageFillMode,
             style = s.style,
@@ -1138,10 +1292,11 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             imageFillMaskColor = s.imageFillMaskColor,
             randomRectColor = s.randomRectColor ?: (if (s.style == QrStyle.RANDOM_RECTANGLE && s.foreground == Color.BLACK) 0xFF14AA3C.toInt() else s.foreground),
             imageSource = ImageSourceStyle(
-                source = if (s.animatedFrames.size > 1) {
+                source = if (s.isAsciiSymbols || !def.supportsSourceImage) null else if (s.animatedFrames.size > 1) {
+                    val capped = s.animatedFrames.take(s.maxAnimationFrames)
                     ImageSource.Animated(
-                        frames = s.animatedFrames.map { it.bitmap },
-                        delaysMs = s.animatedFrames.map { it.durationMs }
+                        frames = capped.map { it.bitmap },
+                        delaysMs = capped.map { it.durationMs }
                     )
                 } else if (s.sourceImage != null) {
                     ImageSource.Memory(s.sourceImage)
@@ -1154,27 +1309,35 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             ),
             imageColorStrategy = s.imageColorStrategy,
             backgroundLayer = BackgroundLayer(
-                enabled = s.backgroundImage != null,
+                enabled = !s.isAscii && def.supportsBackgroundImage && s.backgroundImage != null,
                 color = s.background,
-                bitmap = s.backgroundImage,
+                bitmap = if (!s.isAscii && def.supportsBackgroundImage) s.backgroundImage else null,
                 opacity = s.backgroundImageAlpha
             ),
             resampleStyle = ResampleStyle(
                 seed = s.resampleSeed,
-                backdropBitmap = s.resampleBackdropImage,
-                useSourceAsBackdrop = s.resampleUseSourceAsBackdrop,
+                backdropBitmap = if (s.style == QrStyle.IMAGE_RESAMPLE && !s.isAscii) s.resampleBackdropImage else null,
+                useSourceAsBackdrop = s.style == QrStyle.IMAGE_RESAMPLE && !s.isAscii && s.resampleUseSourceAsBackdrop,
                 backdropOpacity = s.resampleBackdropOpacity,
                 backdropScaleMode = s.resampleBackdropScaleMode,
                 backdropTint = s.resampleBackdropTint,
                 backdropCornerRadius = s.resampleBackdropCornerRadius,
                 rngMode = s.resampleRngMode,
                 ditherMode = s.resampleDitherMode,
-                minVersion = s.resampleMinVersion
+                minVersion = s.resampleMinVersion,
+                asciiProtection = s.asciiProtection.takeIf { s.isAsciiImage },
+                asciiGlyph = s.asciiGlyph.takeIf { s.isAsciiSymbols },
+                coloredDither = !s.isAscii && s.resampleColoredDither
             ),
             backdropStyle = BackdropStyle(
                 color = s.backdropColor,
                 cornerRadius = s.backdropCornerRadius,
-                image = s.backdropImage ?: s.resampleBackdropImage ?: s.backgroundImage,
+                // Keep resample/ASCII images strictly scoped to their own style so they never bleed behind other styles.
+                image = when {
+                    s.isAscii || !def.supportsBackdropCard -> null
+                    s.style == QrStyle.IMAGE_RESAMPLE -> s.backdropImage ?: s.resampleBackdropImage
+                    else -> s.backdropImage
+                },
                 imageAlpha = s.backdropImageAlpha,
                 imageScaleMode = s.backdropImageScaleMode,
                 fractionalQuietZone = s.fractionalQuietZone
@@ -1190,82 +1353,139 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     // --- Structured Form State Updaters ---
 
     fun updateActivePreset(presetId: Int) {
-        _state.value = _state.value.copy(activePresetId = presetId)
+        editDraft { it.copy(activePresetId = presetId) }
+    }
+
+    /**
+     * Resets style, colors, and geometry back to defaults while keeping user content,
+     * structured form fields, and picked media/animation frames (Audit #04).
+     */
+    fun resetAppearance() {
+        val cur = _state.value
+        val fresh = UiState(
+            content = cur.content,
+            activePresetId = cur.activePresetId,
+            plainTextDraft = cur.plainTextDraft,
+            wifiSsid = cur.wifiSsid,
+            wifiPassword = cur.wifiPassword,
+            wifiSecurityPos = cur.wifiSecurityPos,
+            wifiHidden = cur.wifiHidden,
+            vcardFirst = cur.vcardFirst,
+            vcardLast = cur.vcardLast,
+            vcardPhone = cur.vcardPhone,
+            vcardEmail = cur.vcardEmail,
+            vcardOrg = cur.vcardOrg,
+            vcardUrl = cur.vcardUrl,
+            emailRecipient = cur.emailRecipient,
+            emailSubject = cur.emailSubject,
+            emailBody = cur.emailBody,
+            smsPhone = cur.smsPhone,
+            smsBody = cur.smsBody,
+            upiVpa = cur.upiVpa,
+            upiAmount = cur.upiAmount,
+            upiPayeeName = cur.upiPayeeName,
+            upiNote = cur.upiNote,
+            logo = cur.logo,
+            sourceImage = cur.sourceImage,
+            backgroundImage = cur.backgroundImage,
+            backdropImage = cur.backdropImage,
+            resampleBackdropImage = cur.resampleBackdropImage,
+            animatedFrames = cur.animatedFrames,
+            logoAnimatedFrames = cur.logoAnimatedFrames,
+            logoFrameDelaysMs = cur.logoFrameDelaysMs,
+            maxAnimationFrames = cur.maxAnimationFrames,
+            draftRevision = cur.draftRevision + 1L,
+            exportedRevision = null,
+        )
+        _state.value = fresh
+        preRepairSnapshot = null
+        regenerate(debounceMs = 0)
     }
 
     fun updateWifiForm(ssid: String, pass: String, secPos: Int, hidden: Boolean) {
-        _state.value = _state.value.copy(
-            wifiSsid = ssid,
-            wifiPassword = pass,
-            wifiSecurityPos = secPos,
-            wifiHidden = hidden
-        )
+        val cur = _state.value
+        editDraft {
+            cur.copy(
+                wifiSsid = ssid,
+                wifiPassword = pass,
+                wifiSecurityPos = secPos,
+                wifiHidden = hidden,
+            )
+        }
     }
 
     fun updateVcardForm(first: String, last: String, phone: String, email: String, org: String, url: String = "") {
-        _state.value = _state.value.copy(
-            vcardFirst = first,
-            vcardLast = last,
-            vcardPhone = phone,
-            vcardEmail = email,
-            vcardOrg = org,
-            vcardUrl = url
-        )
+        editDraft {
+            it.copy(
+                vcardFirst = first,
+                vcardLast = last,
+                vcardPhone = phone,
+                vcardEmail = email,
+                vcardOrg = org,
+                vcardUrl = url
+            )
+        }
     }
 
     fun updateEmailForm(recipient: String, subject: String, body: String) {
-        _state.value = _state.value.copy(
-            emailRecipient = recipient,
-            emailSubject = subject,
-            emailBody = body
-        )
+        editDraft {
+            it.copy(
+                emailRecipient = recipient,
+                emailSubject = subject,
+                emailBody = body
+            )
+        }
     }
 
     fun updateSmsForm(phone: String, body: String) {
-        _state.value = _state.value.copy(
-            smsPhone = phone,
-            smsBody = body
-        )
+        editDraft {
+            it.copy(
+                smsPhone = phone,
+                smsBody = body
+            )
+        }
     }
 
     fun updateUpiForm(vpa: String, amount: String, payeeName: String = "", note: String = "") {
-        _state.value = _state.value.copy(
-            upiVpa = vpa,
-            upiAmount = amount,
-            upiPayeeName = payeeName,
-            upiNote = note
-        )
+        editDraft {
+            it.copy(
+                upiVpa = vpa,
+                upiAmount = amount,
+                upiPayeeName = payeeName,
+                upiNote = note
+            )
+        }
     }
 
     // --- Style-Specific Updaters ---
 
     fun updateD25Depth(depth: Float) {
-        _state.value = _state.value.copy(d25Depth = depth.coerceIn(0.2f, 2.0f))
+        editDraft { it.copy(d25Depth = depth.coerceIn(0.2f, 2.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateD25PositionDepth(posDepth: Float) {
-        _state.value = _state.value.copy(d25PositionDepth = posDepth.coerceIn(0.2f, 2.0f))
+        editDraft { it.copy(d25PositionDepth = posDepth.coerceIn(0.2f, 2.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateD25Angle(angle: Float) {
-        _state.value = _state.value.copy(d25Angle = angle.coerceIn(0f, 90f))
+        editDraft { it.copy(d25Angle = angle.coerceIn(0f, 90f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateD25Colors(leftColor: Int, rightColor: Int) {
-        _state.value = _state.value.copy(d25LeftColor = leftColor, d25RightColor = rightColor)
+        editDraft { it.copy(d25LeftColor = leftColor, d25RightColor = rightColor) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLineDirection(direction: LineDirection) {
-        _state.value = _state.value.copy(lineDirection = direction)
+        editDraft { it.copy(lineDirection = direction) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLineThickness(thickness: Float) {
-        _state.update { it.copy(lineThickness = thickness.coerceIn(0.1f, 1.0f)) }
+        editDraft { it.copy(lineThickness = thickness.coerceIn(0.1f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
@@ -1276,355 +1496,387 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             currentFinder
         }
-        _state.value = _state.value.copy(
-            lineVariant = variant,
-            finderStyle = updatedFinder
-        )
+        editDraft {
+            it.copy(
+                lineVariant = variant,
+                finderStyle = updatedFinder
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateLineLengthFraction(fraction: Float) {
-        _state.value = _state.value.copy(lineLengthFraction = fraction.coerceIn(0.1f, 1.0f))
+        editDraft { it.copy(lineLengthFraction = fraction.coerceIn(0.1f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateLineTopology(accentRings: Boolean, circuitBridges: Boolean) {
-        _state.value = _state.value.copy(lineAccentRings = accentRings, lineCircuitBridges = circuitBridges)
+        editDraft { it.copy(lineAccentRings = accentRings, lineCircuitBridges = circuitBridges) }
         regenerate(debounceMs = 0)
     }
 
     fun updateDsjSizes(lineSize: Float, xSize: Float) {
-        _state.value = _state.value.copy(
-            dsjLineSize = lineSize.coerceIn(0.1f, 1.0f),
-            dsjXSize = xSize.coerceIn(0.1f, 1.0f)
-        )
+        editDraft {
+            it.copy(
+                dsjLineSize = lineSize.coerceIn(0.1f, 1.0f),
+                dsjXSize = xSize.coerceIn(0.1f, 1.0f)
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateDsjLineSize(lineSize: Float) {
-        _state.value = _state.value.copy(dsjLineSize = lineSize.coerceIn(0.1f, 1.0f))
+        editDraft { it.copy(dsjLineSize = lineSize.coerceIn(0.1f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateDsjXSize(xSize: Float) {
-        _state.value = _state.value.copy(dsjXSize = xSize.coerceIn(0.1f, 1.0f))
+        editDraft { it.copy(dsjXSize = xSize.coerceIn(0.1f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateDsjColors(hColor: Int, vColor: Int, xColor: Int) {
-        _state.value = _state.value.copy(
-            dsjHorizontalColor = hColor,
-            dsjVerticalColor = vColor,
-            dsjXColor = xColor
-        )
+        editDraft {
+            it.copy(
+                dsjHorizontalColor = hColor,
+                dsjVerticalColor = vColor,
+                dsjXColor = xColor
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun randomizeRandomRectSeed() {
         val newSeed = kotlin.random.Random.nextLong()
-        _state.value = _state.value.copy(randomRectSeed = newSeed)
+        editDraft { it.copy(randomRectSeed = newSeed) }
         regenerate(debounceMs = 0)
     }
 
     fun updateRandomJitter(scale: Float, offset: Float, color: Float = 0.1f) {
-        _state.value = _state.value.copy(
-            randomJitterScale = scale.coerceIn(0f, 1f),
-            randomJitterOffset = offset.coerceIn(0f, 1f),
-            randomJitterColor = color.coerceIn(0f, 1f)
-        )
+        editDraft {
+            it.copy(
+                randomJitterScale = scale.coerceIn(0f, 1f),
+                randomJitterOffset = offset.coerceIn(0f, 1f),
+                randomJitterColor = color.coerceIn(0f, 1f)
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateBubbleCluster(ambient: Boolean, density: Float) {
-        _state.value = _state.value.copy(
-            bubbleAmbient = ambient,
-            bubbleDensity = density.coerceIn(0f, 1f)
-        )
+        editDraft {
+            it.copy(
+                bubbleAmbient = ambient,
+                bubbleDensity = density.coerceIn(0f, 1f)
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateVeilFunction(type: VeilFunctionType, dataStyle: VeilFunctionDataStyle) {
-        _state.value = _state.value.copy(veilFunctionType = type, veilFunctionDataStyle = dataStyle)
+        editDraft { it.copy(veilFunctionType = type, veilFunctionDataStyle = dataStyle) }
         regenerate(debounceMs = 0)
     }
 
     fun updateParamFunction(type: FunctionType) {
-        _state.value = _state.value.copy(paramFunctionType = type)
+        editDraft { it.copy(paramFunctionType = type) }
         regenerate(debounceMs = 0)
     }
 
     fun updateConnectedLineThickness(thickness: Float) {
-        _state.value = _state.value.copy(connectedLineThickness = thickness.coerceIn(0.05f, 1.0f))
+        editDraft { it.copy(connectedLineThickness = thickness.coerceIn(0.05f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun isSourcePhotoRequired(style: QrStyle, sourceImage: Bitmap?): Boolean {
-        return QrStyleRegistry.get(style).requiresSourceImage && sourceImage == null
+        return QrStyleRegistry.get(style).requiresSourceImage && sourceImage == null &&
+            !(style == QrStyle.IMAGE_RESAMPLE && _state.value.isAsciiSymbols)
     }
 
     fun updateGradient(start: Int?, end: Int?, type: GradientType = GradientType.LINEAR) {
-        _state.value = _state.value.copy(gradientStart = start, gradientEnd = end, gradientType = type)
+        editDraft { it.copy(gradientStart = start, gradientEnd = end, gradientType = type) }
         regenerate(debounceMs = 0)
     }
 
     fun updateDirectionalQuietZone(insets: DirectionalInsets?) {
-        _state.value = _state.value.copy(directionalQuietZone = insets)
+        editDraft { it.copy(directionalQuietZone = insets) }
         regenerate(debounceMs = 0)
     }
 
     fun updateQuietZone(modules: Int?) {
-        _state.value = _state.value.copy(quietZoneChoice = modules)
+        editDraft { it.copy(quietZoneChoice = modules) }
         regenerate(debounceMs = 0)
     }
 
     // --- Geometry & Module Shape / Scale Updaters ---
 
     fun updateDataShape(shape: ModuleShape) {
-        _state.value = _state.value.copy(dataShape = shape)
+        editDraft { it.copy(dataShape = shape) }
         regenerate(debounceMs = 0)
     }
 
     fun updateDataScale(scale: Float) {
         val clamped = scale.coerceIn(0.1f, 1.0f)
-        _state.value = _state.value.copy(
-            dataScale = clamped,
-            imageDataScale = clamped
-        )
+        editDraft {
+            it.copy(
+                dataScale = clamped,
+                imageDataScale = clamped
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateFinderStyle(style: FinderStyle) {
-        _state.value = _state.value.copy(finderStyle = style)
+        editDraft { it.copy(finderStyle = style) }
         regenerate(debounceMs = 0)
     }
 
     fun updateFinderColors(outer: Int?, inner: Int?) {
-        _state.value = _state.value.copy(finderOuterColor = outer, finderInnerColor = inner)
+        editDraft { it.copy(finderOuterColor = outer, finderInnerColor = inner) }
         regenerate(debounceMs = 0)
     }
 
     fun updateTimingShape(shape: ModuleShape) {
-        _state.value = _state.value.copy(timingShape = shape)
+        editDraft { it.copy(timingShape = shape) }
         regenerate(debounceMs = 0)
     }
 
     fun updateTimingColor(color: Int?) {
-        _state.value = _state.value.copy(timingColor = color)
+        editDraft { it.copy(timingColor = color) }
         regenerate(debounceMs = 0)
     }
 
     fun updatePositionSize(size: Float) {
         val nonNegative = maxOf(0f, size)
-        _state.value = _state.value.copy(
-            positionSize = nonNegative,
-            imagePositionSize = nonNegative
-        )
+        editDraft {
+            it.copy(
+                positionSize = nonNegative,
+                imagePositionSize = nonNegative
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateTimingSize(size: Float) {
         val nonNegative = maxOf(0f, size)
-        _state.value = _state.value.copy(
-            timingSize = nonNegative,
-            imageTimingSize = nonNegative
-        )
+        editDraft {
+            it.copy(
+                timingSize = nonNegative,
+                imageTimingSize = nonNegative
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateAlignSize(size: Float) {
         val nonNegative = maxOf(0f, size)
-        _state.value = _state.value.copy(
-            alignSize = nonNegative,
-            imageAlignSize = nonNegative
-        )
+        editDraft {
+            it.copy(
+                alignSize = nonNegative,
+                imageAlignSize = nonNegative
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateResampleDataColor(color: Int?) {
-        _state.value = _state.value.copy(resampleDataColor = color)
+        editDraft { it.copy(resampleDataColor = color) }
         regenerate(debounceMs = 0)
     }
 
     fun updateAsymmetricQuietZone(enabled: Boolean, left: Float = 4f, top: Float = 4f, right: Float = 4f, bottom: Float = 4f) {
         if (!enabled) {
-            _state.value = _state.value.copy(
-                useAsymmetricQuietZone = false,
-                directionalQuietZone = null,
-                fractionalQuietZone = null
-            )
+            editDraft {
+                it.copy(
+                    useAsymmetricQuietZone = false,
+                    directionalQuietZone = null,
+                    fractionalQuietZone = null
+                )
+            }
         } else {
-            _state.value = _state.value.copy(
-                useAsymmetricQuietZone = true,
-                quietZoneLeft = left,
-                quietZoneTop = top,
-                quietZoneRight = right,
-                quietZoneBottom = bottom,
-                directionalQuietZone = DirectionalInsets(left, top, right, bottom),
-                fractionalQuietZone = null
-            )
+            editDraft {
+                it.copy(
+                    useAsymmetricQuietZone = true,
+                    quietZoneLeft = left,
+                    quietZoneTop = top,
+                    quietZoneRight = right,
+                    quietZoneBottom = bottom,
+                    directionalQuietZone = DirectionalInsets(left, top, right, bottom),
+                    fractionalQuietZone = null
+                )
+            }
         }
         regenerate(debounceMs = 120)
     }
 
     fun updateLogoAnimatedFrames(frames: List<Bitmap>, delays: List<Int> = emptyList()) {
-        _state.value = _state.value.copy(
-            logo = frames.firstOrNull(),
-            logoAnimatedFrames = frames,
-            logoFrameDelaysMs = delays,
-            repairNotice = null
-        )
+        val previous = _state.value
+        val cap = previous.maxAnimationFrames.coerceIn(12, 360)
+        val cappedFrames = frames.take(cap)
+        val cappedDelays = delays.take(cappedFrames.size)
+        editDraft {
+            previous.copy(
+                logo = cappedFrames.firstOrNull(),
+                logoAnimatedFrames = cappedFrames,
+                logoFrameDelaysMs = cappedDelays,
+                repairNotice = null
+            )
+        }
+        val generation = renderGeneration.get()
+        (listOfNotNull(previous.logo) + previous.logoAnimatedFrames).distinct().forEach { old ->
+            if (cappedFrames.none { it === old }) retireBitmap(old, generation, BitmapOwnership.USER_SUPPLIED)
+        }
         regenerate(debounceMs = 0)
     }
 
-    fun saveJpeg() {
-        val content = _state.value.content
+    // Strict verification belongs to the requested output, which may differ in
+    // resolution or even content from the preview now on screen.
+    private fun reportExportFailure(revision: Long, failure: QrError, action: String) {
+        _state.update { current ->
+            val message = when {
+                current.draftRevision != revision ->
+                    "The previous QR could not be exported. The current design has changed."
+                failure is QrError.Validation.ScanabilityFailed -> "Export rejected: ${failure.reason}"
+                else -> "$action failed: ${failure.description}"
+            }
+            current.copy(saveResult = message, lastSavedUri = null)
+        }
+    }
+
+    fun saveJpeg() = saveStatic(QrOutputFormat.Jpeg(95))
+
+    fun saveToGallery() = saveStatic(QrOutputFormat.Png)
+
+    fun savePdf() = saveStatic(QrOutputFormat.Pdf())
+
+    private fun saveStatic(format: QrOutputFormat) {
+        val requested = _state.value
+        val content = requested.content
         if (content.isBlank()) {
-            _state.value = _state.value.copy(
-                saveResult = "Content is required to export QR code",
-                isExporting = false
-            )
+            _state.update { it.copy(saveResult = "Content is required to export QR code", isExporting = false) }
             return
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
+            val design = buildDesignFromState(requested, isPreview = false)
+            val result = withContext(Dispatchers.Default) {
+                val materialized = ImageSourceLoader.materializeDesign(getApplication(), design)
+                QrExporter.saveStatic(getApplication(), content, materialized, requested.generationMode, format)
             }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "Save failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
+            when (result) {
+                is QrOutputResult.Success -> {
+                    val message = when (format) {
+                        is QrOutputFormat.Pdf -> "Printable PDF saved to Downloads"
+                        else -> {
+                            val type = if (format is QrOutputFormat.Jpeg) "JPEG" else "PNG"
+                            "$type saved to Gallery (${design.outputSize}x${design.outputSize})"
+                        }
+                    }
+                    _state.update { it.copy(
+                        saveResult = message,
+                        lastSavedUri = result.value,
+                        exportedRevision = requested.draftRevision,
+                    ) }
                 }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "Save failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
+                is QrOutputResult.Failure -> reportExportFailure(
+                    requested.draftRevision, result.error, if (format is QrOutputFormat.Pdf) "PDF export" else "Save"
                 )
-                return@launchExportJob
-            }
-            try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
-                    _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Exported anyway.",
-                        scanabilityReport = report
-                    )
-                }
-                val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.saveBitmapTyped(getApplication(), bmp, Bitmap.CompressFormat.JPEG, 95)
-                }
-                when (exportResult) {
-                    is QrOutputResult.Success -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "JPEG saved to Gallery (${exportDesign.outputSize}x${exportDesign.outputSize})",
-                            lastSavedUri = exportResult.value
-                        )
-                    }
-                    is QrOutputResult.Failure -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "Save failed: ${exportResult.error.description}",
-                            lastSavedUri = null
-                        )
-                    }
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
             }
         }
     }
 
     fun updateAlignShape(shape: ModuleShape) {
-        _state.value = _state.value.copy(alignShape = shape)
+        editDraft { it.copy(alignShape = shape) }
         regenerate(debounceMs = 0)
     }
 
     fun updateAlignmentColor(color: Int?) {
-        _state.value = _state.value.copy(alignmentColor = color)
+        editDraft { it.copy(alignmentColor = color) }
         regenerate(debounceMs = 0)
     }
 
     // --- Style Colors & Parameter Updaters ---
 
     fun updateBubbleColors(outline: Int?, center: Int?, position: Int?) {
-        _state.value = _state.value.copy(
-            bubbleOutlineColor = outline,
-            bubbleCenterColor = center,
-            bubblePositionColor = position
-        )
+        editDraft {
+            it.copy(
+                bubbleOutlineColor = outline,
+                bubbleCenterColor = center,
+                bubblePositionColor = position
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateD25TopColor(color: Int?) {
-        _state.value = _state.value.copy(d25TopColor = color)
+        editDraft { it.copy(d25TopColor = color) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLineColors(lineColor: Int?, hColor: Int? = null, vColor: Int? = null) {
-        _state.value = _state.value.copy(
-            lineColor = lineColor,
-            lineHorizontalColor = hColor,
-            lineVerticalColor = vColor
-        )
+        editDraft {
+            it.copy(
+                lineColor = lineColor,
+                lineHorizontalColor = hColor,
+                lineVerticalColor = vColor
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateLineAccentRings(enabled: Boolean) {
-        _state.value = _state.value.copy(lineAccentRings = enabled)
+        editDraft { it.copy(lineAccentRings = enabled) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLineCircuitBridges(enabled: Boolean) {
-        _state.value = _state.value.copy(lineCircuitBridges = enabled)
+        editDraft { it.copy(lineCircuitBridges = enabled) }
         regenerate(debounceMs = 0)
     }
 
     fun updateRandomRectColor(color: Int?) {
-        _state.value = _state.value.copy(randomRectColor = color)
+        editDraft { it.copy(randomRectColor = color) }
         regenerate(debounceMs = 0)
     }
 
     fun updateRandomRectSeed(seed: Long) {
-        _state.value = _state.value.copy(randomRectSeed = seed)
+        editDraft { it.copy(randomRectSeed = seed) }
         regenerate(debounceMs = 0)
     }
 
     fun updateRandomJitterColor(color: Float) {
-        _state.value = _state.value.copy(randomJitterColor = color.coerceIn(0f, 1f))
+        editDraft { it.copy(randomJitterColor = color.coerceIn(0f, 1f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateVeilFunctionDataStyle(dataStyle: VeilFunctionDataStyle) {
-        _state.value = _state.value.copy(veilFunctionDataStyle = dataStyle)
+        editDraft { it.copy(veilFunctionDataStyle = dataStyle) }
         regenerate(debounceMs = 0)
     }
 
     fun updateFunctionColors(dataColor: Int?, circleColor: Int?) {
-        _state.value = _state.value.copy(functionDataColor = dataColor, functionCircleColor = circleColor)
+        editDraft { it.copy(functionDataColor = dataColor, functionCircleColor = circleColor) }
         regenerate(debounceMs = 0)
     }
 
     fun updateStyleFunctionParams(type: FunctionType, freq: Float, amp: Float) {
-        _state.value = _state.value.copy(
-            paramFunctionType = type,
-            styleFunctionFrequency = freq.coerceIn(0.1f, 2.0f),
-            styleFunctionAmplitude = amp.coerceIn(0.05f, 1.0f)
-        )
+        editDraft {
+            it.copy(
+                paramFunctionType = type,
+                styleFunctionFrequency = freq.coerceIn(0.1f, 2.0f),
+                styleFunctionAmplitude = amp.coerceIn(0.05f, 1.0f)
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateImageFillParams(bgColor: Int, maskColor: Int) {
-        _state.value = _state.value.copy(imageFillBackgroundColor = bgColor, imageFillMaskColor = maskColor)
+        editDraft { it.copy(imageFillBackgroundColor = bgColor, imageFillMaskColor = maskColor) }
         regenerate(debounceMs = 0)
     }
 
     fun updateImageDataColors(darkColor: Int, lightColor: Int) {
-        _state.value = _state.value.copy(imageDataDarkColor = darkColor, imageDataLightColor = lightColor)
+        editDraft { it.copy(imageDataDarkColor = darkColor, imageDataLightColor = lightColor) }
         regenerate(debounceMs = 0)
     }
 
@@ -1648,83 +1900,105 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             if (resolved != null) Pair(resolved.darkColor, resolved.lightColor) else null
         } else null
 
-        _state.value = _state.value.copy(
-            imageColorStrategy = strategy,
-            imageDataDarkColor = nextColors?.first ?: _state.value.imageDataDarkColor,
-            imageDataLightColor = nextColors?.second ?: _state.value.imageDataLightColor
-        )
+        editDraft {
+            it.copy(
+                imageColorStrategy = strategy,
+                imageDataDarkColor = nextColors?.first ?: _state.value.imageDataDarkColor,
+                imageDataLightColor = nextColors?.second ?: _state.value.imageDataLightColor
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateImageDataLightTransparent(transparent: Boolean) {
         val lightColor = if (transparent) Color.TRANSPARENT else Color.WHITE
         val allowTrans = if (transparent) true else _state.value.imageAllowTransparent
-        _state.value = _state.value.copy(
-            imageDataLightColor = lightColor,
-            imageAllowTransparent = allowTrans,
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                imageDataLightColor = lightColor,
+                imageAllowTransparent = allowTrans,
+                repairNotice = null
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateImagePositionParams(darkColor: Int, lightColor: Int, size: Float) {
-        _state.value = _state.value.copy(
-            imagePositionDarkColor = darkColor,
-            imagePositionLightColor = lightColor,
-            imagePositionSize = maxOf(0f, size)
-        )
+        val nonNegative = maxOf(0f, size)
+        editDraft {
+            it.copy(
+                imagePositionDarkColor = darkColor,
+                imagePositionLightColor = lightColor,
+                imagePositionSize = nonNegative,
+                positionSize = nonNegative
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateImageTimingParams(darkColor: Int, lightColor: Int, size: Float) {
-        _state.value = _state.value.copy(
-            imageTimingDarkColor = darkColor,
-            imageTimingLightColor = lightColor,
-            imageTimingSize = maxOf(0f, size)
-        )
+        val nonNegative = maxOf(0f, size)
+        editDraft {
+            it.copy(
+                imageTimingDarkColor = darkColor,
+                imageTimingLightColor = lightColor,
+                imageTimingSize = nonNegative,
+                timingSize = nonNegative
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun updateImageAlignParams(darkColor: Int, lightColor: Int, size: Float) {
-        _state.value = _state.value.copy(
-            imageAlignDarkColor = darkColor,
-            imageAlignLightColor = lightColor,
-            imageAlignSize = maxOf(0f, size)
-        )
+        val nonNegative = maxOf(0f, size)
+        editDraft {
+            it.copy(
+                imageAlignDarkColor = darkColor,
+                imageAlignLightColor = lightColor,
+                imageAlignSize = nonNegative,
+                alignSize = nonNegative
+            )
+        }
         regenerate(debounceMs = 120)
     }
 
     fun applyImageReferencePreset() {
-        _state.value = _state.value.copy(
-            imageDataScale = 0.35f,
-            imageDataDarkColor = 0xFF39C5BC.toInt(),
-            imageDataLightColor = Color.WHITE,
-            imageAllowTransparent = true,
-            imagePositionDarkColor = 0xFF39C5BC.toInt(),
-            imagePositionLightColor = Color.WHITE,
-            imageTimingDarkColor = 0xFF39C5BC.toInt(),
-            imageTimingLightColor = Color.TRANSPARENT,
-            imageAlignDarkColor = 0xFF39C5BC.toInt(),
-            imageAlignLightColor = Color.TRANSPARENT,
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                imageDataScale = 0.35f,
+                dataScale = 0.35f,
+                imageDataDarkColor = 0xFF39C5BC.toInt(),
+                imageDataLightColor = Color.WHITE,
+                imageAllowTransparent = true,
+                imagePositionDarkColor = 0xFF39C5BC.toInt(),
+                imagePositionLightColor = Color.WHITE,
+                imageTimingDarkColor = 0xFF39C5BC.toInt(),
+                imageTimingLightColor = Color.TRANSPARENT,
+                imageAlignDarkColor = 0xFF39C5BC.toInt(),
+                imageAlignLightColor = Color.TRANSPARENT,
+                repairNotice = null
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun applyImageStandardEfDefaults() {
-        _state.value = _state.value.copy(
-            imageDataScale = 1.0f,
-            imageDataDarkColor = Color.BLACK,
-            imageDataLightColor = Color.WHITE,
-            imageAllowTransparent = false,
-            imagePositionDarkColor = Color.BLACK,
-            imagePositionLightColor = Color.WHITE,
-            imageTimingDarkColor = Color.BLACK,
-            imageTimingLightColor = Color.WHITE,
-            imageAlignDarkColor = Color.BLACK,
-            imageAlignLightColor = Color.WHITE,
-            repairNotice = null
-        )
+        editDraft {
+            it.copy(
+                imageDataScale = 1.0f,
+                dataScale = 1.0f,
+                imageDataDarkColor = Color.BLACK,
+                imageDataLightColor = Color.WHITE,
+                imageAllowTransparent = false,
+                imagePositionDarkColor = Color.BLACK,
+                imagePositionLightColor = Color.WHITE,
+                imageTimingDarkColor = Color.BLACK,
+                imageTimingLightColor = Color.WHITE,
+                imageAlignDarkColor = Color.BLACK,
+                imageAlignLightColor = Color.WHITE,
+                repairNotice = null
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
@@ -1734,175 +2008,124 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         cornerRadius: Float,
         rngMode: RngMode
     ) {
-        _state.value = _state.value.copy(
-            resampleBackdropScaleMode = scaleMode,
-            resampleBackdropTint = tint,
-            resampleBackdropCornerRadius = cornerRadius.coerceIn(0f, 64f),
-            resampleRngMode = rngMode
-        )
+        editDraft {
+            it.copy(
+                resampleBackdropScaleMode = scaleMode,
+                resampleBackdropTint = tint,
+                resampleBackdropCornerRadius = cornerRadius.coerceIn(0f, 64f),
+                resampleRngMode = rngMode
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateBackdrop(color: Int?, cornerRadius: Float, image: Bitmap?, alpha: Float, scaleMode: ImageScaleMode) {
-        _state.value = _state.value.copy(
-            backdropColor = color,
-            backdropCornerRadius = cornerRadius.coerceIn(0f, 64f),
-            backdropImage = image,
-            backdropImageAlpha = alpha.coerceIn(0f, 1f),
-            backdropImageScaleMode = scaleMode
-        )
+        editDraft {
+            it.copy(
+                backdropColor = color,
+                backdropCornerRadius = cornerRadius.coerceIn(0f, 64f),
+                backdropImage = image,
+                backdropImageAlpha = alpha.coerceIn(0f, 1f),
+                backdropImageScaleMode = scaleMode
+            )
+        }
         regenerate(debounceMs = 0)
     }
 
     fun updateBackdropColor(color: Int?) {
-        _state.value = _state.value.copy(backdropColor = color)
+        editDraft { it.copy(backdropColor = color) }
         regenerate(debounceMs = 0)
     }
 
     fun updateBackdropRadius(radius: Float) {
-        _state.value = _state.value.copy(backdropCornerRadius = radius.coerceIn(0f, 64f))
+        editDraft { it.copy(backdropCornerRadius = radius.coerceIn(0f, 64f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateBackdropImage(image: Bitmap?) {
-        _state.value = _state.value.copy(backdropImage = image)
+        val previous = _state.value.backdropImage
+        editDraft { it.copy(backdropImage = image) }
+        if (previous !== image) retireBitmap(previous, renderGeneration.get(), BitmapOwnership.USER_SUPPLIED)
         regenerate(debounceMs = 0)
     }
 
     fun updateBackdropImageAlpha(alpha: Float) {
-        _state.value = _state.value.copy(backdropImageAlpha = alpha.coerceIn(0f, 1f))
+        editDraft { it.copy(backdropImageAlpha = alpha.coerceIn(0f, 1f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateBackdropScaleMode(mode: ImageScaleMode) {
-        _state.value = _state.value.copy(backdropImageScaleMode = mode)
+        editDraft { it.copy(backdropImageScaleMode = mode) }
         regenerate(debounceMs = 0)
     }
 
     fun updateResampleBackdropScaleMode(mode: ImageScaleMode) {
-        _state.value = _state.value.copy(resampleBackdropScaleMode = mode)
+        editDraft { it.copy(resampleBackdropScaleMode = mode) }
         regenerate(debounceMs = 0)
     }
 
     fun updateResampleBackdropTint(tint: Int?) {
-        _state.value = _state.value.copy(resampleBackdropTint = tint)
+        editDraft { it.copy(resampleBackdropTint = tint) }
         regenerate(debounceMs = 0)
     }
 
     fun updateResampleBackdropRadius(radius: Float) {
-        _state.value = _state.value.copy(resampleBackdropCornerRadius = radius.coerceIn(0f, 64f))
+        editDraft { it.copy(resampleBackdropCornerRadius = radius.coerceIn(0f, 64f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateResampleRngMode(mode: RngMode) {
-        _state.value = _state.value.copy(resampleRngMode = mode)
+        editDraft { it.copy(resampleRngMode = mode) }
         regenerate(debounceMs = 0)
     }
 
     fun updateResampleDitherMode(mode: ResampleDitherMode) {
-        _state.value = _state.value.copy(resampleDitherMode = mode)
+        editDraft { it.copy(resampleDitherMode = mode) }
+        regenerate(debounceMs = 0)
+    }
+
+    fun updateResampleColoredDither(enabled: Boolean) {
+        editDraft { it.copy(resampleColoredDither = enabled) }
         regenerate(debounceMs = 0)
     }
 
     fun updateResampleMinVersion(minVersion: Int) {
         val clamped = minVersion.coerceIn(1, 10)
         if (_state.value.resampleMinVersion == clamped) return
-        _state.value = _state.value.copy(resampleMinVersion = clamped)
+        editDraft { it.copy(resampleMinVersion = clamped) }
         regenerate(debounceMs = 120)
     }
 
     fun updateLogoShape(shape: LogoShape) {
-        _state.value = _state.value.copy(logoShape = shape)
+        editDraft { it.copy(logoShape = shape) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLogoAlpha(alpha: Float) {
-        _state.value = _state.value.copy(logoAlpha = alpha.coerceIn(0.1f, 1.0f))
+        editDraft { it.copy(logoAlpha = alpha.coerceIn(0.1f, 1.0f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateLogoBorderWidth(width: Float) {
-        _state.value = _state.value.copy(logoBorderWidth = width.coerceIn(0f, 32f))
+        editDraft { it.copy(logoBorderWidth = width.coerceIn(0f, 32f)) }
         regenerate(debounceMs = 120)
     }
 
     fun updateLogoBorderColor(color: Int?) {
-        _state.value = _state.value.copy(logoBorderColor = color)
+        editDraft { it.copy(logoBorderColor = color) }
         regenerate(debounceMs = 0)
     }
 
     fun updateLogoScaleMode(mode: ImageScaleMode) {
-        _state.value = _state.value.copy(logoScaleMode = mode)
+        editDraft { it.copy(logoScaleMode = mode) }
         regenerate(debounceMs = 0)
     }
 
     // --- Export Actions (Serialized with single-flight Job execution) ---
 
-    fun saveToGallery() {
-        val content = _state.value.content
-        if (content.isBlank()) {
-            _state.value = _state.value.copy(
-                saveResult = "Content is required to export QR code",
-                isExporting = false
-            )
-            return
-        }
-        if (exportJob?.isActive == true) return
-        exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
-            }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "Save failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
-                }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "Save failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
-                )
-                return@launchExportJob
-            }
-            try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
-                    _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Exported anyway.",
-                        scanabilityReport = report
-                    )
-                }
-                val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.saveBitmapTyped(getApplication(), bmp, Bitmap.CompressFormat.PNG, 100)
-                }
-                when (exportResult) {
-                    is QrOutputResult.Success -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "PNG saved to Gallery (${exportDesign.outputSize}x${exportDesign.outputSize})",
-                            lastSavedUri = exportResult.value
-                        )
-                    }
-                    is QrOutputResult.Failure -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "Save failed: ${exportResult.error.description}",
-                            lastSavedUri = null
-                        )
-                    }
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
-            }
-        }
-    }
-
     fun saveSvg() {
-        val content = _state.value.content
+        val requested = _state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to export QR code",
@@ -1912,8 +2135,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
+            val exportDesign = buildDesignFromState(requested, isPreview = false)
+            val mode = requested.generationMode
             val effectiveExportDesign = QrGenerator.effectiveDesignForMode(exportDesign, mode)
             val matrix = withContext(Dispatchers.Default) {
                 QrGenerator.generateMatrix(content, effectiveExportDesign, mode = mode)
@@ -1927,76 +2150,56 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     "SVG export rejected: ${exportResult.errorOrNull()?.description}"
                 },
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) requested.draftRevision else _state.value.exportedRevision,
             )
         }
     }
 
-    fun savePdf() {
-        val content = _state.value.content
-        if (content.isBlank()) {
-            _state.value = _state.value.copy(
-                saveResult = "Content is required to export QR code",
-                isExporting = false
-            )
-            return
+    internal fun resolveExportFrames(
+        s: UiState,
+        def: com.veilframe.app.qr.registry.QrStyleDefinition,
+        repeatStaticCount: Int = 1,
+        repeatStaticDurationMs: Int = 100,
+    ): List<QrFrame> {
+        val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+        val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
+        return when {
+            hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
+            hasLogoAnim -> s.logoAnimatedFrames.mapIndexed { idx, bmp ->
+                QrFrame(bmp, s.logoFrameDelaysMs.getOrElse(idx) { s.logoFrameDelaysMs.lastOrNull() ?: 100 })
+            }.take(s.maxAnimationFrames)
+            else -> {
+                val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
+                if (baseBmp != null) List(repeatStaticCount) { QrFrame(baseBmp, repeatStaticDurationMs) } else emptyList()
+            }
         }
-        if (exportJob?.isActive == true) return
-        exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResultSuspend(getApplication(), content, exportDesign, mode = mode)
-            }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "PDF export failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
-                }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "PDF export failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
+    }
+
+    internal fun attachExportSourceFrames(
+        exportDesign: QrDesign,
+        frames: List<QrFrame>,
+        hasSourceAnim: Boolean,
+        hasLogoAnim: Boolean,
+        attachStaticHold: Boolean,
+    ): QrDesign {
+        // Q01: Always apply the immutable capped frame plan (and static-photo hold frames for MP4 export).
+        val shouldAttach = hasSourceAnim || (attachStaticHold && !hasLogoAnim && frames.isNotEmpty())
+        return if (shouldAttach) {
+            exportDesign.copy(
+                imageSource = exportDesign.imageSource.copy(
+                    source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs }),
+                    overrideAnimatedFrames = null,
                 )
-                return@launchExportJob
-            }
-            try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
-                    _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Exported anyway.",
-                        scanabilityReport = report
-                    )
-                }
-                val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.savePdfTyped(getApplication(), bmp)
-                }
-                when (exportResult) {
-                    is QrOutputResult.Success -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "Printable PDF saved to Downloads",
-                            lastSavedUri = exportResult.value
-                        )
-                    }
-                    is QrOutputResult.Failure -> {
-                        _state.value = _state.value.copy(
-                            saveResult = "PDF export failed: ${exportResult.error.description}",
-                            lastSavedUri = null
-                        )
-                    }
-                }
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
-            }
+            )
+        } else {
+            exportDesign
         }
     }
 
     fun saveGif() {
-        val content = _state.value.content
+        val requested = _state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to export QR code",
@@ -2006,19 +2209,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val s = _state.value
+            val s = requested
             val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
             val exportDesign = buildDesignFromState(s, isPreview = false)
-            val hasSourceAnim = def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+            val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
-            val frames = when {
-                hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
-                hasLogoAnim -> s.logoAnimatedFrames.map { QrFrame(it, 100) }.take(s.maxAnimationFrames)
-                else -> {
-                    val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
-                    if (baseBmp != null) listOf(QrFrame(baseBmp, 100)) else emptyList()
-                }
-            }
+            val frames = resolveExportFrames(s, def)
 
             if (frames.isEmpty()) {
                 _state.value = _state.value.copy(
@@ -2027,26 +2223,33 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
 
-            val designWithFrames = if (exportDesign.imageSource.source !is ImageSource.Animated && hasSourceAnim) {
-                exportDesign.copy(
-                    imageSource = exportDesign.imageSource.copy(
-                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs })
-                    )
-                )
-            } else exportDesign
+            val designWithFrames = attachExportSourceFrames(
+                exportDesign = exportDesign,
+                frames = frames,
+                hasSourceAnim = hasSourceAnim,
+                hasLogoAnim = hasLogoAnim,
+                attachStaticHold = false,
+            )
 
             val exportResult = withContext(Dispatchers.IO) {
-                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Gif())
+                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Gif(), mode = s.generationMode)
+            }
+            val gifMsg = when {
+                !exportResult.isSuccess -> "GIF export failed: ${exportResult.errorOrNull()?.description}"
+                hasSourceAnim && hasLogoAnim -> "Animated GIF saved to Gallery"
+                else -> "Animated GIF saved to Gallery (${frames.size} frames)"
             }
             _state.value = _state.value.copy(
-                saveResult = if (exportResult.isSuccess) "Animated GIF saved to Gallery (${frames.size} frames)" else "GIF export failed: ${exportResult.errorOrNull()?.description}",
-                lastSavedUri = exportResult.getOrNull()
+                saveResult = gifMsg,
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) requested.draftRevision else _state.value.exportedRevision,
             )
         }
     }
 
     fun saveVideo() {
-        val content = _state.value.content
+        val requested = _state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to export QR code",
@@ -2056,19 +2259,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val s = _state.value
+            val s = requested
             val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
             val exportDesign = buildDesignFromState(s, isPreview = false)
-            val hasSourceAnim = def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+            val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
-            val frames = when {
-                hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
-                hasLogoAnim -> s.logoAnimatedFrames.map { QrFrame(it, 100) }.take(s.maxAnimationFrames)
-                else -> {
-                    val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
-                    if (baseBmp != null) (0 until 15).map { QrFrame(baseBmp, 66) } else emptyList()
-                }
-            }
+            val frames = resolveExportFrames(s, def, repeatStaticCount = 15, repeatStaticDurationMs = 66)
 
             if (frames.isEmpty()) {
                 _state.value = _state.value.copy(
@@ -2077,31 +2273,34 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
 
-            val designWithFrames = if (exportDesign.imageSource.source !is ImageSource.Animated && hasSourceAnim) {
-                exportDesign.copy(
-                    imageSource = exportDesign.imageSource.copy(
-                        source = ImageSource.Animated(frames.map { it.bitmap }, frames.map { it.durationMs })
-                    )
-                )
-            } else exportDesign
+            val designWithFrames = attachExportSourceFrames(
+                exportDesign = exportDesign,
+                frames = frames,
+                hasSourceAnim = hasSourceAnim,
+                hasLogoAnim = hasLogoAnim,
+                attachStaticHold = true,
+            )
 
             val exportResult = withContext(Dispatchers.IO) {
                 QrExporter.exportTyped(
                     getApplication(),
                     content,
                     designWithFrames,
-                    QrOutputFormat.Video(fps = 15, container = QrOutputFormat.VideoContainer.MP4)
+                    QrOutputFormat.Video(fps = 15, container = QrOutputFormat.VideoContainer.MP4),
+                    mode = s.generationMode,
                 )
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "MP4 Video saved to Movies" else "Video export failed: ${exportResult.errorOrNull()?.description}",
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) requested.draftRevision else _state.value.exportedRevision,
             )
         }
     }
 
     fun saveAnimatedSvg() {
-        val content = _state.value.content
+        val requested = _state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to export QR code",
@@ -2111,19 +2310,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val s = _state.value
+            val s = requested
             val def = com.veilframe.app.qr.registry.QrStyleRegistry.get(s.style)
             val exportDesign = buildDesignFromState(s, isPreview = false)
-            val hasSourceAnim = def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
+            val hasSourceAnim = !s.isAsciiSymbols && def.supportsAnimatedSource && s.animatedFrames.isNotEmpty()
             val hasLogoAnim = def.supportsAnimatedLogo && s.logoAnimatedFrames.isNotEmpty()
-            val frames = when {
-                hasSourceAnim -> s.animatedFrames.take(s.maxAnimationFrames)
-                hasLogoAnim -> s.logoAnimatedFrames.map { QrFrame(it, 100) }.take(s.maxAnimationFrames)
-                else -> {
-                    val baseBmp = if (def.supportsSourceImage) s.sourceImage ?: s.backgroundImage else null
-                    if (baseBmp != null) listOf(QrFrame(baseBmp, 100)) else emptyList()
-                }
-            }
+            val frames = resolveExportFrames(s, def)
 
             if (frames.isEmpty()) {
                 _state.value = _state.value.copy(
@@ -2141,17 +2333,25 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             } else exportDesign
 
             val exportResult = withContext(Dispatchers.IO) {
-                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Svg)
+                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Svg, mode = s.generationMode)
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "Animated SVG saved to Downloads" else "Animated SVG export failed: ${exportResult.errorOrNull()?.description}",
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) requested.draftRevision else _state.value.exportedRevision,
             )
         }
     }
 
-    fun share() {
-        val content = _state.value.content
+    fun share() = shareWithRenderer { app,content,design,mode ->
+        QrGenerator.generateStrictWithResult(app,content,design,mode=mode)
+    }
+
+    /** Inject the strict renderer at the ownership boundary, so failure
+     * paths can be verified without relying on a broken headless Bitmap. */
+    internal fun shareWithRenderer(render: (Application,String,QrDesign,GenerationMode)->QrRenderResult) {
+        val requested=_state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to share QR code",
@@ -2161,38 +2361,21 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
-            val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
+            val exportDesign = buildDesignFromState(requested, isPreview = false)
+            val mode = requested.generationMode
+            val result = QrExporter.withVerifiedOutput(
+                content, exportDesign,
+                render = { candidate ->
+                    withContext(Dispatchers.Default) { render(getApplication(), content, candidate, mode) }
+                },
+                release = { bitmap ->
+                    if (bitmap !== _state.value.bitmap && bitmap !== preRepairSnapshot?.bitmap) bitmap.recycle()
+                },
+            ) { bitmap, verified ->
+                QrExporter.shareVerifiedRaster(getApplication(), bitmap, content, verified.design, verified.matrix)
             }
-            val (bmp, report) = when (renderResult) {
-                is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
-                is QrRenderResult.Failure -> {
-                    _state.value = _state.value.copy(
-                        saveResult = "Share failed: ${renderResult.error}"
-                    )
-                    return@launchExportJob
-                }
-            }
-            if (bmp == null) {
-                _state.value = _state.value.copy(
-                    saveResult = "Share failed: ${QrError.Rendering.BitmapAllocationFailed(exportDesign.outputSize, exportDesign.outputSize).description}"
-                )
-                return@launchExportJob
-            }
-            try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
-                    _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Sharing anyway.",
-                        scanabilityReport = report
-                    )
-                }
-                QrExporter.share(getApplication(), bmp)
-            } finally {
-                if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
-                    bmp.recycle()
-                }
+            if (result is QrOutputResult.Failure) {
+                reportExportFailure(requested.draftRevision, result.error, "Share")
             }
         }
     }

@@ -180,6 +180,7 @@ data class QrStyleParams(
     val resampleSeed: Long = 42L,
     val resampleBackdropTint: Int? = null,
     val resampleRngMode: com.veilframe.app.qr.renderer.ResampleRngMode = com.veilframe.app.qr.renderer.ResampleRngMode.SYSTEM_UNSEEDED,
+    val resampleColoredDither: Boolean = false,
     // --- Timing and Alignment onlyWhite controls (EFQRCode parity) ---
     val timingOnlyWhite: Boolean = false,
     val alignOnlyWhite: Boolean = false,

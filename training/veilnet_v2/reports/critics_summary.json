@@ -1,0 +1,43 @@
+{
+  "note": "Consolidated from completed runs (srm_bayar/efficientnet_b0/resnet50/densenet121 from full critic sweep; convnext_tiny retrained with differential LR backbone=3e-5, fc=1e-3). 27 classes, random chance = 3.70%.",
+  "convnext_tiny": {
+    "group": "A",
+    "val_acc": 87.3,
+    "test_acc": 87.87037037037037,
+    "lr": "backbone=3e-5, fc=1e-3",
+    "batch_size": 12,
+    "epochs": 10
+  },
+  "efficientnet_b0": {
+    "group": "A",
+    "val_acc": 85.4,
+    "test_acc": 84.35185185185185,
+    "lr": 0.0004,
+    "batch_size": 16,
+    "epochs": 10
+  },
+  "srm_bayar": {
+    "group": "A",
+    "val_acc": 79.1,
+    "test_acc": 80.18518518518519,
+    "lr": 0.001,
+    "batch_size": 16,
+    "epochs": 14
+  },
+  "resnet50": {
+    "group": "B",
+    "val_acc": 82.7,
+    "test_acc": 78.88888888888889,
+    "lr": 0.0003,
+    "batch_size": 12,
+    "epochs": 10
+  },
+  "densenet121": {
+    "group": "B",
+    "val_acc": 80.4,
+    "test_acc": 77.4074074074074,
+    "lr": 0.0003,
+    "batch_size": 12,
+    "epochs": 10
+  }
+}

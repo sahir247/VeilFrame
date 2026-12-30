@@ -8,6 +8,7 @@ import java.util.List;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfDouble;
 import org.opencv.core.MatOfInt;
+import org.opencv.core.ReduceParams;
 import org.opencv.core.Scalar;
 import org.opencv.core.TermCriteria;
 import org.opencv.utils.Converters;
@@ -16,10 +17,10 @@ import org.opencv.utils.Converters;
 
 public class Core {
     // these constants are wrapped inside functions to prevent inlining
-    private static String getVersion() { return "4.14.0"; }
-    private static String getNativeLibraryName() { return "opencv_java4140"; }
-    private static int getVersionMajorJ() { return 4; }
-    private static int getVersionMinorJ() { return 14; }
+    private static String getVersion() { return "5.1.0"; }
+    private static String getNativeLibraryName() { return "opencv_java510"; }
+    private static int getVersionMajorJ() { return 5; }
+    private static int getVersionMinorJ() { return 1; }
     private static int getVersionRevisionJ() { return 0; }
     private static String getVersionStatusJ() { return ""; }
 
@@ -51,6 +52,14 @@ public class Core {
             REDUCE_AVG = 1,
             REDUCE_MAX = 2,
             REDUCE_MIN = 3,
+            DATA_LAYOUT_UNKNOWN = 0,
+            DATA_LAYOUT_ND = 1,
+            DATA_LAYOUT_NCHW = 2,
+            DATA_LAYOUT_NCDHW = 3,
+            DATA_LAYOUT_NHWC = 4,
+            DATA_LAYOUT_NDHWC = 5,
+            DATA_LAYOUT_PLANAR = 6,
+            DATA_LAYOUT_BLOCK = 7,
             RNG_UNIFORM = 0,
             RNG_NORMAL = 1;
 
@@ -117,65 +126,6 @@ public class Core {
             DCT_ROWS = DFT_ROWS;
 
 
-    // C++: enum Code (cv.Error.Code)
-    public static final int
-            StsOk = 0,
-            StsBackTrace = -1,
-            StsError = -2,
-            StsInternal = -3,
-            StsNoMem = -4,
-            StsBadArg = -5,
-            StsBadFunc = -6,
-            StsNoConv = -7,
-            StsAutoTrace = -8,
-            HeaderIsNull = -9,
-            BadImageSize = -10,
-            BadOffset = -11,
-            BadDataPtr = -12,
-            BadStep = -13,
-            BadModelOrChSeq = -14,
-            BadNumChannels = -15,
-            BadNumChannel1U = -16,
-            BadDepth = -17,
-            BadAlphaChannel = -18,
-            BadOrder = -19,
-            BadOrigin = -20,
-            BadAlign = -21,
-            BadCallBack = -22,
-            BadTileSize = -23,
-            BadCOI = -24,
-            BadROISize = -25,
-            MaskIsTiled = -26,
-            StsNullPtr = -27,
-            StsVecLengthErr = -28,
-            StsFilterStructContentErr = -29,
-            StsKernelStructContentErr = -30,
-            StsFilterOffsetErr = -31,
-            StsBadSize = -201,
-            StsDivByZero = -202,
-            StsInplaceNotSupported = -203,
-            StsObjectNotFound = -204,
-            StsUnmatchedFormats = -205,
-            StsBadFlag = -206,
-            StsBadPoint = -207,
-            StsBadMask = -208,
-            StsUnmatchedSizes = -209,
-            StsUnsupportedFormat = -210,
-            StsOutOfRange = -211,
-            StsParseError = -212,
-            StsNotImplemented = -213,
-            StsBadMemBlock = -214,
-            StsAssert = -215,
-            GpuNotSupported = -216,
-            GpuApiCallError = -217,
-            OpenGlNotSupported = -218,
-            OpenGlApiCallError = -219,
-            OpenCLApiCallError = -220,
-            OpenCLDoubleNotSupported = -221,
-            OpenCLInitError = -222,
-            OpenCLNoAMDBlasFft = -223;
-
-
     // C++: enum FormatType (cv.Formatter.FormatType)
     public static final int
             Formatter_FMT_DEFAULT = 0,
@@ -238,7 +188,12 @@ public class Core {
 
     // C++: enum ReduceTypes (cv.ReduceTypes)
     public static final int
-            REDUCE_SUM2 = 4;
+            REDUCE_SUM2 = 4,
+            REDUCE_PROD = 5,
+            REDUCE_L1 = 6,
+            REDUCE_L2 = 7,
+            REDUCE_LOG_SUM = 8,
+            REDUCE_LOG_SUM_EXP = 9;
 
 
     // C++: enum RotateFlags (cv.RotateFlags)
@@ -246,6 +201,15 @@ public class Core {
             ROTATE_90_CLOCKWISE = 0,
             ROTATE_180 = 1,
             ROTATE_90_COUNTERCLOCKWISE = 2;
+
+
+    // C++: enum SolveLPResult (cv.SolveLPResult)
+    public static final int
+            SOLVELP_LOST = -3,
+            SOLVELP_UNBOUNDED = -2,
+            SOLVELP_UNFEASIBLE = -1,
+            SOLVELP_SINGLE = 0,
+            SOLVELP_MULTI = 1;
 
 
     // C++: enum SortFlags (cv.SortFlags)
@@ -520,8 +484,8 @@ public class Core {
      * @param src2 second input array or a scalar.
      * @param dst output array that has the same size and number of channels as the input array(s); the
      * depth is defined by dtype or src1/src2.
-     * @param mask optional operation mask - 8-bit single channel array, that specifies elements of the
-     * output array to be changed.
+     * @param mask optional operation mask - CV_8U, CV_8S or CV_Bool single channel array, that specifies elements
+     * of the output array to be changed.
      * @param dtype optional depth of the output array (see the discussion below).
      * SEE: subtract, addWeighted, scaleAdd, Mat::convertTo
      */
@@ -572,8 +536,8 @@ public class Core {
      * @param src2 second input array or a scalar.
      * @param dst output array that has the same size and number of channels as the input array(s); the
      * depth is defined by dtype or src1/src2.
-     * @param mask optional operation mask - 8-bit single channel array, that specifies elements of the
-     * output array to be changed.
+     * @param mask optional operation mask - CV_8U, CV_8S or CV_Bool single channel array, that specifies elements
+     * of the output array to be changed.
      * SEE: subtract, addWeighted, scaleAdd, Mat::convertTo
      */
     public static void add(Mat src1, Mat src2, Mat dst, Mat mask) {
@@ -623,7 +587,7 @@ public class Core {
      * @param src2 second input array or a scalar.
      * @param dst output array that has the same size and number of channels as the input array(s); the
      * depth is defined by dtype or src1/src2.
-     * output array to be changed.
+     * of the output array to be changed.
      * SEE: subtract, addWeighted, scaleAdd, Mat::convertTo
      */
     public static void add(Mat src1, Mat src2, Mat dst) {
@@ -681,7 +645,7 @@ public class Core {
      * @param src1 first input array or a scalar.
      * @param src2 second input array or a scalar.
      * @param dst output array of the same size and the same number of channels as the input array.
-     * @param mask optional operation mask; this is an 8-bit single channel array that specifies elements
+     * @param mask optional operation mask; this is CV_8U, CV8S or CV_Bool single channel array that specifies elements
      * of the output array to be changed.
      * @param dtype optional depth of the output array
      * SEE:  add, addWeighted, scaleAdd, Mat::convertTo
@@ -736,7 +700,7 @@ public class Core {
      * @param src1 first input array or a scalar.
      * @param src2 second input array or a scalar.
      * @param dst output array of the same size and the same number of channels as the input array.
-     * @param mask optional operation mask; this is an 8-bit single channel array that specifies elements
+     * @param mask optional operation mask; this is CV_8U, CV8S or CV_Bool single channel array that specifies elements
      * of the output array to be changed.
      * SEE:  add, addWeighted, scaleAdd, Mat::convertTo
      */
@@ -1180,29 +1144,6 @@ public class Core {
 
 
     //
-    // C++:  void cv::convertFp16(Mat src, Mat& dst)
-    //
-
-    /**
-     * Converts an array to half precision floating number.
-     *
-     * This function converts FP32 (single precision floating point) from/to FP16 (half precision floating point). CV_16S format is used to represent FP16 data.
-     * There are two use modes (src -&gt; dst): CV_32F -&gt; CV_16S and CV_16S -&gt; CV_32F. The input array has to have type of CV_32F or
-     * CV_16S to represent the bit depth. If the input array is neither of them, the function will raise an error.
-     * The format of half precision floating point is defined in IEEE 754-2008.
-     *
-     * @param src input array.
-     * @param dst output array.
-     *
-     * @deprecated Use Mat::convertTo with CV_16F instead.
-     */
-    @Deprecated
-    public static void convertFp16(Mat src, Mat dst) {
-        convertFp16_0(src.nativeObj, dst.nativeObj);
-    }
-
-
-    //
     // C++:  void cv::LUT(Mat src, Mat lut, Mat& dst)
     //
 
@@ -1261,6 +1202,9 @@ public class Core {
      * <b>Note:</b>
      * <ul>
      *   <li>
+     *  CV_16F/CV_16BF/CV_Bool/CV_64U/CV_64S/CV_32U are not supported for src.
+     *   </li>
+     *   <li>
      *  If the location of non-zero array elements is important, REF: findNonZero is helpful.
      *   </li>
      *   <li>
@@ -1294,6 +1238,9 @@ public class Core {
      *
      * <b>Note:</b>
      * <ul>
+     *   <li>
+     *  CV_16F/CV_16BF/CV_Bool/CV_64U/CV_64S/CV_32U are not supported for src.
+     *   </li>
      *   <li>
      *  If only whether there are non-zero elements is important, REF: hasNonZero is helpful.
      *   </li>
@@ -1348,6 +1295,9 @@ public class Core {
      * <b>Note:</b>
      * <ul>
      *   <li>
+     *  CV_16F/CV_16BF/CV_Bool/CV_64U/CV_64S/CV_32U are not supported for src.
+     *   </li>
+     *   <li>
      *  If only count of non-zero array elements is important, REF: countNonZero is helpful.
      *   </li>
      *   <li>
@@ -1376,7 +1326,7 @@ public class Core {
      * When all the mask elements are 0's, the function returns Scalar::all(0)
      * @param src input array that should have from 1 to 4 channels so that the result can be stored in
      * Scalar_ .
-     * @param mask optional operation mask.
+     * @param mask optional operation mask ot type CV_8U, CV_8S or CV_Bool.
      * SEE:  countNonZero, meanStdDev, norm, minMaxLoc
      * @return automatically generated
      */
@@ -1423,7 +1373,7 @@ public class Core {
      * Scalar_ 's.
      * @param mean output parameter: calculated mean value.
      * @param stddev output parameter: calculated standard deviation.
-     * @param mask optional operation mask.
+     * @param mask optional operation mask of type CV_8U, CV_8S or CV_Bool.
      * SEE:  countNonZero, mean, norm, minMaxLoc, calcCovarMatrix
      */
     public static void meanStdDev(Mat src, MatOfDouble mean, MatOfDouble stddev, Mat mask) {
@@ -1498,7 +1448,7 @@ public class Core {
      *
      * @param src1 first input array.
      * @param normType type of the norm (see #NormTypes).
-     * @param mask optional operation mask; it must have the same size as src1 and CV_8UC1 type.
+     * @param mask optional operation mask; it must have the same size as src1 and type CV_8UC1, CV_8SC1 or CV_BoolC1.
      * @return automatically generated
      */
     public static double norm(Mat src1, int normType, Mat mask) {
@@ -1601,7 +1551,7 @@ public class Core {
      * @param src1 first input array.
      * @param src2 second input array of the same size and the same type as src1.
      * @param normType type of the norm (see #NormTypes).
-     * @param mask optional operation mask; it must have the same size as src1 and CV_8UC1 type.
+     * @param mask optional operation mask; it must have the same size as src1 and type CV_8UC1, CV_8S1 or CV_BoolC1.
      * @return automatically generated
      */
     public static double norm(Mat src1, Mat src2, int normType, Mat mask) {
@@ -1873,7 +1823,7 @@ public class Core {
      * @param norm_type normalization type (see cv::NormTypes).
      * @param dtype when negative, the output array has the same type as src; otherwise, it has the same
      * number of channels as src and the depth =CV_MAT_DEPTH(dtype).
-     * @param mask optional operation mask.
+     * @param mask optional operation mask of type CV_8U, CV_8S or CV_Bool.
      * SEE: norm, Mat::convertTo, SparseMat::convertTo
      */
     public static void normalize(Mat src, Mat dst, double alpha, double beta, int norm_type, int dtype, Mat mask) {
@@ -2340,7 +2290,8 @@ public class Core {
      * And the following code demonstrates its usage for a two-channel matrix.
      * SNIPPET: snippets/core_reduce.cpp example2
      *
-     * @param src input 2D matrix.
+     * @param src input matrix. It may also be n-dimensional, then {@code dim} is the axis to reduce and the
+     * output keeps it with size 1 (see the cv::ReduceParams overload).
      * @param dst output vector. Its size and type is defined by dim and dtype parameters.
      * @param dim dimension index along which the matrix is reduced. 0 means that the matrix is reduced to
      * a single row. 1 means that the matrix is reduced to a single column.
@@ -2369,7 +2320,8 @@ public class Core {
      * And the following code demonstrates its usage for a two-channel matrix.
      * SNIPPET: snippets/core_reduce.cpp example2
      *
-     * @param src input 2D matrix.
+     * @param src input matrix. It may also be n-dimensional, then {@code dim} is the axis to reduce and the
+     * output keeps it with size 1 (see the cv::ReduceParams overload).
      * @param dst output vector. Its size and type is defined by dim and dtype parameters.
      * @param dim dimension index along which the matrix is reduced. 0 means that the matrix is reduced to
      * a single row. 1 means that the matrix is reduced to a single column.
@@ -2379,6 +2331,38 @@ public class Core {
      */
     public static void reduce(Mat src, Mat dst, int dim, int rtype) {
         reduce_1(src.nativeObj, dst.nativeObj, dim, rtype);
+    }
+
+
+    //
+    // C++:  void cv::reduce(Mat src, Mat& dst, ReduceParams params)
+    //
+
+    /**
+     * Reduces an n-dimensional array over the given axes.
+     *
+     * Every output element is the reduction (see #ReduceTypes) of the input elements that differ only in
+     * the reduced axes. The channels are reduced independently, so the output has as many channels as the
+     * input. The input may be non-continuous (e.g. a sub-array) and of any depth.
+     *
+     * The accumulation is done in the source type for #REDUCE_MAX and #REDUCE_MIN (in float for 16-bit
+     * floating-point types) and in float or double for the other operations (double for 32- and 64-bit
+     * integers, for CV_64F, and when the output depth is CV_64F).
+     *
+     * <code>
+     *     Mat blob(std::vector&lt;int&gt;{1, 256, 80, 80}, CV_32F), channelMeans;
+     *     cv::reduce(blob, channelMeans, {REDUCE_AVG, {2, 3}});   // -&gt; 1x256x1x1
+     * </code>
+     *
+     * @param src input array.
+     * @param dst output array. With ReduceParams::keepdims, it has the shape of src with the reduced axes
+     * set to 1; otherwise the reduced axes are removed (reducing all the axes then gives a 0-dimensional
+     * array).
+     * @param params the reduction operation and the axes to reduce over, see cv::ReduceParams.
+     * SEE: ReduceParams, sum, mean, minMaxIdx
+     */
+    public static void reduce(Mat src, Mat dst, ReduceParams params) {
+        reduce_2(src.nativeObj, dst.nativeObj, params.getNativeObjAddr());
     }
 
 
@@ -2522,12 +2506,226 @@ public class Core {
 
     /**
      * Flips a n-dimensional at given axis
+     *
+     * The input may be multi-channel and non-continuous (e.g. a sub-array); the channels of each
+     * element are kept together. In-place operation (src and dst sharing data) is supported.
      * @param src input array
      * @param dst output array that has the same shape of src
-     * @param axis axis that performs a flip on. 0 &lt;= axis &lt; src.dims.
+     * @param axis axis that performs a flip on. -src.dims &lt;= axis &lt; src.dims.
      */
     public static void flipND(Mat src, Mat dst, int axis) {
         flipND_0(src.nativeObj, dst.nativeObj, axis);
+    }
+
+
+    //
+    // C++:  void cv::squeeze(Mat src, Mat& dst, vector_int axes = std::vector<int>())
+    //
+
+    /**
+     * Removes axes of size 1 from an n-dimensional array.
+     *
+     * The elements are not changed. When called in place (dst is src) on a continuous array, only the
+     * header changes; otherwise the elements are copied into dst (Mat::reshape gives a view without
+     * copying). The channels of the elements are kept, the axes are the array dimensions. The same holds
+     * for unsqueeze, flatten and reshape.
+     * @param src input array
+     * @param dst output array
+     * @param axes axes to remove, each of size 1; negative values count from the end.
+     * When empty, all the axes of size 1 are removed.
+     * SEE: unsqueeze, MatShape::squeeze
+     */
+    public static void squeeze(Mat src, Mat dst, MatOfInt axes) {
+        Mat axes_mat = axes;
+        squeeze_0(src.nativeObj, dst.nativeObj, axes_mat.nativeObj);
+    }
+
+    /**
+     * Removes axes of size 1 from an n-dimensional array.
+     *
+     * The elements are not changed. When called in place (dst is src) on a continuous array, only the
+     * header changes; otherwise the elements are copied into dst (Mat::reshape gives a view without
+     * copying). The channels of the elements are kept, the axes are the array dimensions. The same holds
+     * for unsqueeze, flatten and reshape.
+     * @param src input array
+     * @param dst output array
+     * When empty, all the axes of size 1 are removed.
+     * SEE: unsqueeze, MatShape::squeeze
+     */
+    public static void squeeze(Mat src, Mat dst) {
+        squeeze_1(src.nativeObj, dst.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::unsqueeze(Mat src, Mat& dst, vector_int axes)
+    //
+
+    /**
+     * Inserts axes of size 1 into an n-dimensional array.
+     * @param src input array
+     * @param dst output array with src.dims + axes.size() dimensions
+     * @param axes positions of the new axes in dst; negative values count from the end of dst.
+     * SEE: squeeze, MatShape::unsqueeze
+     */
+    public static void unsqueeze(Mat src, Mat dst, MatOfInt axes) {
+        Mat axes_mat = axes;
+        unsqueeze_0(src.nativeObj, dst.nativeObj, axes_mat.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::flatten(Mat src, Mat& dst, int startAxis = 0, int endAxis = -1)
+    //
+
+    /**
+     * Merges consecutive axes of an n-dimensional array into one.
+     *
+     * With the default arguments the result is 1-dimensional.
+     * @param src input array
+     * @param dst output array
+     * @param startAxis first axis to merge; negative values count from the end.
+     * @param endAxis last axis to merge (inclusive); negative values count from the end.
+     * SEE: MatShape::flatten
+     */
+    public static void flatten(Mat src, Mat dst, int startAxis, int endAxis) {
+        flatten_0(src.nativeObj, dst.nativeObj, startAxis, endAxis);
+    }
+
+    /**
+     * Merges consecutive axes of an n-dimensional array into one.
+     *
+     * With the default arguments the result is 1-dimensional.
+     * @param src input array
+     * @param dst output array
+     * @param startAxis first axis to merge; negative values count from the end.
+     * SEE: MatShape::flatten
+     */
+    public static void flatten(Mat src, Mat dst, int startAxis) {
+        flatten_1(src.nativeObj, dst.nativeObj, startAxis);
+    }
+
+    /**
+     * Merges consecutive axes of an n-dimensional array into one.
+     *
+     * With the default arguments the result is 1-dimensional.
+     * @param src input array
+     * @param dst output array
+     * SEE: MatShape::flatten
+     */
+    public static void flatten(Mat src, Mat dst) {
+        flatten_2(src.nativeObj, dst.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::reshape(Mat src, Mat& dst, vector_int newShape, bool allowZero = false)
+    //
+
+    /**
+     * Changes the shape of an n-dimensional array.
+     *
+     * One element of newShape may be -1, it is then inferred from the number of elements. An element
+     * equal to 0 copies the corresponding axis of src, unless allowZero is set, in which case it is a
+     * zero-size axis (the ONNX Reshape convention).
+     * @param src input array
+     * @param dst output array
+     * @param newShape the new shape
+     * @param allowZero treat 0 in newShape as a size instead of "same as src"
+     * SEE: MatShape::reshape, Mat::reshape
+     */
+    public static void reshape(Mat src, Mat dst, MatOfInt newShape, boolean allowZero) {
+        Mat newShape_mat = newShape;
+        reshape_0(src.nativeObj, dst.nativeObj, newShape_mat.nativeObj, allowZero);
+    }
+
+    /**
+     * Changes the shape of an n-dimensional array.
+     *
+     * One element of newShape may be -1, it is then inferred from the number of elements. An element
+     * equal to 0 copies the corresponding axis of src, unless allowZero is set, in which case it is a
+     * zero-size axis (the ONNX Reshape convention).
+     * @param src input array
+     * @param dst output array
+     * @param newShape the new shape
+     * SEE: MatShape::reshape, Mat::reshape
+     */
+    public static void reshape(Mat src, Mat dst, MatOfInt newShape) {
+        Mat newShape_mat = newShape;
+        reshape_1(src.nativeObj, dst.nativeObj, newShape_mat.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::concat(vector_Mat src, int axis, Mat& dst)
+    //
+
+    /**
+     * Concatenates n-dimensional arrays along the given axis.
+     *
+     * All the arrays must have the same type and number of dimensions, and the same size along every
+     * axis except {@code axis}. The arrays may be multi-channel and non-continuous; the channels of each
+     * element are kept together, so {@code axis} refers to the array dimensions, not to the channels.
+     * For 2D arrays concat(src, 0, dst) is equivalent to vconcat() and concat(src, 1, dst) to hconcat().
+     * @param src input arrays
+     * @param axis axis to concatenate along; -dims &lt;= axis &lt; dims
+     * @param dst output array
+     * SEE: split, hconcat, vconcat
+     */
+    public static void concat(List<Mat> src, int axis, Mat dst) {
+        Mat src_mat = Converters.vector_Mat_to_Mat(src);
+        concat_0(src_mat.nativeObj, axis, dst.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::split(Mat src, int axis, vector_int sizes, vector_Mat& dst)
+    //
+
+    /**
+     * Splits an n-dimensional array into several arrays along the given axis.
+     *
+     * This is the inverse of concat(). The two-argument split() is a different operation: it separates
+     * the channels of the elements, while this one cuts the array along one of its dimensions.
+     * @param src input array; may be multi-channel and non-continuous
+     * @param axis axis to split along; -src.dims &lt;= axis &lt; src.dims
+     * @param sizes size of each output array along {@code axis}; the values must sum up to src.size[axis]
+     * @param dst output arrays, one per element of {@code sizes}
+     * SEE: concat
+     */
+    public static void split(Mat src, int axis, MatOfInt sizes, List<Mat> dst) {
+        Mat sizes_mat = sizes;
+        Mat dst_mat = new Mat();
+        split_1(src.nativeObj, axis, sizes_mat.nativeObj, dst_mat.nativeObj);
+        Converters.Mat_to_vector_Mat(dst_mat, dst);
+        dst_mat.release();
+    }
+
+
+    //
+    // C++:  void cv::slice(Mat src, vector_int starts, vector_int ends, vector_int steps, Mat& dst)
+    //
+
+    /**
+     * Copies a strided slice of an n-dimensional array.
+     *
+     * Along axis i the output takes the elements src[starts[i]], src[starts[i] + steps[i]], ...
+     * up to, but not including, ends[i]. Axes past starts.size() are copied whole.
+     * Unlike Python, the indices are absolute: negative values are not counted from the end.
+     * For a positive step, 0 &lt;= start, end &lt;= src.size[i]. For a negative step,
+     * -1 &lt;= start, end &lt; src.size[i], and end == -1 means "down to and including element 0".
+     * When all the steps are 1, {@code Mat(src, ranges)} gives the same result without copying.
+     * @param src input array; may be multi-channel and non-continuous
+     * @param starts first index along each sliced axis
+     * @param ends end index (exclusive) along each sliced axis
+     * @param steps step along each sliced axis (non-zero, may be negative); empty means all ones
+     * @param dst output array of the same type as src
+     */
+    public static void slice(Mat src, MatOfInt starts, MatOfInt ends, MatOfInt steps, Mat dst) {
+        Mat starts_mat = starts;
+        Mat ends_mat = ends;
+        Mat steps_mat = steps;
+        slice_0(src.nativeObj, starts_mat.nativeObj, ends_mat.nativeObj, steps_mat.nativeObj, dst.nativeObj);
     }
 
 
@@ -2543,6 +2741,32 @@ public class Core {
      */
     public static void broadcast(Mat src, Mat shape, Mat dst) {
         broadcast_0(src.nativeObj, shape.nativeObj, dst.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::texpr(String expr, vector_Mat inputs, vector_Mat& outputs)
+    //
+
+    /**
+     * Evaluate a broadcasting element-wise expression over the input arrays.
+     *
+     * The expression is a small std::format-like string over placeholders {@code {0}}, {@code {1}}, ... (the entries of
+     * {@code inputs}), C-style arithmetic / comparison / bitwise operators, type-cast and math function calls
+     * ({@code uint8(...)}, {@code min}, {@code max}, {@code absdiff}, {@code pow}, ...), {@code ;}-separated named temporaries and a
+     * parenthesized tuple for multiple results. All operands broadcast against each other (numpy rules,
+     * channels innermost) and the whole expression is fused into a single traversal of the data.
+     *
+     * @param expr the expression string, e.g. {@code "{0} * 2.5 + {1}"} or {@code "({0} + {1}, {0} - {1})"}.
+     * @param inputs the arrays bound to {@code {0}}, {@code {1}}, ...
+     * @param outputs receives one array per top-level result (one entry, or several for a tuple).
+     */
+    public static void texpr(String expr, List<Mat> inputs, List<Mat> outputs) {
+        Mat inputs_mat = Converters.vector_Mat_to_Mat(inputs);
+        Mat outputs_mat = new Mat();
+        texpr_0(expr, inputs_mat.nativeObj, outputs_mat.nativeObj);
+        Converters.Mat_to_vector_Mat(outputs_mat, outputs);
+        outputs_mat.release();
     }
 
 
@@ -2587,6 +2811,25 @@ public class Core {
      */
     public static void repeat(Mat src, int ny, int nx, Mat dst) {
         repeat_0(src.nativeObj, ny, nx, dst.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::repeat(Mat src, vector_int repeats, Mat& dst)
+    //
+
+    /**
+     * Repeats an n-dimensional array along each axis.
+     *
+     * dst.size[i] == src.size[i]*repeats[i], the n-dimensional counterpart of the two-axis form above.
+     * It matches numpy.tile and ONNX Tile for arrays of the same rank.
+     * @param src input array; may be multi-channel and non-continuous
+     * @param repeats number of copies along each axis; must have src.dims non-negative elements
+     * @param dst output array of the same type as src
+     */
+    public static void repeat(Mat src, MatOfInt repeats, Mat dst) {
+        Mat repeats_mat = repeats;
+        repeat_1(src.nativeObj, repeats_mat.nativeObj, dst.nativeObj);
     }
 
 
@@ -2674,7 +2917,7 @@ public class Core {
      * @param src2 second input array or a scalar.
      * @param dst output array that has the same size and type as the input
      * arrays.
-     * @param mask optional operation mask, 8-bit single channel array, that
+     * @param mask optional operation mask, CV_8U, CV_8S or CV_Bool single channel array, that
      * specifies elements of the output array to be changed.
      */
     public static void bitwise_and(Mat src1, Mat src2, Mat dst, Mat mask) {
@@ -2737,7 +2980,7 @@ public class Core {
      * @param src2 second input array or a scalar.
      * @param dst output array that has the same size and type as the input
      * arrays.
-     * @param mask optional operation mask, 8-bit single channel array, that
+     * @param mask optional operation mask, CV_8U, CV_8S or CV_Bool single channel array, that
      * specifies elements of the output array to be changed.
      */
     public static void bitwise_or(Mat src1, Mat src2, Mat dst, Mat mask) {
@@ -2800,7 +3043,7 @@ public class Core {
      * @param src2 second input array or a scalar.
      * @param dst output array that has the same size and type as the input
      * arrays.
-     * @param mask optional operation mask, 8-bit single channel array, that
+     * @param mask optional operation mask, CV_8U, CV_8S or CV_Bool single channel array, that
      * specifies elements of the output array to be changed.
      */
     public static void bitwise_xor(Mat src1, Mat src2, Mat dst, Mat mask) {
@@ -2853,7 +3096,7 @@ public class Core {
      * @param src input array.
      * @param dst output array that has the same size and type as the input
      * array.
-     * @param mask optional operation mask, 8-bit single channel array, that
+     * @param mask optional operation mask, CV_8U, CV_8S or CV_Bool single channel array, that
      * specifies elements of the output array to be changed.
      */
     public static void bitwise_not(Mat src, Mat dst, Mat mask) {
@@ -2927,7 +3170,7 @@ public class Core {
      * @param dst Destination matrix. If it does not have a proper size or type before the operation, it is
      * reallocated.
      * @param mask Operation mask of the same size as \*this. Its non-zero elements indicate which matrix
-     * elements need to be copied. The mask has to be of type CV_8U and can have 1 or multiple channels.
+     * elements need to be copied. The mask has to be of type CV_8U, CV_8S or CV_Bool and can have 1 or multiple channels.
      */
     public static void copyTo(Mat src, Mat dst, Mat mask) {
         copyTo_0(src.nativeObj, dst.nativeObj, mask.nativeObj);
@@ -3420,9 +3663,9 @@ public class Core {
      * Replaces NaNs (Not-a-Number values) in a matrix with the specified value.
      *
      * This function modifies the input matrix in-place.
-     * The input matrix must be of type {@code CV_32F} or {@code CV_64F}; other types are not supported.
+     * The input matrix must be of type {@code CV_16F}, {@code CV_16BF}, {@code CV_32F} or {@code CV_64F}; other types are not supported.
      *
-     * @param a Input/output matrix (CV_32F or CV_64F type).
+     * @param a Input/output matrix (CV_16F, CV_16BF, CV_32F or CV_64F type).
      * @param val Value used to replace NaNs (defaults to 0).
      */
     public static void patchNaNs(Mat a, double val) {
@@ -3433,12 +3676,28 @@ public class Core {
      * Replaces NaNs (Not-a-Number values) in a matrix with the specified value.
      *
      * This function modifies the input matrix in-place.
-     * The input matrix must be of type {@code CV_32F} or {@code CV_64F}; other types are not supported.
+     * The input matrix must be of type {@code CV_16F}, {@code CV_16BF}, {@code CV_32F} or {@code CV_64F}; other types are not supported.
      *
-     * @param a Input/output matrix (CV_32F or CV_64F type).
+     * @param a Input/output matrix (CV_16F, CV_16BF, CV_32F or CV_64F type).
      */
     public static void patchNaNs(Mat a) {
         patchNaNs_1(a.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::finiteMask(Mat src, Mat& mask)
+    //
+
+    /**
+     * Generates a mask of finite float values, i.e. not NaNs nor Infs.
+     *
+     * An element is set to 255 (all 1-bits) if all channels are finite.
+     * @param src Input matrix, should contain float or double elements of 1 to 4 channels
+     * @param mask Output matrix of the same size as input of type CV_8UC1
+     */
+    public static void finiteMask(Mat src, Mat mask) {
+        finiteMask_0(src.nativeObj, mask.nativeObj);
     }
 
 
@@ -3663,18 +3922,36 @@ public class Core {
 
 
     //
-    // C++:  void cv::transposeND(Mat src, vector_int order, Mat& dst)
+    // C++:  void cv::transpose(Mat src, vector_int order, Mat& dst)
     //
 
     /**
      * Transpose for n-dimensional matrices.
      *
-     * <b>Note:</b> Input should be continuous single-channel matrix.
+     * The input may be multi-channel and non-continuous (e.g. a sub-array); the channels of each
+     * element are kept together, so {@code order} permutes the array dimensions only.
      * @param src input array.
      * @param order a permutation of [0,1,..,N-1] where N is the number of axes of src.
      * The i'th axis of dst will correspond to the axis numbered order[i] of the input.
      * @param dst output array of the same type as src.
      */
+    public static void transpose(Mat src, MatOfInt order, Mat dst) {
+        Mat order_mat = order;
+        transpose_1(src.nativeObj, order_mat.nativeObj, dst.nativeObj);
+    }
+
+
+    //
+    // C++:  void cv::transposeND(Mat src, vector_int order, Mat& dst)
+    //
+
+    /**
+     * @deprecated Use transpose(InputArray, const std::vector&lt;int&gt;&amp;, OutputArray) instead.
+     * @param src automatically generated
+     * @param order automatically generated
+     * @param dst automatically generated
+     */
+    @Deprecated
     public static void transposeND(Mat src, MatOfInt order, Mat dst) {
         Mat order_mat = order;
         transposeND_0(src.nativeObj, order_mat.nativeObj, dst.nativeObj);
@@ -4503,47 +4780,9 @@ public class Core {
      * method.
      *
      * The sample below illustrates how to calculate a DFT-based convolution of two 2D real arrays:
-     * <code>
-     *     void convolveDFT(InputArray A, InputArray B, OutputArray C)
-     *     {
-     *         // reallocate the output array if needed
-     *         C.create(abs(A.rows - B.rows)+1, abs(A.cols - B.cols)+1, A.type());
-     *         Size dftSize;
-     *         // calculate the size of DFT transform
-     *         dftSize.width = getOptimalDFTSize(A.cols + B.cols - 1);
-     *         dftSize.height = getOptimalDFTSize(A.rows + B.rows - 1);
+     *  INCLUDE: samples/cpp/snippets/dft.cpp
+     *  An example on DFT-based convolution
      *
-     *         // allocate temporary buffers and initialize them with 0's
-     *         Mat tempA(dftSize, A.type(), Scalar::all(0));
-     *         Mat tempB(dftSize, B.type(), Scalar::all(0));
-     *
-     *         // copy A and B to the top-left corners of tempA and tempB, respectively
-     *         Mat roiA(tempA, Rect(0,0,A.cols,A.rows));
-     *         A.copyTo(roiA);
-     *         Mat roiB(tempB, Rect(0,0,B.cols,B.rows));
-     *         B.copyTo(roiB);
-     *
-     *         // now transform the padded A &amp; B in-place;
-     *         // use "nonzeroRows" hint for faster processing
-     *         dft(tempA, tempA, 0, A.rows);
-     *         dft(tempB, tempB, 0, B.rows);
-     *
-     *         // multiply the spectrums;
-     *         // the function handles packed spectrum representations well
-     *         mulSpectrums(tempA, tempB, tempA);
-     *
-     *         // transform the product back from the frequency domain.
-     *         // Even though all the result rows will be non-zero,
-     *         // you need only the first C.rows of them, and thus you
-     *         // pass nonzeroRows == C.rows
-     *         dft(tempA, tempA, DFT_INVERSE + DFT_SCALE, C.rows);
-     *
-     *         // now copy the result back to C.
-     *         tempA(Rect(0, 0, C.cols, C.rows)).copyTo(C);
-     *
-     *         // all the temporary buffers will be deallocated automatically
-     *     }
-     * </code>
      * To optimize this sample, consider the following approaches:
      * <ul>
      *   <li>
@@ -4681,47 +4920,9 @@ public class Core {
      * method.
      *
      * The sample below illustrates how to calculate a DFT-based convolution of two 2D real arrays:
-     * <code>
-     *     void convolveDFT(InputArray A, InputArray B, OutputArray C)
-     *     {
-     *         // reallocate the output array if needed
-     *         C.create(abs(A.rows - B.rows)+1, abs(A.cols - B.cols)+1, A.type());
-     *         Size dftSize;
-     *         // calculate the size of DFT transform
-     *         dftSize.width = getOptimalDFTSize(A.cols + B.cols - 1);
-     *         dftSize.height = getOptimalDFTSize(A.rows + B.rows - 1);
+     *  INCLUDE: samples/cpp/snippets/dft.cpp
+     *  An example on DFT-based convolution
      *
-     *         // allocate temporary buffers and initialize them with 0's
-     *         Mat tempA(dftSize, A.type(), Scalar::all(0));
-     *         Mat tempB(dftSize, B.type(), Scalar::all(0));
-     *
-     *         // copy A and B to the top-left corners of tempA and tempB, respectively
-     *         Mat roiA(tempA, Rect(0,0,A.cols,A.rows));
-     *         A.copyTo(roiA);
-     *         Mat roiB(tempB, Rect(0,0,B.cols,B.rows));
-     *         B.copyTo(roiB);
-     *
-     *         // now transform the padded A &amp; B in-place;
-     *         // use "nonzeroRows" hint for faster processing
-     *         dft(tempA, tempA, 0, A.rows);
-     *         dft(tempB, tempB, 0, B.rows);
-     *
-     *         // multiply the spectrums;
-     *         // the function handles packed spectrum representations well
-     *         mulSpectrums(tempA, tempB, tempA);
-     *
-     *         // transform the product back from the frequency domain.
-     *         // Even though all the result rows will be non-zero,
-     *         // you need only the first C.rows of them, and thus you
-     *         // pass nonzeroRows == C.rows
-     *         dft(tempA, tempA, DFT_INVERSE + DFT_SCALE, C.rows);
-     *
-     *         // now copy the result back to C.
-     *         tempA(Rect(0, 0, C.cols, C.rows)).copyTo(C);
-     *
-     *         // all the temporary buffers will be deallocated automatically
-     *     }
-     * </code>
      * To optimize this sample, consider the following approaches:
      * <ul>
      *   <li>
@@ -4858,47 +5059,9 @@ public class Core {
      * method.
      *
      * The sample below illustrates how to calculate a DFT-based convolution of two 2D real arrays:
-     * <code>
-     *     void convolveDFT(InputArray A, InputArray B, OutputArray C)
-     *     {
-     *         // reallocate the output array if needed
-     *         C.create(abs(A.rows - B.rows)+1, abs(A.cols - B.cols)+1, A.type());
-     *         Size dftSize;
-     *         // calculate the size of DFT transform
-     *         dftSize.width = getOptimalDFTSize(A.cols + B.cols - 1);
-     *         dftSize.height = getOptimalDFTSize(A.rows + B.rows - 1);
+     *  INCLUDE: samples/cpp/snippets/dft.cpp
+     *  An example on DFT-based convolution
      *
-     *         // allocate temporary buffers and initialize them with 0's
-     *         Mat tempA(dftSize, A.type(), Scalar::all(0));
-     *         Mat tempB(dftSize, B.type(), Scalar::all(0));
-     *
-     *         // copy A and B to the top-left corners of tempA and tempB, respectively
-     *         Mat roiA(tempA, Rect(0,0,A.cols,A.rows));
-     *         A.copyTo(roiA);
-     *         Mat roiB(tempB, Rect(0,0,B.cols,B.rows));
-     *         B.copyTo(roiB);
-     *
-     *         // now transform the padded A &amp; B in-place;
-     *         // use "nonzeroRows" hint for faster processing
-     *         dft(tempA, tempA, 0, A.rows);
-     *         dft(tempB, tempB, 0, B.rows);
-     *
-     *         // multiply the spectrums;
-     *         // the function handles packed spectrum representations well
-     *         mulSpectrums(tempA, tempB, tempA);
-     *
-     *         // transform the product back from the frequency domain.
-     *         // Even though all the result rows will be non-zero,
-     *         // you need only the first C.rows of them, and thus you
-     *         // pass nonzeroRows == C.rows
-     *         dft(tempA, tempA, DFT_INVERSE + DFT_SCALE, C.rows);
-     *
-     *         // now copy the result back to C.
-     *         tempA(Rect(0, 0, C.cols, C.rows)).copyTo(C);
-     *
-     *         // all the temporary buffers will be deallocated automatically
-     *     }
-     * </code>
      * To optimize this sample, consider the following approaches:
      * <ul>
      *   <li>
@@ -5221,6 +5384,46 @@ public class Core {
 
 
     //
+    // C++:  void cv::divSpectrums(Mat a, Mat b, Mat& c, int flags, bool conjB = false)
+    //
+
+    /**
+     * Performs the per-element division of the first Fourier spectrum by the second Fourier spectrum.
+     *
+     * The function cv::divSpectrums performs the per-element division of the first array by the second array.
+     * The arrays are CCS-packed or complex matrices that are results of a real or complex Fourier transform.
+     *
+     * @param a first input array.
+     * @param b second input array of the same size and type as src1 .
+     * @param c output array of the same size and type as src1 .
+     * @param flags operation flags; currently, the only supported flag is cv::DFT_ROWS, which indicates that
+     * each row of src1 and src2 is an independent 1D Fourier spectrum. If you do not want to use this flag, then simply add a {@code 0} as value.
+     * @param conjB optional flag that conjugates the second input array before the multiplication (true)
+     * or not (false).
+     */
+    public static void divSpectrums(Mat a, Mat b, Mat c, int flags, boolean conjB) {
+        divSpectrums_0(a.nativeObj, b.nativeObj, c.nativeObj, flags, conjB);
+    }
+
+    /**
+     * Performs the per-element division of the first Fourier spectrum by the second Fourier spectrum.
+     *
+     * The function cv::divSpectrums performs the per-element division of the first array by the second array.
+     * The arrays are CCS-packed or complex matrices that are results of a real or complex Fourier transform.
+     *
+     * @param a first input array.
+     * @param b second input array of the same size and type as src1 .
+     * @param c output array of the same size and type as src1 .
+     * @param flags operation flags; currently, the only supported flag is cv::DFT_ROWS, which indicates that
+     * each row of src1 and src2 is an independent 1D Fourier spectrum. If you do not want to use this flag, then simply add a {@code 0} as value.
+     * or not (false).
+     */
+    public static void divSpectrums(Mat a, Mat b, Mat c, int flags) {
+        divSpectrums_1(a.nativeObj, b.nativeObj, c.nativeObj, flags);
+    }
+
+
+    //
     // C++:  int cv::getOptimalDFTSize(int vecsize)
     //
 
@@ -5393,7 +5596,8 @@ public class Core {
      * compactness value are returned by the function. Basically, you can use only the core of the
      * function, set the number of attempts to 1, initialize labels each time using a custom algorithm,
      * pass them with the ( flags = #KMEANS_USE_INITIAL_LABELS ) flag, and then choose the best
-     * (most-compact) clustering.
+     * (most-compact) clustering. If the value is negative, the algorithm did not succeed, most likely
+     * because the input contains NaN or Inf.
      */
     public static double kmeans(Mat data, int K, Mat bestLabels, TermCriteria criteria, int attempts, int flags, Mat centers) {
         return kmeans_0(data.nativeObj, K, bestLabels.nativeObj, criteria.type, criteria.maxCount, criteria.epsilon, attempts, flags, centers.nativeObj);
@@ -5444,10 +5648,152 @@ public class Core {
      * compactness value are returned by the function. Basically, you can use only the core of the
      * function, set the number of attempts to 1, initialize labels each time using a custom algorithm,
      * pass them with the ( flags = #KMEANS_USE_INITIAL_LABELS ) flag, and then choose the best
-     * (most-compact) clustering.
+     * (most-compact) clustering. If the value is negative, the algorithm did not succeed, most likely
+     * because the input contains NaN or Inf.
      */
     public static double kmeans(Mat data, int K, Mat bestLabels, TermCriteria criteria, int attempts, int flags) {
         return kmeans_1(data.nativeObj, K, bestLabels.nativeObj, criteria.type, criteria.maxCount, criteria.epsilon, attempts, flags);
+    }
+
+
+    //
+    // C++:  int cv::solveLP(Mat Func, Mat Constr, Mat& z, double constr_eps)
+    //
+
+    /**
+     * Solve given (non-integer) linear programming problem using the Simplex Algorithm (Simplex Method).
+     *
+     * What we mean here by "linear programming problem" (or LP problem, for short) can be formulated as:
+     *
+     * \(\mbox{Maximize } c\cdot x\\
+     *  \mbox{Subject to:}\\
+     *  Ax\leq b\\
+     *  x\geq 0\)
+     *
+     * Where \(c\) is fixed {@code 1}-by-{@code n} row-vector, \(A\) is fixed {@code m}-by-{@code n} matrix, \(b\) is fixed {@code m}-by-{@code 1}
+     * column vector and \(x\) is an arbitrary {@code n}-by-{@code 1} column vector, which satisfies the constraints.
+     *
+     * Simplex algorithm is one of many algorithms that are designed to handle this sort of problems
+     * efficiently. Although it is not optimal in theoretical sense (there exist algorithms that can solve
+     * any problem written as above in polynomial time, while simplex method degenerates to exponential
+     * time for some special cases), it is well-studied, easy to implement and is shown to work well for
+     * real-life purposes.
+     *
+     * The particular implementation is taken almost verbatim from <b>Introduction to Algorithms, third
+     * edition</b> by T. H. Cormen, C. E. Leiserson, R. L. Rivest and Clifford Stein. In particular, the
+     * Bland's rule &lt;http://en.wikipedia.org/wiki/Bland%27s_rule&gt; is used to prevent cycling.
+     *
+     * @param Func This row-vector corresponds to \(c\) in the LP problem formulation (see above). It should
+     * contain 32- or 64-bit floating point numbers. As a convenience, column-vector may be also submitted,
+     * in the latter case it is understood to correspond to \(c^T\).
+     * @param Constr {@code m}-by-{@code n+1} matrix, whose rightmost column corresponds to \(b\) in formulation above
+     * and the remaining to \(A\). It should contain 32- or 64-bit floating point numbers.
+     * @param z The solution will be returned here as a column-vector - it corresponds to \(c\) in the
+     * formulation above. It will contain 64-bit floating point numbers.
+     * @param constr_eps allowed numeric disparity for constraints
+     * @return One of cv::SolveLPResult
+     */
+    public static int solveLP(Mat Func, Mat Constr, Mat z, double constr_eps) {
+        return solveLP_0(Func.nativeObj, Constr.nativeObj, z.nativeObj, constr_eps);
+    }
+
+
+    //
+    // C++:  int cv::solveLP(Mat Func, Mat Constr, Mat& z)
+    //
+
+    public static int solveLP(Mat Func, Mat Constr, Mat z) {
+        return solveLP_1(Func.nativeObj, Constr.nativeObj, z.nativeObj);
+    }
+
+
+    //
+    // C++:  double cv::linearAssignment(Mat cost, vector_int& assignment, double costThreshold = DBL_MAX)
+    //
+
+    /**
+     * Solves the rectangular linear assignment problem.
+     *
+     * Pairs the rows of a cost matrix with its columns at the lowest total cost, each row taking at most
+     * one column and each column at most one row. Costs may be negative.
+     *
+     * {@code costThreshold} is the price of leaving a row unmatched, not a filter applied afterwards. The
+     * function minimises
+     *
+     * \(\sum_{(i,j)\,\in\,\mathcal{M}}\texttt{cost}(i,j)\;+\;\texttt{costThreshold}\cdot\bigl(\min(M,N)-|\mathcal{M}|\bigr)\)
+     *
+     * so a pair is made only when it costs less than leaving it unmade, and any pair above the threshold
+     * is forbidden. The default threshold forbids nothing and gives the plain optimal assignment.
+     *
+     * A cell that is infinite or NaN marks a pair that may not be matched, whatever {@code costThreshold} is.
+     * Both are treated the same way and for the same reason: neither is a cost the solver can compare, so
+     * the pair is excluded rather than guessed at. Infinity is the natural way for a caller to say "these
+     * two cannot go together"; NaN usually means the cost could not be computed, and excluding it keeps
+     * one bad cell from turning the whole result into NaN. A row left with no usable cell simply reports
+     * <ul>
+     *   <li>
+     * 1, and a matrix of nothing but non-finite cells returns an empty matching with a total of 0.
+     *   </li>
+     * </ul>
+     *
+     * Several matchings can share the lowest total, as in a matrix of repeated columns. Any one of them
+     * may be returned, so tests should compare the total rather than the pairing.
+     *
+     * @param cost {@code M}-by-{@code N} cost matrix, CV_32FC1, CV_64FC1 or CV_32SC1. Must not be empty. Infinite
+     * and NaN cells are forbidden pairs; an integer matrix has none, so only {@code costThreshold} can forbid
+     * a pair there.
+     * @param assignment Output vector of size {@code M}. Element {@code i} is the column matched to row {@code i}, or -1.
+     * @param costThreshold Maximum cost of a pair, and the price of each pair left unmade.
+     * @return Sum of {@code cost} over the matched pairs only, without the unassignment term; 0 if no pair was
+     * made.
+     *
+     * <b>Note:</b> Implemented from CITE: Crouse2016, which extends CITE: Jonker1987 to rectangular matrices.
+     */
+    public static double linearAssignment(Mat cost, MatOfInt assignment, double costThreshold) {
+        Mat assignment_mat = assignment;
+        return linearAssignment_0(cost.nativeObj, assignment_mat.nativeObj, costThreshold);
+    }
+
+    /**
+     * Solves the rectangular linear assignment problem.
+     *
+     * Pairs the rows of a cost matrix with its columns at the lowest total cost, each row taking at most
+     * one column and each column at most one row. Costs may be negative.
+     *
+     * {@code costThreshold} is the price of leaving a row unmatched, not a filter applied afterwards. The
+     * function minimises
+     *
+     * \(\sum_{(i,j)\,\in\,\mathcal{M}}\texttt{cost}(i,j)\;+\;\texttt{costThreshold}\cdot\bigl(\min(M,N)-|\mathcal{M}|\bigr)\)
+     *
+     * so a pair is made only when it costs less than leaving it unmade, and any pair above the threshold
+     * is forbidden. The default threshold forbids nothing and gives the plain optimal assignment.
+     *
+     * A cell that is infinite or NaN marks a pair that may not be matched, whatever {@code costThreshold} is.
+     * Both are treated the same way and for the same reason: neither is a cost the solver can compare, so
+     * the pair is excluded rather than guessed at. Infinity is the natural way for a caller to say "these
+     * two cannot go together"; NaN usually means the cost could not be computed, and excluding it keeps
+     * one bad cell from turning the whole result into NaN. A row left with no usable cell simply reports
+     * <ul>
+     *   <li>
+     * 1, and a matrix of nothing but non-finite cells returns an empty matching with a total of 0.
+     *   </li>
+     * </ul>
+     *
+     * Several matchings can share the lowest total, as in a matrix of repeated columns. Any one of them
+     * may be returned, so tests should compare the total rather than the pairing.
+     *
+     * @param cost {@code M}-by-{@code N} cost matrix, CV_32FC1, CV_64FC1 or CV_32SC1. Must not be empty. Infinite
+     * and NaN cells are forbidden pairs; an integer matrix has none, so only {@code costThreshold} can forbid
+     * a pair there.
+     * @param assignment Output vector of size {@code M}. Element {@code i} is the column matched to row {@code i}, or -1.
+     * @return Sum of {@code cost} over the matched pairs only, without the unassignment term; 0 if no pair was
+     * made.
+     *
+     * <b>Note:</b> Implemented from CITE: Crouse2016, which extends CITE: Jonker1987 to rectangular matrices.
+     */
+    public static double linearAssignment(Mat cost, MatOfInt assignment) {
+        Mat assignment_mat = assignment;
+        return linearAssignment_1(cost.nativeObj, assignment_mat.nativeObj);
     }
 
 
@@ -6180,9 +6526,6 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
     private static native void convertScaleAbs_1(long src_nativeObj, long dst_nativeObj, double alpha);
     private static native void convertScaleAbs_2(long src_nativeObj, long dst_nativeObj);
 
-    // C++:  void cv::convertFp16(Mat src, Mat& dst)
-    private static native void convertFp16_0(long src_nativeObj, long dst_nativeObj);
-
     // C++:  void cv::LUT(Mat src, Mat lut, Mat& dst)
     private static native void LUT_0(long src_nativeObj, long lut_nativeObj, long dst_nativeObj);
 
@@ -6248,6 +6591,9 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
     private static native void reduce_0(long src_nativeObj, long dst_nativeObj, int dim, int rtype, int dtype);
     private static native void reduce_1(long src_nativeObj, long dst_nativeObj, int dim, int rtype);
 
+    // C++:  void cv::reduce(Mat src, Mat& dst, ReduceParams params)
+    private static native void reduce_2(long src_nativeObj, long dst_nativeObj, long params_nativeObj);
+
     // C++:  void cv::merge(vector_Mat mv, Mat& dst)
     private static native void merge_0(long mv_mat_nativeObj, long dst_nativeObj);
 
@@ -6269,14 +6615,45 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
     // C++:  void cv::flipND(Mat src, Mat& dst, int axis)
     private static native void flipND_0(long src_nativeObj, long dst_nativeObj, int axis);
 
+    // C++:  void cv::squeeze(Mat src, Mat& dst, vector_int axes = std::vector<int>())
+    private static native void squeeze_0(long src_nativeObj, long dst_nativeObj, long axes_mat_nativeObj);
+    private static native void squeeze_1(long src_nativeObj, long dst_nativeObj);
+
+    // C++:  void cv::unsqueeze(Mat src, Mat& dst, vector_int axes)
+    private static native void unsqueeze_0(long src_nativeObj, long dst_nativeObj, long axes_mat_nativeObj);
+
+    // C++:  void cv::flatten(Mat src, Mat& dst, int startAxis = 0, int endAxis = -1)
+    private static native void flatten_0(long src_nativeObj, long dst_nativeObj, int startAxis, int endAxis);
+    private static native void flatten_1(long src_nativeObj, long dst_nativeObj, int startAxis);
+    private static native void flatten_2(long src_nativeObj, long dst_nativeObj);
+
+    // C++:  void cv::reshape(Mat src, Mat& dst, vector_int newShape, bool allowZero = false)
+    private static native void reshape_0(long src_nativeObj, long dst_nativeObj, long newShape_mat_nativeObj, boolean allowZero);
+    private static native void reshape_1(long src_nativeObj, long dst_nativeObj, long newShape_mat_nativeObj);
+
+    // C++:  void cv::concat(vector_Mat src, int axis, Mat& dst)
+    private static native void concat_0(long src_mat_nativeObj, int axis, long dst_nativeObj);
+
+    // C++:  void cv::split(Mat src, int axis, vector_int sizes, vector_Mat& dst)
+    private static native void split_1(long src_nativeObj, int axis, long sizes_mat_nativeObj, long dst_mat_nativeObj);
+
+    // C++:  void cv::slice(Mat src, vector_int starts, vector_int ends, vector_int steps, Mat& dst)
+    private static native void slice_0(long src_nativeObj, long starts_mat_nativeObj, long ends_mat_nativeObj, long steps_mat_nativeObj, long dst_nativeObj);
+
     // C++:  void cv::broadcast(Mat src, Mat shape, Mat& dst)
     private static native void broadcast_0(long src_nativeObj, long shape_nativeObj, long dst_nativeObj);
+
+    // C++:  void cv::texpr(String expr, vector_Mat inputs, vector_Mat& outputs)
+    private static native void texpr_0(String expr, long inputs_mat_nativeObj, long outputs_mat_nativeObj);
 
     // C++:  void cv::rotate(Mat src, Mat& dst, int rotateCode)
     private static native void rotate_0(long src_nativeObj, long dst_nativeObj, int rotateCode);
 
     // C++:  void cv::repeat(Mat src, int ny, int nx, Mat& dst)
     private static native void repeat_0(long src_nativeObj, int ny, int nx, long dst_nativeObj);
+
+    // C++:  void cv::repeat(Mat src, vector_int repeats, Mat& dst)
+    private static native void repeat_1(long src_nativeObj, long repeats_mat_nativeObj, long dst_nativeObj);
 
     // C++:  void cv::hconcat(vector_Mat src, Mat& dst)
     private static native void hconcat_0(long src_mat_nativeObj, long dst_nativeObj);
@@ -6355,6 +6732,9 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
     private static native void patchNaNs_0(long a_nativeObj, double val);
     private static native void patchNaNs_1(long a_nativeObj);
 
+    // C++:  void cv::finiteMask(Mat src, Mat& mask)
+    private static native void finiteMask_0(long src_nativeObj, long mask_nativeObj);
+
     // C++:  void cv::gemm(Mat src1, Mat src2, double alpha, Mat src3, double beta, Mat& dst, int flags = 0)
     private static native void gemm_0(long src1_nativeObj, long src2_nativeObj, double alpha, long src3_nativeObj, double beta, long dst_nativeObj, int flags);
     private static native void gemm_1(long src1_nativeObj, long src2_nativeObj, double alpha, long src3_nativeObj, double beta, long dst_nativeObj);
@@ -6367,6 +6747,9 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
 
     // C++:  void cv::transpose(Mat src, Mat& dst)
     private static native void transpose_0(long src_nativeObj, long dst_nativeObj);
+
+    // C++:  void cv::transpose(Mat src, vector_int order, Mat& dst)
+    private static native void transpose_1(long src_nativeObj, long order_mat_nativeObj, long dst_nativeObj);
 
     // C++:  void cv::transposeND(Mat src, vector_int order, Mat& dst)
     private static native void transposeND_0(long src_nativeObj, long order_mat_nativeObj, long dst_nativeObj);
@@ -6475,6 +6858,10 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
     private static native void mulSpectrums_0(long a_nativeObj, long b_nativeObj, long c_nativeObj, int flags, boolean conjB);
     private static native void mulSpectrums_1(long a_nativeObj, long b_nativeObj, long c_nativeObj, int flags);
 
+    // C++:  void cv::divSpectrums(Mat a, Mat b, Mat& c, int flags, bool conjB = false)
+    private static native void divSpectrums_0(long a_nativeObj, long b_nativeObj, long c_nativeObj, int flags, boolean conjB);
+    private static native void divSpectrums_1(long a_nativeObj, long b_nativeObj, long c_nativeObj, int flags);
+
     // C++:  int cv::getOptimalDFTSize(int vecsize)
     private static native int getOptimalDFTSize_0(int vecsize);
 
@@ -6494,6 +6881,16 @@ public static MinMaxLocResult minMaxLoc(Mat src) {
     // C++:  double cv::kmeans(Mat data, int K, Mat& bestLabels, TermCriteria criteria, int attempts, int flags, Mat& centers = Mat())
     private static native double kmeans_0(long data_nativeObj, int K, long bestLabels_nativeObj, int criteria_type, int criteria_maxCount, double criteria_epsilon, int attempts, int flags, long centers_nativeObj);
     private static native double kmeans_1(long data_nativeObj, int K, long bestLabels_nativeObj, int criteria_type, int criteria_maxCount, double criteria_epsilon, int attempts, int flags);
+
+    // C++:  int cv::solveLP(Mat Func, Mat Constr, Mat& z, double constr_eps)
+    private static native int solveLP_0(long Func_nativeObj, long Constr_nativeObj, long z_nativeObj, double constr_eps);
+
+    // C++:  int cv::solveLP(Mat Func, Mat Constr, Mat& z)
+    private static native int solveLP_1(long Func_nativeObj, long Constr_nativeObj, long z_nativeObj);
+
+    // C++:  double cv::linearAssignment(Mat cost, vector_int& assignment, double costThreshold = DBL_MAX)
+    private static native double linearAssignment_0(long cost_nativeObj, long assignment_mat_nativeObj, double costThreshold);
+    private static native double linearAssignment_1(long cost_nativeObj, long assignment_mat_nativeObj);
 
     // C++:  void cv::setNumThreads(int nthreads)
     private static native void setNumThreads_0(int nthreads);

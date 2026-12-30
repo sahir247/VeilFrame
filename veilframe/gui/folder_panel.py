@@ -657,6 +657,9 @@ class FolderAnalyzerPanel(QWidget):
 
         config = self._build_config_from_ui()
         self.btn_start_scan.hide()
+        self.btn_export.setEnabled(False)
+        self.tab_ai.setEnabled(False)
+        self.progress_bar.show()
         self.btn_cancel_scan.show()
         self.prog_box.show()
         self.lbl_progress_phase.setText("TRAVERSING DIRECTORY TREE")
@@ -757,15 +760,37 @@ class FolderAnalyzerPanel(QWidget):
 
     def _on_worker_finished(self, result: ScanResult):
         self._live_timer.stop()
-        self.current_result = result
         self.btn_cancel_scan.hide()
         self.btn_start_scan.show()
+        if result.is_cancelled:
+            self._discard_partial_scan()
+            self.lbl_progress_phase.setText("SCAN CANCELLED")
+            self.lbl_progress_status.setText("No report was created.")
+            self.lbl_progress_counters.clear()
+            self.progress_bar.hide()
+            return
+        self.current_result = result
+        self.btn_export.setEnabled(True)
+        self.tab_ai.setEnabled(True)
         self.prog_box.hide()
-
         self._populate_results(result)
+
+    def _discard_partial_scan(self):
+        self.current_result = None
+        self.tree_widget.clear()
+        self._tree_folder_items.clear()
+        self.dupes_tree.clear()
+        self.lbl_dupes_summary.clear()
+        self.ext_table.setRowCount(0)
+        for label in (self.lbl_stat_files, self.lbl_stat_folders, self.lbl_stat_size,
+                      self.lbl_stat_wasted, self.lbl_stat_speed, self.lbl_stat_depth):
+            label.setText("—")
+        self.tab_ai.clear_scan_result()
+        self.tab_ai.setEnabled(True)
 
     def _on_worker_failed(self, err_msg: str):
         self._live_timer.stop()
+        self._discard_partial_scan()
         self.btn_cancel_scan.hide()
         self.btn_start_scan.show()
         self.prog_box.hide()
@@ -878,7 +903,12 @@ class FolderAnalyzerPanel(QWidget):
                     self.dupes_tree.addTopLevelItem(grp_item)
                     grp_item.setExpanded(True)
             else:
-                self.lbl_dupes_summary.setText("No duplicate files detected.")
+                self.lbl_dupes_summary.setText("No duplicates among readable files." if stats.error_count
+                                               else "No duplicate files detected.")
+            if stats.error_count:
+                self.lbl_dupes_summary.setText(
+                    f"Incomplete scan ({stats.error_count} read errors). {self.lbl_dupes_summary.text()}"
+                )
         finally:
             self.dupes_tree.setUpdatesEnabled(True)
 

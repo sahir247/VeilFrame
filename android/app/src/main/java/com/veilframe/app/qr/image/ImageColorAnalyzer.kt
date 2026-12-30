@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.scale
 
 /**
  * Result of analyzing an image's color distribution for QR code rendering.
@@ -186,7 +187,7 @@ object ImageColorAnalyzer {
                 val scale = targetDim.toFloat() / maxDim
                 val targetW = max(1, (bitmap.width * scale).toInt())
                 val targetH = max(1, (bitmap.height * scale).toInt())
-                Pair(Bitmap.createScaledBitmap(bitmap, targetW, targetH, true), true)
+                Pair(bitmap.scale(targetW, targetH), true)
             } else {
                 Pair(bitmap, false)
             }

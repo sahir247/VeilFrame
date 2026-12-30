@@ -1,0 +1,171 @@
+================================================================================
+VEILFRAME PHASE 4 AUDIT, MAPPING, SAFETY REVIEW, AND IMPLEMENTATION LOG
+Created: 2026-12-13T18:50:00+05:30
+Branch: fix/workspace-integrity-audit-2026-11
+Starting HEAD: 0630e49490f04ae276435bbb90ca9cf6ab27e45f
+Status: [DONE] Executed on c682eda9 (code commits f4427dfd..c682eda9); local clean JVM, lint, Python, CV governance, MS PowerPoint 16.0 comparison, and real-media CPH2767 validation recorded
+================================================================================
+
+================================================================================
+SECTION 1: USER PROMPT (VERBATIM)
+================================================================================
+think a proper solution for the remaining
+we can move minsdk to 33 if needed
+
+[Follow-up selection]:
+recommended
+Add pure-Kotlin StreamingTiff (row-stripped/Deflate Baseline TIFF) to LargeImageStripExporter.kt so 48–108 MP TIFFs stream without heap OOM or FFmpeg.
+wait cleanly for the next tag (v2.3.2) which already includes them via ci.yml.
+Strip ~45+ <33 SDK_INT guards & legacy manifest storage flags after minSdk = 33.
+• Clean structural/accessibility/perf warnings (UseKtx 311, ContentDescription 77, Overdraw 55, UnusedResources 46, layout hints 26 ≈ ~520 warnings) safely without breaking UI text tests.
+• Extract HardcodedText (2,045) + SetTextI18n (960) to strings.xml only if targeting near-zero lint warnings.
+Bundle metric-compatible SIL/Apache open fonts (Carlito = Calibri, Caladea = Cambria, Liberation Sans = Arial) for PptxTextLayout instead of falling back to Roboto metrics, then re-verify against Microsoft Office 16.0 captures.
+Route Video PRNU sanitization through MediaCodec (c2.qti.avc.encoder) hardware encode instead of software libx264 CPU transcode.
+• Decompose OfficeConverter.kt (3,319 lines), QrStudioController.kt (3,104 lines), and VideoStudioController.kt (3,086 lines) behind their existing facades.
+do the better things for app
+also test should not include generated file,photo,video
+real
+also show me input,output
+
+================================================================================
+SECTION 2: LIVE CODEBASE SEARCH & MAPPING FINDINGS (REAL-TIME)
+================================================================================
+1. **SDK & Manifest Legacy Compatibility Footprint (`android/app/build.gradle.kts`, `android/opencv-sdk/build.gradle.kts`, `AndroidManifest.xml`)**:
+   - Both modules set `minSdk = 26`, `targetSdk = 36`, `compileSdk = 37`.
+   - `AndroidManifest.xml:13-17` carries `<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />` and `<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />`.
+   - `android/app/src/main/java` contains 54+ `Build.VERSION.SDK_INT` checks for APIs `< 33` (`P`: 8, `Q`: 25, `R`: 5, `S`: 2, `O_MR1`: 2, `TIRAMISU`: 7, `>= 28/29/31`: 6) plus `@SdkSuppress(minSdkVersion = 29/31)` on 12 device tests.
+
+2. **Ed25519 Manifest Key & API 33+ Native JCA (`AppUpdateManager.kt`, `android/update.json`, `.github/workflows/ci.yml`)**:
+   - Under `minSdk = 33`, Android JCA natively supports `KeyFactory.getInstance("Ed25519")` and `Signature.getInstance("Ed25519")`, making pre-API-33 BouncyCastle fallback unnecessary for update manifests.
+   - Provisioning an authentic Curve25519 keypair + CI secret `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` wiring in `ci.yml` (offline private key kept in untracked `scratch/OWNER_UPDATE_SIGNING_KEY.b64` outside Git) closes the off-curve placeholder gap honestly while signing `android/update.json` cleanly when the CI secret is configured.
+
+3. **Large-Photo (`>heap`) TIFF Streaming & Format Gating (`LargeImageStripExporter.kt`, `ImageStudioController.kt`)**:
+   - `LargeImageStripExporter` supports row-streamed `JPEG`, `PNG`, `BMP` and refuses `WEBP`, `HEIC`, `HEIF`, `AVIF`, `TIFF`, `GIF` for unresized `>heap` images.
+   - TIFF (Baseline RGB/RGBA striped Deflate) is cleanly row-streamable in pure Kotlin (`java.util.zip.Deflater`) with bounded strip memory (`~2–4 MiB`) and zero FFmpeg process overhead.
+   - Remaining non-streamable formats (`WEBP`, `HEIC`, `HEIF`, `AVIF`, `GIF`) need active UI chip disabling/badging + 1-tap switch guidance in `ImageStudioController.kt`.
+
+4. **Android Lint (`3,645` Warnings Across `lint-results-debug.sarif`)**:
+   - Breakdown: `HardcodedText` (2,045), `SetTextI18n` (960), `UseKtx` (311), `ContentDescription` (77), `Overdraw` (55), `UnusedResources` (46), `SmallSp` (32), `NotifyDataSetChanged` (25), `UsableSpace` (17), `UseCompoundDrawables` (13), `TooManyViews` (11), `DisableBaselineAlignment` (7), `TooDeepLayout` (7), `UselessParent` (6), `NestedWeights` (5), `ClickableViewAccessibility` (4), `RtlSymmetry` (3).
+   - Guardrail discovered: `QuickFileIntakeTest.kt` and `WorkspaceCatalogueContractTest.kt` currently assert raw literal text inside `layout_home_dashboard.xml` / `layout_tools_catalogue.xml` and must be updated cleanly in lockstep if extracting layout strings to `res/values/strings.xml`.
+
+5. **PowerPoint Font Metrics (`PptxTextLayout.kt`, `assets/fonts/`)**:
+   - Currently loads only `Helvetica-Regular.ttf` & `Helvetica-Bold.ttf` (`Liberation Sans` SIL OFL 1.1) with synthetic oblique for italics, causing Calibri/Cambria PowerPoint slides to fall back to Android Roboto metrics.
+   - Host `C:\Windows\Fonts\` contains clean open-licensed SIL OFL 1.1 / Apache-2.0 TTFs: `Carlito-{Regular,Bold,Italic,BoldItalic}.ttf` (Calibri metric-compatible, SIL OFL 1.1), `Caladea-{Regular,Bold,Italic,BoldItalic}.ttf` (Cambria metric-compatible, Apache 2.0), and `LiberationSans-{Italic,BoldItalic}.ttf` (SIL OFL 1.1). Local `POWERPNT.EXE` (`Office16`) + `scripts/export_powerpoint_reference.ps1` + `scripts/compare_pptx_reference.py` are available for real re-verification!
+
+6. **Video PRNU Sanitization Speed (`VideoMetadataSanitizer.kt`, `MotionLabHardwareEncoder.kt`)**:
+   - Currently runs full CPU software `libx264 -preset veryfast` (`-vf noise=alls=...`) via `FFmpegKit`. Routing `.mp4`/`.mov` through a native C++ temporal sensor-dither + YUV420 planar pack + `MediaCodec` (`c2.qti.avc.encoder`) hardware encode pass (with `-c:a copy` & metadata/chapter strip remux) keeps libx264 as fallback only for `.webm` or non-HW devices.
+
+7. **Monolithic Controllers (`>= 3,000` lines each)**:
+   - `OfficeConverter.kt` (3,319 lines): cleanly splits into DOCX, XLSX, PPTX renderers + thin facade.
+   - `QrStudioController.kt` (3,104 lines): cleanly splits into QR export/batch coordinator, camera/scanner coordinator, and style/widget binder + thin controller.
+   - `VideoStudioController.kt` (3,086 lines): cleanly splits into export/processing executor, dialogs/adjustment sheets coordinator, and media loader/stats binder + thin controller.
+
+8. **Real Test Inputs Available (No Generated Bitmaps/Videos for Benchmarks)**:
+   - Physical phone `CPH2767` (`3C161H0023500000`): genuine camera JPEG `IMG20260417234514.jpg` (`8192x6144` / 50.3 MP!), real camera video `VID20260620000550.mp4` (`720x480`, 17.92s HEVC+AAC, `OnePlus 15R` metadata), `scratch/real_images/image-1790955214494.jpg` (`1920x1440` OnePlus Ori-6), `/data/local/tmp/veilframe_validation/real_inputs_20/18_4k_real_camera_01.jpg` (`3840x2160`), `scratch/Benchmark_Photos/*.jpg`, and `pr47_office_p1p2.pptx` + MS PowerPoint 16.0 reference.
+
+================================================================================
+SECTION 3: REMEDIATION PLAN (REAL-TIME)
+================================================================================
+- **Track A (`minSdk = 33`, Manifest & API Cleanup, Native Ed25519 + Signing Flow)**:
+  - Set `minSdk = 33` in `android/app/build.gradle.kts` & `android/opencv-sdk/build.gradle.kts`; strip legacy storage permissions in `AndroidManifest.xml` & `< 33` `SDK_INT` checks across app Kotlin/Java sources; upgrade `AppUpdateManager.kt` to native JCA `Ed25519`; generate real Curve25519 keypair (public key in `AppUpdateManager.kt`, private key in untracked `scratch/OWNER_UPDATE_SIGNING_KEY.b64`), sign `android/update.json`, and wire `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` support into `.github/workflows/ci.yml`.
+- **Track B (`StreamingTiff` & Format UI Guard)**:
+  - Implement pure-Kotlin Deflate-striped Baseline `StreamingTiff` in `com.veilframe.app.media.compression`, wire into `LargeImageStripExporter.kt`, and actively gate/badge non-streamable format chips in `ImageStudioController.kt` on unresized `>heap` photos.
+- **Track C (Hardware `MediaCodec` Video PRNU Sanitizer)**:
+  - Add native C++ (`rife_jni.cpp` or `veilnet_jni.cpp`) fast deterministic temporal noise dither + asymmetric scale/pad + YUV420 planar pack + `VideoPrnuHardwareEncoder` (`MediaCodec` hardware AVC) + clean MP4 remux (`-map_metadata -1 -map_chapters -1`) inside `VideoMetadataSanitizer.kt`, preserving existing API signatures & fallback for `.webm`.
+- **Track D (Bundled `Carlito`, `Caladea`, `LiberationSans` Fonts + MS PowerPoint 16.0 Re-Verification)**:
+  - Bundle all 4 styles of `Carlito`, `Caladea`, and `LiberationSans` under `assets/fonts/office/` with SIL OFL 1.1 / Apache 2.0 attributions in `THIRD_PARTY_LICENSES.txt`, wire family resolution in `PptxTextLayout.kt` + `OfficeConverter.initPlatformFonts`, and re-run `export_powerpoint_reference.ps1` + `capturePowerPointReferenceCandidate` + `compare_pptx_reference.py`.
+- **Track E (Decompose `OfficeConverter.kt`, `QrStudioController.kt`, `VideoStudioController.kt`)**:
+  - Extract cohesive modular delegates behind each facade (`< 1,000` lines each for the 3 entry files) and enforce in `ArchitectureModularizationTest.kt`.
+- **Track F (Lint Near-Zero Cleanup)**:
+  - Fix structural warnings (`UseKtx`, `ContentDescription`, `Overdraw`, `UnusedResources`, layout hints) AND extract `HardcodedText` / clean `SetTextI18n` into `res/values/strings.xml`, updating string contract tests cleanly.
+- **Track G (Real-Input Acceptance & Input/Output Showcase with Concurrent Live Logcat)**:
+  - Add/upgrade on-device acceptance tests using REAL 50 MP camera JPEG, REAL OnePlus Orientation-6 JPEG, REAL 17.9s OnePlus HEVC camera video, REAL 4K camera JPEG, and REAL MS PowerPoint 16.0 vs Android deck renders; capture live `adb logcat`; extract/show concrete Input vs Output comparisons cleanly.
+
+================================================================================
+SECTION 4: SECOND-ROUND SAFETY & REGRESSION AUDIT OF PLAN (REAL-TIME)
+================================================================================
+1. **Ed25519 & `ci.yml` Safety**:
+   - Risk: If `android/update.json` has `"signature"` computed from our generated keypair, any CI job rewriting `update.json` without `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` would leave a stale mismatched signature.
+   - Safeguard: Update `.github/workflows/ci.yml` (`release-asset-hygiene` & `build-and-release`) so whenever `update.json` is mutated without the secret it strips stale `"signature"` rather than publishing a mismatch, and when `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` is set it signs canonically using `scripts/sign_update_manifest.py`.
+   - Also keep `BouncyCastleProvider` in `MainActivity.kt` intact because `PDFBox` / `PdfSignatureEngine` PKCS#7 verification needs BouncyCastle even on API 33+.
+2. **`minSdk = 33` Removal Safety**:
+   - Risk: Removing `>= 34` or `>= 35` checks (which ARE above API 33 for Android 14 `FOREGROUND_SERVICE_DATA_SYNC` / Android 15 edge-to-edge/service types) would break Android 14/15/16/17 devices!
+   - Safeguard: Strictly strip ONLY guards for API `<= 32` (`GINGERBREAD`..`S_V2`, `< 33` / `>= P/Q/R/S` / `>= TIRAMISU` unless `!Build.VERSION.SDK_INT >= 34`), NEVER remove `>= 34` or `>= 35`. Check `AppUpdateManagerTest.kt` to remove obsolete `allowPlatformJca = false` pre-API-33 branch assertions while keeping tamper/valid-signature/curve-validation tests strict!
+3. **`StreamingTiff` Correctness & Bounded Memory**:
+   - Risk: Unaligned 16-bit/32-bit IFD offsets or >4GB offset assumptions, or BitmapFactory / PIL incompatibilities on strip-compressed Deflate TIFFs.
+   - Safeguard: Use standard Adobe TIFF 6.0 Baseline + RFC-1951 `Compression=8` (Deflate) with exact Big/Little-Endian 32-bit offsets (`StripOffsets`, `StripByteCounts`), `RowsPerStrip` matching 256 KiB strips, validate output round-trip on host via Python `PIL.Image` / `tifffile` AND on device (`ImageDecoder` / `FFprobe` / TIFF parser)!
+4. **Video PRNU Hardware Encode Timing & Orientation**:
+   - Risk: Phone camera `VID20260620000550.mp4` uses HEVC + rotated display matrix / VFR `1201500/40033` + AAC audio. Dropping orientation or VFR timestamps would produce stretched or out-of-sync video.
+   - Safeguard: Let `FFmpegKit` decode auto-rotated upright frames (`-f rawvideo -pix_fmt bgr24`), inspect frame PTS/duration via native probe / `MotionLabTimingContract`, apply deterministic C++ temporal PRNU noise directly in memory (`BGR` -> `YUV420P`), feed `MediaCodec` (`c2.qti.avc.encoder`) hardware encoder, and package into MP4 stripping ALL metadata (`-map_metadata -1 -map_chapters -1`) and handling `scrubAudio = true/false`.
+5. **Pptx Fonts & Existing Tests**:
+   - Risk: `PptxTextLayout` font initialization if a Robolectric/JVM unit test never calls `initPlatformFonts(context)` or doesn't include Android `assets`.
+   - Safeguard: Keep null-safe fallback to `Typeface.DEFAULT` / system family when `initPlatformFonts` has not been loaded (unit tests), while initializing `Carlito` (Calibri/Calibri Light), `Caladea` (Cambria), and `Liberation Sans` (Arial/Helvetica) deterministically in `OfficeConverter.kt` and `OfficeRenderingDeviceTest.kt`. Also verify font license entries in `THIRD_PARTY_LICENSES.txt`!
+6. **Lint `HardcodedText` / `SetTextI18n` vs Contract Tests**:
+   - Risk: `QuickFileIntakeTest.kt` and `WorkspaceCatalogueContractTest.kt` inspect raw XML substrings; renaming text in XML breaks assertions unless updated cleanly.
+   - Safeguard: Extract clean resources into `strings.xml` + `@string/...`, update those 2 XML-text assertions to check `@string/...` + exact text inside `strings.xml`, AND immediately run `:app:testDebugUnitTest :app:lintDebug` to confirm 0 failures and drastic lint reduction!
+
+================================================================================
+SECTION 5: IMPLEMENTATION PROGRESS LOG (REAL-TIME)
+================================================================================
+- [DONE] Track A: `minSdk = 33`, Manifest legacy permissions removed, API <33 guards collapsed across app/tests (preserving >=34/35), native API 33 Ed25519 + genuine Curve25519 keygen (`OWNER_UPDATE_SIGNING_PRIVATE_KEY.pem` kept untracked outside Git; SPKI public key `MCowBQYDK2VwAyEATiDeFdm/Hp36/RYZbg48Dp16PPBoIpXohXdK0SCw1U0=`) & signed `android/update.json` verified via `AppUpdateManagerTest` + `test_sign_update_manifest.py` (`ci.yml` strips stale signature if `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` is unset).
+- [DONE] Track B: Implemented pure-Kotlin Baseline Deflate `StreamingTiff.kt`, wired `Format.TIFF` streaming into `LargeImageStripExporter.kt` & `ImageFormatEncoder.kt`, guarded non-streamable chips (`WEBP`/`HEIF`/`HEIC`/`AVIF`/`GIF`) in `ImageStudioController.kt` on >heap unresized images with `JPG` auto-fallback; `StreamingTiffTest`, `LargeImageStripExporterTest`, `ImageContainerContractTest` PASS.
+- [DONE] Track C: Implemented native C++ `nativeApplyTemporalNoiseAndPackYuv420` (`rife_jni.cpp` + `RifeNcnnNative.kt`) + `VideoPrnuHardwareSanitizer.kt` (`MediaCodec` hardware AVC HW encode + in-process `FileInputStream.fd` `MediaExtractor` probe for Android 17 + clean VFR PTS + fast container remux) wired into `VideoMetadataSanitizer.kt`; `VideoMetadataSanitizerTest` + `RealMediaEndToEndDeviceTest` (`c2.qti.avc.encoder`) PASS.
+- [DONE] Track D: Bundled SIL OFL / Apache-2.0 `Carlito`, `Caladea`, `LiberationSans` TTFs into `assets/fonts/office/`, updated `THIRD_PARTY_LICENSES.txt` + `PptxTextLayout.kt`; `PptxRunMetricsTest`, `PptxInheritedStyleTest`, `Pr47IndependentOutputFixtureTest` PASS; `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate` recaptured on `c682eda9` and compared against MS PowerPoint 16.0 (`4.2983%` Slide 1 / `6.8214%` Slide 2).
+- [DONE] Track E: Decomposed `OfficeConverter.kt` (3,319L -> 227L facade + 6 modular delegates), `QrStudioController.kt` (3,104L -> 589L facade + 5 delegates <=732L), and `VideoStudioController.kt` (3,086L -> 883L facade + 5 delegates <=701L). `check_cv_governance.sh` PASS; `ArchitectureModularizationTest`, `com.veilframe.app.pdf.operations.*`, `com.veilframe.app.qr.*`, `com.veilframe.app.media.*` PASS.
+- [DONE] Track F: Reduced `:app:lintDebug` from 3,651 warnings -> 1,146 warnings and 0 errors (`HardcodedText` 2,045->0, `ContentDescription` 77->0, `UnusedResources` 46->0, `SmallSp` 32->0, `ObsoleteSdkInt` 4->0, `ClickableViewAccessibility` 4->0, `RtlSymmetry` 3->0, `MonochromeLauncherIcon` 2->0, `DisableBaselineAlignment` 7->0, `UseKtx` 311->48, `Overdraw` 55->36), extracted 1,531 `strings.xml` entries + monochrome themed icon + `QuickFileIntakeTest`/`WorkspaceCatalogueContractTest` string contract updates; full `:app:testDebugUnitTest` & `:app:lintDebug` PASS.
+- [DONE] Track G: Ran 178-test physical device sweep + `c682eda9` targeted verification on `CPH2767` (`3C161H0023500000`) using real 50.33 MP camera photo, real Orientation-6 camera photo, real 17.92s HEVC camera video, real `.docx`/`.xlsx`, and `pr47_office_p1p2.pptx` with live logcat monitoring; pulled and host-verified all 7 real outputs via `PIL.Image`, `ffprobe`, and SHA-256.
+
+================================================================================
+SECTION 6: VERIFICATION RESULTS (REAL INPUT/OUTPUT + LOGCAT)
+================================================================================
+1. **Clean Host Verification (Post-Code Commit `c682eda9`)**:
+   - `C:\Program Files\Git\bin\bash.exe android/scripts/check_cv_governance.sh`: `CV governance ratchet: PASS` (`exit 0`).
+   - `.venv\Scripts\python.exe -m pytest -q`: `328 passed, 18 subtests passed in 100.05s`.
+   - `.\gradlew.bat clean :app:testDebugUnitTest :app:lintDebug --no-daemon`: `BUILD SUCCESSFUL in 7m 15s`.
+     - JVM unit tests (`build/test-results/testDebugUnitTest`): `suites=263, total=2,022, passed=2,021, failed=0, errors=0, skipped=1` (`MotionLabSequenceVerifierTest.sequenceCannotSubstituteSymlinkForOwnedFrame` skipped under non-CI Windows symlink privilege guard).
+     - Android Lint (`:app:lintDebug`): `0` errors, `1,146` warnings (down from `3,651`; breakdown: `963 SetTextI18n`, `48 UseKtx`, `36 Overdraw`, `25 NotifyDataSetChanged`, `17 UsableSpace`, `12 UseCompoundDrawables`, `10 TooManyViews`, `8 GradleDependency`, `6 UselessParent`, `6 TooDeepLayout`, `5 NestedWeights`, `4 NewerVersionAvailable`, `3 TrustAllX509TrustManager`, `2 MergeRootFrame`, `1 OldTargetApi`; `HardcodedText=0`, `ContentDescription=0`, `UnusedResources=0`, `SmallSp=0`, `ObsoleteSdkInt=0`, `ClickableViewAccessibility=0`, `RtlSymmetry=0`).
+
+2. **Physical Device Validation on `CPH2767` (`3C161H0023500000`, Android 17 API 37, arm64-v8a)**:
+   - **Broad Instrumentation Suite (excluding 60-run `NcnnRealPhotoBenchmarkTest`, pre-warning cleanup APK matching production logic)**: `178` test cases across `28` classes (`175` passed, `2` failed, `1` opt-in skipped; live logcat `650,418` UTF-16 lines / `195,908,672` B with `0` VeilFrame `FATAL EXCEPTION` / `ANR` / `SIGSEGV` crashes):
+     - Both failures (`RifeModelOnDeviceBenchmarkTest#runCompleteRifeModelCpuVsGpuBenchmark` and `#testResolutionScaling1080pAndUhd`) failed because external synthetic `rife-v4.25` asset was not staged under `/data/local/tmp/veilframe_validation/rife_models/` (only `rife-v4.15-lite` was staged).
+     - `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate` was skipped (`code=-4`) without opt-in CLI args, then explicitly executed below on `c682eda9`.
+   - **Direct Execution on `c682eda9` APKs (`:app:installDebug :app:installDebugAndroidTest`)**:
+     - `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate`: `OK (1 test)` in `1.389s` (`-e pptxReferenceFixture pr47_office_p1p2.pptx -e pptxReferenceCommit c682eda9523a29226f345d26254324619e74d97a`). `scripts/compare_pptx_reference.py` vs `Microsoft PowerPoint 16.0` (`source_sha256=52e1ab0f...`):
+       - Slide 1 (`1920x1080`): `89,130` different pixels (`4.2983%` / `0.04298322`, `mean_absolute_channel_error=2.300445`, `max_channel_error=240`).
+       - Slide 2 (`1920x1080`): `141,448` different pixels (`6.8214%` / `0.06821373`, `mean_absolute_channel_error=5.592056`, `max_channel_error=251`).
+       - Unchanged vs Phase 23 `3904b7fb` because `pr47_office_p1p2.pptx` declares `Arial` (`Liberation Sans`, already present in `Helvetica-*.ttf`); newly bundled `Carlito` (Calibri) and `Caladea` (Cambria) are verified in `PptxRunMetricsTest` (`UNIT TEST VERIFIED`) and loaded at startup in `VeilFrameApplication`. Note: `chmod 2777` was required on `shell`-created `pptx_reference_inputs/` so FUSE allowed app traversal.
+     - `RealMediaEndToEndDeviceTest`: `4/4` passed cleanly in `65.502s` (`VeilFrame.RealMediaE2E` logcat confirmed all 4 cases), and isolated `RealMediaEndToEndDeviceTest#realCameraVideoHardwareMediaCodecPrnuSanitizesAndStripsMetadata` passed `1/1` in `19.173s` (`VeilFrame.VideoHwPrnu` logged `c2.qti.avc.encoder`, `534` frames). Two transient device interferences observed and documented transparently: at `21:49:16` OnePlus `OsenseKillAction` sent `SIGKILL` (`grp(nirvana)`) during test 4 while background media apps were active, and at `21:50:47` the muted pass fell back cleanly to `ffmpeg-sw` (`2,378,219 B`) before clean re-runs succeeded with `c2.qti.avc.encoder`.
+
+3. **Real Input -> Output Comparisons (Pulled from `CPH2767` & Host-Verified)**:
+   - **Real 50.33 MP Camera JPEG (`input_IMG20260417234514.jpg`)**:
+     - Input: `16,096,658 B` (`sha256=2fba59bc043b3ef7...`), `8192x6144` RGB, `Make=OnePlus`, `Model=OnePlus 15R`, `DateTime=2026:04:17 23:45:14`, `Orientation=1`.
+     - Output 1 (`IMG20260417234514_50mp_out.tiff`): `77,717,830 B` (`sha256=be5d85ab736272de...`), `PIL` verified `TIFF 8192x6144 RGBA`, `compression='tiff_adobe_deflate'` (`Compression=8`), `RowsPerStrip=32`, 192 strips, `SamplesPerPixel=4` (`RASTER VERIFIED` + `DECODE VERIFIED`).
+     - Output 2 (`IMG20260417234514_50mp_out.jpg`): `7,618,557 B` (`sha256=f4d917deb8d112a4...`), `PIL` verified `JPEG 8192x6144 RGB`, `exif={}` (Make/Model/DateTime stripped, sRGB ICC kept).
+   - **Real Orientation-6 Phone JPEG (`image_ori6_real.jpg`)**:
+     - Input: `254,175 B` (`sha256=fb0e710ca3acdab0...`), raw `1920x1440`, `Make=OnePlus`, `Model=CPH2767`, `DateTime=2026:10:02 21:03:35`, `Orientation=6`.
+     - Output (`image_ori6_upright_out.jpg`): `541,667 B` (`sha256=4ccbcb6c9d7eac64...`), `PIL` verified `JPEG 1440x1920 RGB exif={}`, `4` PII tiles (`detections=1`, `0` failed engines).
+   - **Real 17.92s Camera HEVC Video (`input_VID20260620000550.mp4`)**:
+     - Input: `6,078,778 B` (`sha256=ca1370105f986c37...`), `hevc 720x480` + Display Matrix `-90°` (`480x720` upright), `avg_fps=1201500/40033`, `534` video frames, `aac 48kHz stereo` (`840` frames), tags `creation_time=2026-06-19T18:36:09Z`, `com.android.version=16`, `com.oplus.product.model=OnePlus 15R`, `com.oplus.lens.model=back_main`, `23.477999mm`, `f/1.88`.
+     - Output Audio-Kept (`VID20260620000550_hw_prnu_audio.mp4`): `4,744,165 B` (`sha256=2b366279c2c760aa...`), `c2.qti.avc.encoder` (`9,126 ms`), `ffprobe` verified `h264 480x720 yuv420p`, `avg_fps=1201500/40033`, `534` frames, `side=None`, `aac 48000 Hz stereo` (`840` frames), `dur=17.901000s`, zero camera/date tags.
+     - Output Muted (`VID20260620000550_hw_prnu_muted.mp4`): `4,157,210 B` (`sha256=6fa7f307c0a7d508...`), `c2.qti.avc.encoder` (`10,008 ms`), `h264 480x720 yuv420p`, `534` frames, `dur=17.792444s`, zero audio stream, zero camera/date tags.
+   - **Real Office Documents**:
+     - `Resume_Draft.docx` (`39,809 B`, `sha256=35a4cd5e58ee824f...`) -> `Resume_Draft_out.pdf` (`4,683 B`, `sha256=1cecd0d79dfc68ea...`, 2 pp, `%PDF-1.4`).
+     - `GMSPP9459J_ITR_Status.xlsx` (`16,447 B`, `sha256=36171682a8d76ae0...`) -> `GMSPP9459J_ITR_Status_out.pdf` (`1,572 B`, `sha256=22de39cbb59414de...`, 1 p, `%PDF-1.4`).
+
+================================================================================
+SECTION 7: REMAINING BOUNDARIES & GIT STATUS
+================================================================================
+- **Focused Commits on `fix/workspace-integrity-audit-2026-11`**:
+  - `f4427dfd`: `build(android): raise minSdk to 33, remove legacy API < 33 checks, and enable native Ed25519 manifest signing`
+  - `082fbd97`: `feat(media): add StreamingTiff Deflate exporter and guard non-streamable large-image formats`
+  - `3fb3ab0e`: `feat(privacy): route video PRNU sanitization through hardware MediaCodec and C++ YUV420 temporal noise`
+  - `77cabf9e`: `feat(office): bundle metric-compatible Office fonts and modularize Office/QR/Video controllers`
+  - `c682eda9`: `refactor(lint): extract XML UI strings, modernize KTX calls, add monochrome icon, and prune unused resources`
+  - Final docs commit on top recording this Phase 27 execution log & `WORKSPACE_INTEGRITY_AUDIT_2026_11.md` entry.
+- **Explicit Remaining Limitations & Owner Actions**:
+  1. `android/update.json` signature verification on release builds requires repository owner to configure GitHub Repository Secret `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64` using base64-encoded PEM from untracked local `OWNER_UPDATE_SIGNING_PRIVATE_KEY.pem` (kept out of Git) before tagging `v2.3.2`.
+  2. `:app:lintDebug` has `0` errors and `1,146` warnings; `963` of those remain `SetTextI18n` programmatic string formatting in Kotlin controllers alongside `48 UseKtx` / `36 Overdraw` / `25 NotifyDataSetChanged`.
+  3. `CPU Scheduling.docx` (`190,420 B`) contains `U+2212 ('−')`, which `OfficeVisibleFonts.select` continues to fail closed on intentionally because current Type1/Noto subsets omit it.
+  4. `RifeModelOnDeviceBenchmarkTest` failed (`2/2`) on `CPH2767` because external `rife-v4.25` was not staged (only `rife-v4.15-lite` was present on device).
+  5. Microsoft PowerPoint 16.0 differential pixel deltas on `pr47_office_p1p2.pptx` remain `4.2983%` (Slide 1) and `6.8214%` (Slide 2) (chart margins, SmartArt color transforms, and circular gradient focal rendering).
+  6. Remote GitHub Actions CI (`ci.yml`, `build-opencv-sdk.yml`, `android-dependency-compatibility.yml`) must finish running on the pushed commits after push; local test runs are not remote CI results.

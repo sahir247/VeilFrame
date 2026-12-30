@@ -3,6 +3,7 @@
 #include <android/bitmap.h>
 #include <android/asset_manager_jni.h>
 #include "net.h"
+#include "veilnet_backend.h"
 #include "bitmap_scope.h"
 #include "vulkan_gpu_lifecycle.h"
 #include "jni_utf_scope.h"
@@ -62,19 +63,20 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeInit(
         if (useGpu) {
             g_veilnet_gpu_lease = veilframe::GpuInstanceLease(true);
             if (g_veilnet_gpu_lease.is_acquired() && ncnn::get_gpu_count() > 0) {
-                g_veilnet->opt.use_vulkan_compute = true;
-                g_is_gpu = true;
-                LOGI("VeilNet-Nano using Vulkan GPU compute acceleration");
-            } else {
-                g_veilnet_gpu_lease.reset();
-                LOGW("Vulkan GPU compute unavailable; falling back to CPU");
-                g_veilnet->opt.use_vulkan_compute = false;
-                g_is_gpu = false;
+                const int index = ncnn::get_default_gpu_index();
+                if (index >= 0 && index < ncnn::get_gpu_count()) {
+                    const auto& device = ncnn::get_gpu_info(index);
+                    g_is_gpu = !veilframe::veilnet_software_vulkan(
+                        device.type(), device.device_name(), device.driver_name());
+                    if (!g_is_gpu) LOGI("Software Vulkan adapter detected, using native CPU inference");
+                }
             }
-        } else {
-            g_veilnet->opt.use_vulkan_compute = false;
-            g_is_gpu = false;
+            if (!g_is_gpu) {
+                g_veilnet_gpu_lease.reset();
+                LOGW("Hardware Vulkan unavailable, falling back to CPU");
+            }
         }
+        g_veilnet->opt.use_vulkan_compute = g_is_gpu;
 
         g_veilnet->opt.lightmode = true;
         g_veilnet->opt.num_threads = 4;
@@ -117,6 +119,8 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeInit(
             return JNI_FALSE;
         }
 
+        // NCNN can turn off Vulkan while loading a graph.
+        g_is_gpu = g_is_gpu && g_veilnet->opt.use_vulkan_compute;
         LOGI("VeilNet-Nano loaded successfully (GPU: %s)", g_is_gpu ? "ON" : "OFF");
         return JNI_TRUE;
     } catch (const std::exception& e) {
@@ -136,6 +140,14 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeIsLoaded(
 ) {
     std::lock_guard<std::mutex> lock(g_veilnet_mutex);
     return (g_veilnet != nullptr) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativeIsVulkanEnabled(
+    JNIEnv*, jobject
+) {
+    std::lock_guard<std::mutex> lock(g_veilnet_mutex);
+    return (g_veilnet != nullptr && g_is_gpu) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
@@ -187,8 +199,11 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativePurifyBitmap(
             return JNI_FALSE;
         }
 
-        const int cSize = (coreSize > 0 && coreSize <= 2048) ? coreSize : 480;
-        const int hSize = (halo >= 0 && halo <= 64) ? halo : 16;
+        // Budget by the active backend, including explicit CPU requests.
+        const int cSize = veilframe::veilnet_core_size(g_is_gpu, coreSize, width, height);
+        const int hSize = (halo >= 0 && halo <= 64) ? halo : 32;
+        LOGI("VeilNet %s %dx%d requested core=%d effective core=%d halo=%d",
+             g_is_gpu ? "Vulkan" : "CPU", width, height, coreSize, cSize, hSize);
 
         veilframe::BitmapPixelScope srcScope(env, srcBitmap);
         veilframe::BitmapPixelScope dstScope(env, dstBitmap);
@@ -203,8 +218,8 @@ Java_com_veilframe_app_cv_prnu_ncnn_VeilNetNanoNative_nativePurifyBitmap(
         const uint8_t* srcPixels = static_cast<const uint8_t*>(srcScope.pixels);
         uint8_t* dstPixels = static_cast<uint8_t*>(dstScope.pixels);
 
-        const int maxTileW = cSize + 2 * hSize;
-        const int maxTileH = cSize + 2 * hSize;
+        const int maxTileW = std::min(cSize, width) + 2 * hSize;
+        const int maxTileH = std::min(cSize, height) + 2 * hSize;
         std::vector<uint8_t> rgbTileBuf(maxTileW * maxTileH * 3);
         const float normVals[3] = {1.0f / 255.0f, 1.0f / 255.0f, 1.0f / 255.0f};
 

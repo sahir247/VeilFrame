@@ -282,6 +282,15 @@ public class Model {
     }
 
 
+    //
+    // C++:  Model cv::dnn::Model::enableTF32(bool useTF32)
+    //
+
+    public Model enableTF32(boolean useTF32) {
+        return new Model(enableTF32_0(nativeObj, useTF32));
+    }
+
+
     @Override
     protected void finalize() throws Throwable {
         delete(nativeObj);
@@ -336,6 +345,9 @@ public class Model {
 
     // C++:  Model cv::dnn::Model::enableWinograd(bool useWinograd)
     private static native long enableWinograd_0(long nativeObj, boolean useWinograd);
+
+    // C++:  Model cv::dnn::Model::enableTF32(bool useTF32)
+    private static native long enableTF32_0(long nativeObj, boolean useTF32);
 
     // native support for java finalize() or cleaner
     private static native void delete(long nativeObj);

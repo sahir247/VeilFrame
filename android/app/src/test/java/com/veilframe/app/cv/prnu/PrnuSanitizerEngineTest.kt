@@ -14,6 +14,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+@org.robolectric.annotation.Config(sdk = [34])
 class PrnuSanitizerEngineTest {
 
     @Test
@@ -105,6 +107,7 @@ class PrnuSanitizerEngineTest {
             onMilestone = { milestones.add(it) }
         )
 
+        assertFalse(result)
         assertTrue(milestones.any { it.contains("metadata scrub") })
         dummyInput.delete()
         dummyOutput.delete()
@@ -167,18 +170,71 @@ class PrnuSanitizerEngineTest {
         dummyInput.writeBytes(ByteArray(128))
         val dummyOutput = File(context.cacheDir, "test_output_detailed.jpg")
 
+        dummyOutput.writeText("previous artifact")
         val res = PrnuSanitizerEngine.sanitizeImageFileDetailed(
             context = context,
             inputFile = dummyInput,
             outputFile = dummyOutput,
             mode = PrnuSanitizerEngine.DefenseMode.METADATA_ONLY
         )
-        assertTrue(res.isSuccess)
+        assertFalse(res.isSuccess)
         assertFalse(res.neuralStageExecuted)
         assertFalse(res.geometricStageExecuted)
-        assertNotNull(res.outputFile)
+        assertEquals(null, res.outputFile)
+        assertEquals("previous artifact", dummyOutput.readText())
 
         dummyInput.delete()
         dummyOutput.delete()
+    }
+
+    @Test
+    fun testDefaultHaloMatchesVeilNetV2ReceptiveField() {
+        assertEquals(32, com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_HALO)
+        assertEquals(1024, com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_CORE_SIZE)
+        assertTrue(com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative.DEFAULT_USE_GPU)
+    }
+
+    @Test
+    fun testSmoothWarpParamsStayAsymmetricSmoothAndInBounds() {
+        val sizes = listOf(
+            512 to 512,
+            277 to 319,
+            16 to 16,
+            4000 to 3000,
+            3000 to 4000
+        )
+        val amps = listOf(0.85f, 1.00f, 1.10f, 1.15f)
+        for (amp in amps) {
+            val rng = java.util.Random(42L)
+            repeat(50) {
+                val (w, h) = sizes[it % sizes.size]
+                val p = PrnuSanitizerEngine.sampleSmoothWarpParams(amp, w, h, rng)
+                assertEquals("Grid control count must remain resolution-invariant", 12, p.gridN)
+                assertTrue("Strain cap must stay <= 0.05", p.strainCap <= 0.05f)
+                assertTrue("Scale must remain in safe range (sx=${p.effSx}, sy=${p.effSy} for ${w}x${h})",
+                    p.effSx in 0.80..0.996 && p.effSy in 0.80..0.996)
+                assertTrue("Asymmetry must not collapse (|sx-sy|=${kotlin.math.abs(p.effSx - p.effSy)}, minGap=${p.minGap})",
+                    kotlin.math.abs(p.effSx - p.effSy) >= p.minGap * 0.85)
+                for ((cx, cy) in listOf(0 to 0, (w - 1) to 0, 0 to (h - 1), (w - 1) to (h - 1))) {
+                    val (mx, my) = PrnuSanitizerEngine.computeBaseWarpPoint(cx, cy, w, h, p)
+                    assertTrue("Corner ($cx,$cy) x=$mx out of bounds for ${w}x${h} (k1=${p.k1}, sx=${p.effSx})",
+                        mx >= 0f && mx <= (w - 1).toFloat())
+                    assertTrue("Corner ($cx,$cy) y=$my out of bounds for ${w}x${h} (k1=${p.k1}, sy=${p.effSy})",
+                        my >= 0f && my <= (h - 1).toFloat())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun testSmoothWarpCurvatureRemainsLowOn512Grid() {
+        val p = PrnuSanitizerEngine.sampleSmoothWarpParams(1.00f, 512, 512, java.util.Random(7L))
+        val xs = FloatArray(512) { x -> PrnuSanitizerEngine.computeBaseWarpPoint(x, 256, 512, 512, p).first }
+        var maxCurv = 0f
+        for (x in 1 until 511) {
+            val curv = kotlin.math.abs(xs[x + 1] - 2f * xs[x] + xs[x - 1])
+            if (curv > maxCurv) maxCurv = curv
+        }
+        assertTrue("Base warp curvature must stay ultra-smooth (got $maxCurv)", maxCurv < 0.005f)
     }
 }

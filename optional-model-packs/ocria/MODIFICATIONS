@@ -1,0 +1,14 @@
+OCRia-nano-1.5.2 Model Pack — Modifications Summary (§4(c), §7)
+
+Unmodified upstream v1.5.2 files (planned separate optional packs, NOT stored in Git):
+- det.onnx (FP32 text-line detector)
+- router.onnx (FP32 script and orientation router)
+- rec_latin.onnx (upstream QDQ INT8 Latin recognizer)
+- rec_world.onnx (upstream QDQ INT8 World/Indic recognizer)
+- Corresponding upstream *.charset.json, *.meta.json, and config.json metadata files
+
+Modified / derivative files (governed by OCRia-nano Model License §8 Share-a-Like):
+- tablenet_E_attn_ffn_int8_v152.onnx — selective INT8 attention/FFN quantization derived from upstream tablenet.onnx (10,485,831 bytes)
+- tablenet_axial_E_keep_heads_proj_v152.tnmx — custom mixed-precision TNMX serialization derived from upstream tablenet_axial.bin (496,944 bytes)
+
+Note: Upstream OCRia weights are NOT committed to Git or bundled in release APKs while legal review / written confirmation remains pending.

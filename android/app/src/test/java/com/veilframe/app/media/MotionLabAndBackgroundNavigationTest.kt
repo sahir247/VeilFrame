@@ -1,29 +1,186 @@
 package com.veilframe.app.media
 
+import android.app.Activity
 import android.net.Uri
+import android.os.Looper
+import androidx.compose.ui.platform.ComposeView
+import com.veilframe.app.R
 import com.veilframe.app.VeilFrameProcessingService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import java.io.File
 import java.lang.reflect.Modifier
 import java.util.UUID
 
 /**
  * Unit tests verifying:
- * 1. Motion Lab duration limit (60s / 1800 frames) and rate decoupling.
+ * 1. Motion Lab uncapped limits (>30s warning threshold, 6h/500k cap) and dynamic rate planning.
  * 2. Suppression of duplicate notifications in MotionLabForegroundService when VeilFrameProcessingService is active.
- * 3. Prevention of re-entrant prompt loops in MainNavigationController.
+ * 3. Mode switching rate independence, progress-above-Interpolate layout, Cancel confirmation, and single Result card.
+ * 4. Long-video warning "Do not show again" checkbox + single OK button persistence.
+ * 5. Prevention of re-entrant prompt loops in MainNavigationController.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class MotionLabAndBackgroundNavigationTest {
 
     @Test
     fun `verify Motion Lab duration and frame limits`() {
-        assertEquals(60, MotionLabController.MAX_DURATION_S)
-        assertEquals(1800, MotionLabController.MAX_FRAMES)
+        assertEquals(21_600, MotionLabController.MAX_DURATION_S)
+        assertEquals(500_000, MotionLabController.MAX_FRAMES)
+        assertEquals(30, MotionLabController.WARN_DURATION_S)
+    }
+
+    @Test
+    fun `MotionLabCadencePlanner computes dynamic CFR targets and respects 120 fps ceiling`() {
+        assertEquals(60.0, MotionLabCadencePlanner.chooseDynamicCfrTargetFps(24.0), 0.01)
+        assertEquals(60.0, MotionLabCadencePlanner.chooseDynamicCfrTargetFps(30.0), 0.01)
+        assertEquals(120.0, MotionLabCadencePlanner.chooseDynamicCfrTargetFps(60.0), 0.01)
+
+        val state30 = MotionLabCadencePlanner.computeRateOptions(30.0, isVfr = false, isProcessing = false)
+        assertEquals("60 fps (CFR)", state30.cfrChip.label)
+        assertEquals("2× (~60 fps)", state30.x2Chip.label)
+        assertEquals("4× (~120 fps)", state30.x4Chip.label)
+        assertTrue(state30.x4Chip.enabled)
+
+        val state60 = MotionLabCadencePlanner.computeRateOptions(60.0, isVfr = false, isProcessing = false)
+        assertEquals("120 fps (CFR)", state60.cfrChip.label)
+        assertEquals("2× (~120 fps)", state60.x2Chip.label)
+        assertTrue(state60.x2Chip.enabled)
+        assertEquals("4× (>120 fps cap)", state60.x4Chip.label)
+        assertFalse(state60.x4Chip.enabled)
+
+        val stateVfr = MotionLabCadencePlanner.computeRateOptions(28.4, isVfr = true, isProcessing = false)
+        assertEquals("2× (VFR ~57 fps)", stateVfr.x2Chip.label)
+        assertEquals("4× (VFR ~114 fps)", stateVfr.x4Chip.label)
+        assertTrue(stateVfr.x4Chip.enabled)
+    }
+
+    @Test
+    fun `compose screen places progress indicator strictly above primary action without legacy cancel`() {
+        val src = File("src/main/java/com/veilframe/app/ui/compose/motion/MotionLabComposeScreen.kt").let {
+            if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/ui/compose/motion/MotionLabComposeScreen.kt")
+        }.readText()
+        val progressIdx = src.indexOf("state.showProgress || state.statusText.isNotBlank()")
+        val ctaIdx = src.indexOf("visible = !state.hasResult")
+        assertTrue("Progress section must exist", progressIdx > 0)
+        assertTrue("Dual Interpolate/Cancel action must exist", ctaIdx > 0)
+        assertTrue("Progress section must sit strictly above primary action", progressIdx < ctaIdx)
+        val stringsXml = File("src/main/res/values/strings.xml").let {
+            if (it.exists()) it else File("android/app/src/main/res/values/strings.xml")
+        }.readText()
+        assertTrue(
+            "Save video string resource must be wired",
+            src.contains("R.string.vf_common_save_video") &&
+                stringsXml.contains("<string name=\"vf_common_save_video\">Save video</string>"),
+        )
+    }
+
+    @Test
+    fun `switching modes preserves target frame rate and dual button confirms cancel before hiding under result card`() {
+        val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_VeilFrame)
+        val composeView = ComposeView(activity)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val controller = MotionLabController(
+            activity = activity,
+            composeView = composeView,
+            scope = scope,
+            onPickVideoRequest = {},
+            onNavigateBack = {},
+        )
+        try {
+            // Select 4x rate, then switch across DIS / Farneback / RIFE: rate selection must stick.
+            controller.selectMultiplier(4)
+            assertFalse(controller.uiState.isTargetCfr)
+            assertEquals(4, controller.uiState.multiplier)
+
+            controller.selectMethod(MotionLabController.MotionMethod.DIS)
+            assertTrue("Switching to Fast (DIS) must preserve 4x selection", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
+
+            controller.selectMethod(MotionLabController.MotionMethod.FARNEBACK)
+            assertTrue("Switching to Quality (Farneback) must preserve 4x selection", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
+
+            controller.selectMethod(MotionLabController.MotionMethod.RIFE)
+            assertTrue("Switching back to RIFE must preserve 4x selection", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
+
+            // Simulate active RUNNING job: progress shown, busy mode switches CTA to Cancel w/ confirmation.
+            val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
+            val dummyOut = File(exportDir, "test_motion_${UUID.randomUUID()}.mp4").apply {
+                writeBytes(ByteArray(64) { 0x1A })
+            }
+            val jobId = UUID.randomUUID()
+            VeilFrameProcessingService.activeJob = ProcessingJob(
+                id = jobId,
+                type = JobType.MOTION_LAB_RIFE,
+                inputUri = Uri.fromFile(dummyOut),
+                outputUri = Uri.fromFile(dummyOut),
+                state = JobState.RUNNING,
+                progressPercent = 42,
+            )
+            controller.syncWithActiveService()
+            assertTrue(controller.uiState.showProgress)
+            assertTrue(controller.uiState.isBusy)
+            assertEquals(42, controller.uiState.progressPercent)
+
+            controller.handlePrimaryAction()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            val confirmDialog = ShadowDialog.getShownDialogs()
+                .filterIsInstance<androidx.activity.ComponentDialog>()
+                .lastOrNull { it.isShowing }
+            assertNotNull("Clicking Cancel must show Compose confirmation dialog", confirmDialog)
+            confirmDialog!!.dismiss()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Dismissing cancel confirmation must keep job active", controller.isProcessing)
+
+            // Simulate completion: result shown, busy cleared, 4x preserved.
+            VeilFrameProcessingService.activeJob = VeilFrameProcessingService.activeJob?.copy(
+                state = JobState.COMPLETED,
+                progressPercent = 100,
+            )
+            controller.syncWithActiveService()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(controller.uiState.isBusy)
+            assertTrue(controller.uiState.hasResult)
+            assertTrue("Target rate selection must remain preserved across processing transitions", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
+            dummyOut.delete()
+        } finally {
+            ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { it.dismiss() }
+            VeilFrameProcessingService.activeJob = null
+        }
+    }
+
+    @Test
+    fun `long video warning persists skip preference only when enabled`() {
+        val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_VeilFrame)
+        val prefs = activity.getSharedPreferences(MotionLabDialogs.PREFS_NAME, Activity.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val dialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 75L)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(dialog)
+        assertTrue(dialog!!.isShowing)
+        MotionLabDialogs.setSkipLongVideoWarning(activity, false)
+        assertFalse("Leaving checkbox unticked must keep warning active", MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+        dialog.dismiss()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+        MotionLabDialogs.setSkipLongVideoWarning(activity, true)
+        assertTrue("Checking Do not show again + OK must silence future popups", MotionLabDialogs.shouldSkipLongVideoWarning(activity))
     }
 
     @Test
@@ -99,5 +256,55 @@ class MotionLabAndBackgroundNavigationTest {
         manager.paramFile.delete()
         manager.binFile.delete()
         assertFalse("isModelReady must be false when model files are missing", manager.isModelReady())
+    }
+
+    @Test
+    fun `dismissing long video warning does not bypass upfront disk budget gate`() {
+        val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_VeilFrame)
+        val prefs = activity.getSharedPreferences(MotionLabDialogs.PREFS_NAME, Activity.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val dialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 3_600L)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull("Long video warning dialog should be shown", dialog)
+        assertTrue(
+            "Long video warning dialog should host ComposeView content",
+            dialog!!.window?.decorView?.findViewById<android.view.View>(android.R.id.content)
+                ?.let { it is android.view.ViewGroup && (0 until it.childCount).any { idx -> it.getChildAt(idx) is ComposeView } } == true
+        )
+        assertFalse(MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+        MotionLabDialogs.setSkipLongVideoWarning(activity, false)
+        assertFalse("Unchecked confirmation must not silence future warnings", MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+        MotionLabDialogs.setSkipLongVideoWarning(activity, true)
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        dialog.dismiss()
+        assertTrue(MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+
+        // Even with the 30s warning silenced forever, an impossible multi-hour 4K/1080p120 job is still refused upfront.
+        val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
+        val tightWorkDir = object : File(activity.cacheDir.absolutePath) {
+            override fun getUsableSpace(): Long = 512L * 1024L * 1024L
+        }
+        val massiveEstimate = com.veilframe.app.cv.motion.MotionLabDiskBudget.estimateJobWorkspaceBytes(
+            width = 1920,
+            height = 1080,
+            outputFps = 120.0,
+            durationMs = 21_600_000L, // 6 hours
+            sourceFileBytes = 2L * 1024L * 1024L * 1024L,
+            hasAudio = true,
+            includesInputStage = true
+        )
+        var refused = false
+        try {
+            com.veilframe.app.cv.motion.MotionLabDiskBudget.requireUpfrontJobFit(
+                workDirectory = tightWorkDir,
+                destinationDirectory = exportDir,
+                estimatedJobBytes = massiveEstimate
+            )
+        } catch (expected: IllegalStateException) {
+            refused = expected.message?.contains("Insufficient storage for Motion Lab") == true
+        }
+        assertTrue("Upfront disk budget must still refuse jobs that cannot fit", refused)
     }
 }

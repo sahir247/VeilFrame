@@ -10,6 +10,7 @@ import com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.PDSignature
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm
 import com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField
 import com.tom_roush.pdfbox.rendering.PDFRenderer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bouncycastle.asn1.ASN1InputStream
@@ -237,6 +238,8 @@ class PdfSignatureEngine(private val context: Context) {
                     )
                 )
             }
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: InvalidPasswordException) {
             Result.failure(e)
         } catch (e: Exception) {
@@ -255,6 +258,8 @@ class PdfSignatureEngine(private val context: Context) {
         try {
             val result = PdfStamperEngine.processPdf(pdfBytes, password)
             Result.success(result.rectifiedPdf)
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Result.failure(e)
         }

@@ -54,6 +54,15 @@ class WorkManagerStartupProGuardTest {
 
     @Test
     fun `WorkDatabase_Impl has accessible zero-argument constructor on classpath`() {
+        val hasWorkManager = try {
+            Class.forName("androidx.work.WorkManager")
+            true
+        } catch (_: ClassNotFoundException) {
+            false
+        }
+        // LiteRT 2.5.0 dropped its transitive androidx.work/Room dependency; keep the ProGuard
+        // rules defensive and fail closed whenever WorkManager is actually on the classpath.
+        if (!hasWorkManager) return
         val clazz = Class.forName("androidx.work.impl.WorkDatabase_Impl")
         assertNotNull("WorkDatabase_Impl class must be resolvable", clazz)
         val constructor = clazz.getDeclaredConstructor()

@@ -10,15 +10,22 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.veilframe.app.qr.AnimatedQrGenerator
 import com.veilframe.app.qr.QrGenerator
+import com.veilframe.app.qr.GenerationMode
 import com.veilframe.app.qr.QrRenderResult
 import com.veilframe.app.qr.error.QrError
 import androidx.annotation.VisibleForTesting
+import com.veilframe.app.qr.model.firstReadableAscii
 import com.veilframe.app.qr.model.ImageSource
 import com.veilframe.app.qr.model.QrDesign
 import com.veilframe.app.qr.model.QrFrame
 import com.veilframe.app.qr.model.QrMatrix
 import com.veilframe.app.qr.model.QrOutputFormat
 import com.veilframe.app.qr.model.QrOutputResult
+import com.veilframe.app.qr.validation.ScanabilityReport
+import com.veilframe.app.qr.validation.ScanabilityValidator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.graphics.Canvas
@@ -27,15 +34,125 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.graphics.createBitmap
 
 /**
  * Handles exporting QR codes as PNG, JPEG (with lossy compression warning),
  * vector SVG, animated GIF, and video (MP4/MOV) with EFQRCode-grade typed error boundary.
  */
 object QrExporter {
+
+    /** Successful publication requires the single pending row to have been updated. */
+    private suspend fun publishPending(context: Context, uri: Uri, values: ContentValues) {
+        currentCoroutineContext().ensureActive()
+        requirePublishedRow(context.contentResolver.update(uri, values, null, null))
+    }
+
+    @VisibleForTesting
+    internal fun requirePublishedRow(updatedRows: Int) {
+        if (updatedRows != 1) throw IOException("MediaStore publication updated $updatedRows rows; expected 1")
+    }
+
+
+    /** Strict verification is a publication precondition, not merely a preview warning. */
+    internal fun isVerified(report: ScanabilityReport, content: String): Boolean =
+        !report.validationSkipped && report.isStrictlyCompliant && report.isScanReady &&
+                report.decodeResult.success && report.decodeResult.text == content
+
+    internal suspend fun encodeVerifiedRaster(
+        bitmap: Bitmap,
+        content: String,
+        design: QrDesign,
+        matrix: QrMatrix,
+        format: Bitmap.CompressFormat,
+        quality: Int
+    ): QrOutputResult<ByteArray> = withContext(Dispatchers.IO) {
+        try {
+            currentCoroutineContext().ensureActive()
+            val bytes = java.io.ByteArrayOutputStream().use { out ->
+                if (!bitmap.compress(format, quality, out)) {
+                    return@withContext QrOutputResult.Failure(
+                        if (format == Bitmap.CompressFormat.PNG) QrError.Output.PngEncodingFailed("PNG encoding failed")
+                        else QrError.Output.JpegEncodingFailed("JPEG encoding failed")
+                    )
+                }
+                out.toByteArray()
+            }
+            val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Validation.ScanabilityFailed("Encoded raster could not be reopened")
+                )
+            try {
+                if (decoded.width != bitmap.width || decoded.height != bitmap.height) {
+                    return@withContext QrOutputResult.Failure(
+                        QrError.Validation.ScanabilityFailed("Encoded raster dimensions changed")
+                    )
+                }
+                val report = ScanabilityValidator.validateStrict(decoded, design, matrix, content)
+                currentCoroutineContext().ensureActive()
+                if (!isVerified(report, content)) {
+                    return@withContext QrOutputResult.Failure(
+                        QrError.Validation.ScanabilityFailed(
+                            "Encoded raster failed strict verification",
+                            report.warnings
+                        )
+                    )
+                }
+                QrOutputResult.Success(bytes)
+            } finally {
+                decoded.recycle()
+            }
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            QrOutputResult.Failure(QrError.fromThrowable(t))
+        }
+    }
+
+    suspend fun saveVerifiedRaster(
+        context: Context,
+        bitmap: Bitmap,
+        content: String,
+        design: QrDesign,
+        matrix: QrMatrix,
+        format: Bitmap.CompressFormat,
+        quality: Int
+    ): QrOutputResult<Uri> {
+        return when (val encoded = encodeVerifiedRaster(bitmap, content, design, matrix, format, quality)) {
+            is QrOutputResult.Failure -> encoded
+            is QrOutputResult.Success -> if (format == Bitmap.CompressFormat.PNG) {
+                saveImageBytesTyped(context, encoded.value, "png", "image/png")
+            } else {
+                saveImageBytesTyped(context, encoded.value, "jpg", "image/jpeg")
+            }
+        }
+    }
+
+    private suspend fun validateEncodedAnimation(
+        context: Context, file: File, matrix: QrMatrix,
+        design: QrDesign, content: String,
+        expectedFrameCount: Int? = null,
+    ): QrError? {
+        val report = AnimatedArtifactVerifier.verify(
+            context = context,
+            artifact = file,
+            matrix = matrix,
+            design = design,
+            expectedContent = content,
+            expectedFrameCount = expectedFrameCount,
+        )
+        if (report.isAllFramesScanReady) return null
+        val reason = report.failureReasons.firstOrNull() ?: "Encoded animation failed strict verification"
+        // A missing decoder, corrupt stream or full scratch volume cannot be fixed by changing
+        // the artwork. Only retry a completed verification with a genuine frame mismatch.
+        return if (report.totalFrames > 0 && report.frameReports.size == report.totalFrames &&
+            report.passedFrames < report.totalFrames
+        ) QrError.Validation.ScanabilityFailed(reason, report.failureReasons)
+        else QrError.Validation.ExecutionRejected(reason)
+    }
 
     private fun timestampName(ext: String): String {
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -68,70 +185,46 @@ object QrExporter {
 
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-
-                val compressed = context.contentResolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(format, quality, out)
-                } ?: false
-
-                if (!compressed) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        if (format == Bitmap.CompressFormat.PNG)
-                            QrError.Output.PngEncodingFailed("Bitmap compression returned false for PNG")
-                        else
-                            QrError.Output.JpegEncodingFailed("Bitmap compression returned false for JPEG")
-                    )
-                }
-
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                context.contentResolver.update(uri, cv, null, null)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                val compressed = FileOutputStream(file).use { out -> bitmap.compress(format, quality, out) }
-                if (!compressed) {
-                    file.delete()
-                    return@withContext QrOutputResult.Failure(
-                        if (format == Bitmap.CompressFormat.PNG)
-                            QrError.Output.PngEncodingFailed("Bitmap compression returned false for PNG")
-                        else
-                            QrError.Output.JpegEncodingFailed("Bitmap compression returned false for JPEG")
-                    )
-                }
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mime), null)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/QR")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+
+            val compressed = context.contentResolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(format, quality, out)
+            } ?: false
+
+            if (!compressed) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    if (format == Bitmap.CompressFormat.PNG)
+                        QrError.Output.PngEncodingFailed("Bitmap compression returned false for PNG")
+                    else
+                        QrError.Output.JpegEncodingFailed("Bitmap compression returned false for JPEG")
+                )
+            }
+
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
+            if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
         }
     }
@@ -169,7 +262,12 @@ object QrExporter {
     ): Pair<Uri?, com.veilframe.app.qr.validation.ScanabilityReport> {
         val mode = QrGenerator.defaultModeFor(design)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
-        val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(bitmap, effectiveDesign, matrix, content)
+        val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(
+            bitmap,
+            effectiveDesign,
+            matrix,
+            content
+        )
         if (!report.isScanReady) {
             return Pair(null, report)
         }
@@ -193,56 +291,41 @@ object QrExporter {
         val name = timestampName("svg")
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, "image/svg+xml")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    out.write(svgData.toByteArray(Charsets.UTF_8))
-                }
-                cv.clear()
-                cv.put(MediaStore.Downloads.IS_PENDING, 0)
-                context.contentResolver.update(uri, cv, null, null)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                FileOutputStream(file).use { out -> out.write(svgData.toByteArray(Charsets.UTF_8)) }
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("image/svg+xml"), null)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "image/svg+xml")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame/QR")
+                put(MediaStore.Downloads.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                out.write(svgData.toByteArray(Charsets.UTF_8))
+            }
+            cv.clear()
+            cv.put(MediaStore.Downloads.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
+            if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
         }
     }
@@ -283,7 +366,8 @@ object QrExporter {
                     if (!hitText.isNullOrBlank()) {
                         decodedText = hitText
                     }
-                } catch (_: Throwable) {}
+                } catch (_: Throwable) {
+                }
             }
             if (decodedText.isEmpty()) {
                 val mlPass = try {
@@ -298,7 +382,8 @@ object QrExporter {
                         val intArray = IntArray(rasterBmp.width * rasterBmp.height)
                         rasterBmp.getPixels(intArray, 0, rasterBmp.width, 0, 0, rasterBmp.width, rasterBmp.height)
                         val source = com.google.zxing.RGBLuminanceSource(rasterBmp.width, rasterBmp.height, intArray)
-                        val binaryBitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+                        val binaryBitmap =
+                            com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
                         com.google.zxing.MultiFormatReader().decode(binaryBitmap)?.text ?: ""
                     } catch (_: Throwable) {
                         ""
@@ -320,7 +405,7 @@ object QrExporter {
         )
         rasterBmp.recycle()
 
-        return if (!report.isScanReady && !report.validationSkipped) {
+        return if (!isVerified(report, targetContent)) {
             QrError.Validation.ScanabilityFailed(
                 report.warnings.firstOrNull() ?: "Strict scanability validation failed",
                 report.warnings
@@ -339,8 +424,8 @@ object QrExporter {
         design: QrDesign,
         expectedContent: String?
     ): QrError? {
-        val sourceFrames = AnimatedQrGenerator.extractSourceFrames(design)
-        if (sourceFrames.isEmpty()) {
+        val reconciledFrames = AnimatedQrGenerator.extractReconciledFrames(design)
+        if (reconciledFrames.isEmpty()) {
             val staticSvg = try {
                 SvgExporter.generateSvg(matrix, design)
             } catch (t: Throwable) {
@@ -348,13 +433,35 @@ object QrExporter {
             }
             return validateSvgScanability(staticSvg, design, matrix, expectedContent)
         }
+        // Q04: Reject dual-track animations whose full LCM cycle exceeds the verified sequence budget.
+        if (!AnimatedQrGenerator.isAnimationCycleFullyCovered(design)) {
+            return QrError.Animation.InvalidTimeline(
+                "Combined image and logo animation cycle exceeds verification limit; match durations or reduce frames."
+            )
+        }
 
-        // Validate every frame in the animation sequence to ensure no frame degrades scanability
-        for ((idx, frame) in sourceFrames.withIndex()) {
-            val frameDesign = design.copy(
-                imageSource = design.imageSource.copy(
-                    source = com.veilframe.app.qr.model.ImageSource.Memory(frame.bitmap)
+        // Q04: Validate every composed (image + logo) state across the reconciled timeline.
+        for ((idx, rf) in reconciledFrames.withIndex()) {
+            currentCoroutineContext().ensureActive()
+            val imgSource = if (rf.imageBitmap != null) {
+                design.imageSource.copy(
+                    source = ImageSource.Memory(rf.imageBitmap),
+                    overrideAnimatedFrames = null,
                 )
+            } else {
+                design.imageSource
+            }
+            val logoSource = if (rf.logoBitmap != null) {
+                design.logo?.copy(
+                    bitmap = rf.logoBitmap,
+                    source = ImageSource.Memory(rf.logoBitmap),
+                )
+            } else {
+                design.logo
+            }
+            val frameDesign = design.copy(
+                imageSource = imgSource,
+                logo = logoSource,
             )
             val frameSvg = try {
                 SvgExporter.generateSvg(matrix, frameDesign)
@@ -408,18 +515,29 @@ object QrExporter {
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
         val mode = QrGenerator.defaultModeFor(design)
         val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
-        val svgData = try {
-            SvgExporter.generateSvg(matrix, effectiveDesign)
-        } catch (t: Throwable) {
-            return@withContext QrOutputResult.Failure(
-                QrError.Rendering.SvgRenderFailed(t.message ?: "SVG generation failed", t)
+        if (effectiveDesign.resampleStyle.asciiProtection != null && AnimatedQrGenerator.isDesignAnimated(
+                effectiveDesign
             )
+        ) {
+            return@withContext saveAnimatedSvgTyped(context, matrix, effectiveDesign, content)
         }
-        val validationErr = validateSvgScanability(svgData, effectiveDesign, matrix, content)
-        if (validationErr != null) {
-            return@withContext QrOutputResult.Failure(validationErr)
-        }
-        saveSvgStringTyped(context, svgData)
+        effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
+            attempt = { candidate ->
+                currentCoroutineContext().ensureActive()
+                val svgData = try {
+                    SvgExporter.generateSvg(matrix, candidate)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    return@withContext QrOutputResult.Failure(
+                        QrError.Rendering.SvgRenderFailed(t.message ?: "SVG generation failed", t)
+                    )
+                }
+                val validationErr = validateSvgScanability(svgData, candidate, matrix, content)
+                if (validationErr != null) QrOutputResult.Failure(validationErr)
+                else saveSvgStringTyped(context, svgData)
+            },
+            retry = { it is QrOutputResult.Failure && it.error is QrError.Validation.ScanabilityFailed },
+        )
     }
 
     /**
@@ -456,56 +574,41 @@ object QrExporter {
         val name = timestampName(ext)
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    out.write(bytes)
-                }
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                context.contentResolver.update(uri, cv, null, null)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                FileOutputStream(file).use { out -> out.write(bytes) }
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mime), null)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/QR")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                out.write(bytes)
+            }
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
+            if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
         }
     }
@@ -555,18 +658,26 @@ object QrExporter {
         design: QrDesign,
         content: String?
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
-        val validationErr = validateAnimatedSvgScanability(matrix, design, content)
-        if (validationErr != null) {
-            return@withContext QrOutputResult.Failure(validationErr)
-        }
-        val svgData = try {
-            AnimatedQrGenerator.generateAnimatedSvg(matrix, design)
-        } catch (t: Throwable) {
-            return@withContext QrOutputResult.Failure(
-                QrError.Rendering.SvgRenderFailed(t.message ?: "Animated SVG generation failed", t)
-            )
-        }
-        saveSvgStringTyped(context, svgData)
+        design.firstReadableAscii<QrOutputResult<Uri>>(
+            attempt = { candidate ->
+                currentCoroutineContext().ensureActive()
+                val error = validateAnimatedSvgScanability(matrix, candidate, content)
+                if (error != null) {
+                    QrOutputResult.Failure(error)
+                } else {
+                    val svgData = try {
+                        AnimatedQrGenerator.generateAnimatedSvg(matrix, candidate)
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        return@withContext QrOutputResult.Failure(
+                            QrError.Rendering.SvgRenderFailed(t.message ?: "Animated SVG generation failed", t)
+                        )
+                    }
+                    saveSvgStringTyped(context, svgData)
+                }
+            },
+            retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
+        )
     }
 
     /**
@@ -660,55 +771,41 @@ object QrExporter {
 
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Video.Media.MIME_TYPE, mime)
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VeilFrame")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    videoFile.inputStream().use { input -> input.copyTo(out) }
-                }
-                cv.clear()
-                cv.put(MediaStore.Video.Media.IS_PENDING, 0)
-                context.contentResolver.update(uri, cv, null, null)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                videoFile.copyTo(file, overwrite = true)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, mime)
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VeilFrame/QR")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                videoFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            cv.clear()
+            cv.put(MediaStore.Video.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
+            if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
         }
     }
@@ -735,25 +832,32 @@ object QrExporter {
         design: QrDesign,
         matrix: QrMatrix
     ): QrError.Validation.ScanabilityFailed? {
-        if (!pdfFile.exists() || pdfFile.length() == 0L) return null
+        if (!pdfFile.exists() || pdfFile.length() == 0L) return QrError.Validation.ScanabilityFailed("PDF artifact is empty or missing")
         var pfd: ParcelFileDescriptor? = null
         var renderer: android.graphics.pdf.PdfRenderer? = null
         var page: android.graphics.pdf.PdfRenderer.Page? = null
         var rasterBmp: Bitmap? = null
         return try {
             pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY)
-            if (pfd == null) return null
+            if (pfd == null) return QrError.Validation.ScanabilityFailed("PDF artifact could not be opened")
             renderer = android.graphics.pdf.PdfRenderer(pfd)
-            if (renderer.pageCount <= 0) return null
+            if (renderer.pageCount != 1) return QrError.Validation.ScanabilityFailed("Expected exactly one printable QR page")
             page = renderer.openPage(0)
-            val renderW = maxOf(1024, page.width * 2)
-            val renderH = maxOf(1024, page.height * 2)
-            rasterBmp = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(rasterBmp)
-            canvas.drawColor(Color.WHITE)
-            page.render(rasterBmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-            val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(rasterBmp, design, matrix, content)
-            if (!report.isScanReady && !report.validationSkipped) {
+            // Render the actual centered square occupied by the QR, not the entire
+            // portrait page: the strict geometry verifier expects the QR's own bounds.
+            val side = minOf(page.width, page.height) * 0.8f
+            val renderSize = design.outputSize.coerceIn(512, 2048)
+            val scale = renderSize / side
+            val transform = android.graphics.Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(-(page.width - side) * 0.5f * scale, -(page.height - side) * 0.5f * scale)
+            }
+            rasterBmp = createBitmap(renderSize, renderSize, Bitmap.Config.ARGB_8888)
+            Canvas(rasterBmp).drawColor(Color.WHITE)
+            page.render(rasterBmp, null, transform, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val report =
+                com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(rasterBmp, design, matrix, content)
+            if (!isVerified(report, content)) {
                 QrError.Validation.ScanabilityFailed(
                     "Post-export PDF artifact verification failed: rendered page degraded scanability",
                     report.warnings
@@ -761,17 +865,26 @@ object QrExporter {
             } else {
                 null
             }
-        } catch (_: NoClassDefFoundError) {
-            null
-        } catch (_: UnsatisfiedLinkError) {
-            null
-        } catch (_: Exception) {
-            null
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            QrError.Validation.ScanabilityFailed("PDF artifact verification unavailable: ${t.message ?: t.javaClass.simpleName}")
         } finally {
-            try { rasterBmp?.recycle() } catch (_: Throwable) {}
-            try { page?.close() } catch (_: Throwable) {}
-            try { renderer?.close() } catch (_: Throwable) {}
-            try { pfd?.close() } catch (_: Throwable) {}
+            try {
+                rasterBmp?.recycle()
+            } catch (_: Throwable) {
+            }
+            try {
+                page?.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                renderer?.close()
+            } catch (_: Throwable) {
+            }
+            try {
+                pfd?.close()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -800,10 +913,12 @@ object QrExporter {
         val name = timestampName("pdf")
         val document = android.graphics.pdf.PdfDocument()
         try {
-            val pageInfo = android.graphics.pdf.PdfDocument.PageInfo.Builder(pageWidthPoints, pageHeightPoints, 1).create()
+            val pageInfo =
+                android.graphics.pdf.PdfDocument.PageInfo.Builder(pageWidthPoints, pageHeightPoints, 1).create()
             val page = document.startPage(pageInfo)
             val canvas = page.canvas
-            val scale = (pageWidthPoints.toFloat() * 0.8f) / bitmap.width.toFloat()
+            val scale =
+                minOf(pageWidthPoints.toFloat() / bitmap.width, pageHeightPoints.toFloat() / bitmap.height) * 0.8f
             val targetW = bitmap.width * scale
             val targetH = bitmap.height * scale
             val left = (pageWidthPoints - targetW) / 2f
@@ -829,58 +944,40 @@ object QrExporter {
 
                 var createdUri: Uri? = null
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val cv = ContentValues().apply {
-                            put(MediaStore.Downloads.DISPLAY_NAME, name)
-                            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame")
-                            put(MediaStore.Downloads.IS_PENDING, 1)
-                        }
-                        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
-                            ?: return@withContext QrOutputResult.Failure(
-                                QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                            )
-                        createdUri = uri
-                        val stream = context.contentResolver.openOutputStream(uri)
-                        if (stream == null) {
-                            context.contentResolver.delete(uri, null, null)
-                            createdUri = null
-                            return@withContext QrOutputResult.Failure(
-                                QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                            )
-                        }
-                        stream.use { out ->
-                            FileInputStream(tempPdf).use { fis ->
-                                fis.copyTo(out)
-                            }
-                        }
-                        cv.clear()
-                        cv.put(MediaStore.Downloads.IS_PENDING, 0)
-                        context.contentResolver.update(uri, cv, null, null)
-                        QrOutputResult.Success(uri)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VeilFrame")
-                        if (!dir.exists() && !dir.mkdirs()) {
-                            return@withContext QrOutputResult.Failure(
-                                QrError.Platform.StorageFailed(dir.absolutePath)
-                            )
-                        }
-                        val file = File(dir, name)
-                        tempPdf.copyTo(file, overwrite = true)
-                        android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("application/pdf"), null)
-                        val uri = try {
-                            androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                        } catch (_: Exception) {
-                            Uri.fromFile(file)
-                        }
-                        QrOutputResult.Success(uri)
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame/QR")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
                     }
+                    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                        ?: return@withContext QrOutputResult.Failure(
+                            QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                        )
+                    createdUri = uri
+                    val stream = context.contentResolver.openOutputStream(uri)
+                    if (stream == null) {
+                        context.contentResolver.delete(uri, null, null)
+                        createdUri = null
+                        return@withContext QrOutputResult.Failure(
+                            QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                        )
+                    }
+                    stream.use { out ->
+                        FileInputStream(tempPdf).use { fis ->
+                            fis.copyTo(out)
+                        }
+                    }
+                    cv.clear()
+                    cv.put(MediaStore.Downloads.IS_PENDING, 0)
+                    publishPending(context, uri, cv)
+                    QrOutputResult.Success(uri)
                 } catch (t: Throwable) {
                     createdUri?.let { uri ->
                         try {
                             context.contentResolver.delete(uri, null, null)
-                        } catch (_: Throwable) {}
+                        } catch (_: Throwable) {
+                        }
                     }
                     throw t
                 }
@@ -888,6 +985,7 @@ object QrExporter {
                 tempPdf.delete()
             }
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
         } finally {
             document.close()
@@ -923,55 +1021,41 @@ object QrExporter {
         val name = timestampName("png")
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    apngFile.inputStream().use { input -> input.copyTo(out) }
-                }
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                context.contentResolver.update(uri, cv, null, null)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                apngFile.copyTo(file, overwrite = true)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/QR")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                apngFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
-                try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
+                try {
+                    context.contentResolver.delete(uri, null, null)
+                } catch (_: Throwable) {
+                }
             }
+            if (t is CancellationException) throw t
             QrOutputResult.Failure(QrError.fromThrowable(t))
         }
     }
@@ -989,161 +1073,172 @@ object QrExporter {
     ): Uri? = saveApngTyped(context, apngFile).getOrNull()
 
     /**
+     * A strict bitmap read is only the first gate. If compression or PDF rendering loses
+     * the code, continue Auto at the next level. A storage failure must never republish.
+     */
+    internal suspend fun <T> withVerifiedOutput(
+        content: String,
+        design: QrDesign,
+        render: suspend (QrDesign) -> QrRenderResult,
+        release: (Bitmap) -> Unit = { it.recycle() },
+        finish: suspend (Bitmap, QrRenderResult.Success) -> QrOutputResult<T>,
+    ): QrOutputResult<T> = design.firstReadableAscii<QrOutputResult<T>>(
+        attempt = { candidate ->
+            currentCoroutineContext().ensureActive()
+            when (val result = render(candidate)) {
+                is QrRenderResult.Failure -> QrOutputResult.Failure(result.qrError)
+                is QrRenderResult.Success -> {
+                    val bitmap = result.bitmap ?: return QrOutputResult.Failure(
+                        QrError.Rendering.BitmapAllocationFailed(candidate.outputSize, candidate.outputSize)
+                    )
+                    try {
+                        currentCoroutineContext().ensureActive()
+                        if (isVerified(result.report, content)) {
+                            finish(bitmap, result)
+                        } else {
+                            QrOutputResult.Failure(
+                                QrError.Validation.ScanabilityFailed(
+                                    result.report.warnings.firstOrNull() ?: "Strict verification failed",
+                                    result.report.warnings,
+                                )
+                            )
+                        }
+                    } finally {
+                        release(bitmap)
+                    }
+                }
+            }
+        },
+        retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
+    )
+
+    internal suspend fun saveStatic(
+        context: Context,
+        content: String,
+        design: QrDesign,
+        mode: GenerationMode,
+        format: QrOutputFormat,
+    ): QrOutputResult<Uri> = withVerifiedOutput(
+        content, design,
+        render = { QrGenerator.generateStrictWithResultSuspend(content, it, mode) },
+    ) { bitmap, result ->
+        when (format) {
+            is QrOutputFormat.Png -> saveVerifiedRaster(
+                context, bitmap, content, result.design, result.matrix, Bitmap.CompressFormat.PNG, 100
+            )
+
+            is QrOutputFormat.Jpeg -> saveVerifiedRaster(
+                context, bitmap, content, result.design, result.matrix, Bitmap.CompressFormat.JPEG, format.quality
+            )
+
+            is QrOutputFormat.Pdf -> savePdfTyped(
+                context, bitmap, format.pageWidthPoints, format.pageHeightPoints, content, result.design, result.matrix
+            )
+
+            else -> error("Expected a PNG, JPEG or printable PDF")
+        }
+    }
+
+    /**
      * Authoritative typed export dispatcher implementing EFQRCode-grade multi-format export pipeline.
      */
     suspend fun exportTyped(
         context: Context,
         content: String,
         design: QrDesign = QrDesign(),
-        format: QrOutputFormat = QrOutputFormat.Png
+        format: QrOutputFormat = QrOutputFormat.Png,
+        mode: GenerationMode? = null,
     ): QrOutputResult<Uri> {
         if (content.isBlank()) {
             return QrOutputResult.Failure(QrError.Input.EmptyContent)
         }
 
         val materializedDesign = com.veilframe.app.qr.image.ImageSourceLoader.materializeDesign(context, design)
-        val mode = QrGenerator.defaultModeFor(materializedDesign)
-        val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, mode)
+        val effectiveMode = mode ?: QrGenerator.defaultModeFor(materializedDesign)
+        val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, effectiveMode)
+
+        if (format is QrOutputFormat.Png || format is QrOutputFormat.Jpeg || format is QrOutputFormat.Pdf) {
+            return saveStatic(context, content, effectiveDesign, effectiveMode, format)
+        }
 
         val matrix = try {
-            QrGenerator.generateMatrix(content, effectiveDesign, mode)
+            QrGenerator.generateMatrix(content, effectiveDesign, effectiveMode)
         } catch (t: Throwable) {
             return QrOutputResult.Failure(QrError.fromThrowable(t))
         }
 
+        if (format is QrOutputFormat.Svg) {
+            return if (AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
+                saveAnimatedSvgTyped(context, matrix, effectiveDesign, content)
+            } else {
+                saveSvgTyped(context, matrix, effectiveDesign, content)
+            }
+        }
+
+        // Keep one level for the whole timeline. A later frame can need more protection
+        // than the preview. Each attempt deletes its temporary file before the next one.
+        return effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
+            attempt = { candidate ->
+                currentCoroutineContext().ensureActive()
+                saveEncodedAnimation(context, content, matrix, candidate, format)
+            },
+            retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
+        )
+    }
+
+    private suspend fun saveEncodedAnimation(
+        context: Context,
+        content: String,
+        matrix: QrMatrix,
+        effectiveDesign: QrDesign,
+        format: QrOutputFormat,
+    ): QrOutputResult<Uri> {
+        // Q02: Refuse jobs that exceed full-verification frame limit or available space BEFORE encoding.
+        val plannedCount = AnimatedQrGenerator.extractSourceFrames(effectiveDesign).size
+        val verifyLimit = AnimatedArtifactVerifier.frameLimit(effectiveDesign.outputSize)
+        if (plannedCount > verifyLimit || verifyLimit <= 0) {
+            return QrOutputResult.Failure(
+                QrError.Animation.InvalidTimeline(
+                    "Animation has $plannedCount frame(s), exceeding verification limit ($verifyLimit) at ${effectiveDesign.outputSize}px. Reduce frames or resolution."
+                )
+            )
+        }
+        val estimatedBytes =
+            (plannedCount + 1L) * (effectiveDesign.outputSize.toLong() * effectiveDesign.outputSize * 5L + 65_536L)
+        if (context.cacheDir.usableSpace < estimatedBytes) {
+            return QrOutputResult.Failure(
+                QrError.Animation.InvalidTimeline(
+                    "Insufficient temporary storage for full verification (~${estimatedBytes / (1024L * 1024L)} MiB required)."
+                )
+            )
+        }
         return when (format) {
-            is QrOutputFormat.Png -> {
-                val renderResult = QrGenerator.generateStrictWithResultSuspend(content, effectiveDesign, mode = mode)
-                if (renderResult is QrRenderResult.Failure) {
-                    return QrOutputResult.Failure(renderResult.qrError)
-                }
-                val success = renderResult as QrRenderResult.Success
-                if (!success.report.isScanReady && !success.report.validationSkipped) {
-                    return QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed(
-                            success.report.warnings.firstOrNull() ?: "Scanability validation failed",
-                            success.report.warnings
-                        )
-                    )
-                }
-                val bmp = success.bitmap
-                    ?: return QrOutputResult.Failure(
-                        QrError.Rendering.BitmapAllocationFailed(effectiveDesign.outputSize, effectiveDesign.outputSize)
-                    )
-                try {
-                    saveBitmapTyped(context, bmp, Bitmap.CompressFormat.PNG, 100)
-                } finally {
-                    bmp.recycle()
-                }
-            }
-            is QrOutputFormat.Jpeg -> {
-                val renderResult = QrGenerator.generateStrictWithResultSuspend(content, effectiveDesign, mode = mode)
-                if (renderResult is QrRenderResult.Failure) {
-                    return QrOutputResult.Failure(renderResult.qrError)
-                }
-                val success = renderResult as QrRenderResult.Success
-                if (!success.report.isScanReady && !success.report.validationSkipped) {
-                    return QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed(
-                            success.report.warnings.firstOrNull() ?: "Scanability validation failed",
-                            success.report.warnings
-                        )
-                    )
-                }
-                val bmp = success.bitmap
-                    ?: return QrOutputResult.Failure(
-                        QrError.Rendering.BitmapAllocationFailed(effectiveDesign.outputSize, effectiveDesign.outputSize)
-                    )
-
-                try {
-                    // Verify post-compression JPEG scanability strictly before exporting
-                    val baos = java.io.ByteArrayOutputStream()
-                    val compressed = bmp.compress(Bitmap.CompressFormat.JPEG, format.quality, baos)
-                    if (!compressed) {
-                        return QrOutputResult.Failure(QrError.Output.JpegEncodingFailed("JPEG compression returned false"))
-                    }
-                    val jpegBytes = baos.toByteArray()
-                    val decodedBmp = android.graphics.BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                    if (decodedBmp != null) {
-                        try {
-                            val postCompressReport = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(
-                                decodedBmp,
-                                effectiveDesign,
-                                matrix,
-                                content
-                            )
-                            if (!postCompressReport.isScanReady && !postCompressReport.validationSkipped) {
-                                return QrOutputResult.Failure(
-                                    QrError.Validation.ScanabilityFailed(
-                                        "JPEG compression at quality ${format.quality} degraded scanability below decode threshold",
-                                        postCompressReport.warnings
-                                    )
-                                )
-                            }
-                        } finally {
-                            decodedBmp.recycle()
-                        }
-                    }
-
-                    saveImageBytesTyped(context, jpegBytes, "jpg", "image/jpeg")
-                } finally {
-                    bmp.recycle()
-                }
-            }
-            is QrOutputFormat.Svg -> {
-                if (AnimatedQrGenerator.isDesignAnimated(effectiveDesign)) {
-                    val validationErr = validateAnimatedSvgScanability(matrix, effectiveDesign, content)
-                    if (validationErr != null) {
-                        return QrOutputResult.Failure(validationErr)
-                    }
-                    val svgData = try {
-                        AnimatedQrGenerator.generateAnimatedSvg(matrix, effectiveDesign)
-                    } catch (t: Throwable) {
-                        return QrOutputResult.Failure(
-                            QrError.Rendering.SvgRenderFailed(t.message ?: "Animated SVG generation failed", t)
-                        )
-                    }
-                    saveSvgStringTyped(context, svgData)
-                } else {
-                    saveSvgTyped(context, matrix, effectiveDesign, content)
-                }
-            }
-            is QrOutputFormat.Pdf -> {
-                val renderResult = QrGenerator.generateStrictWithResultSuspend(content, effectiveDesign, mode = mode)
-                if (renderResult is QrRenderResult.Failure) {
-                    return QrOutputResult.Failure(renderResult.qrError)
-                }
-                val success = renderResult as QrRenderResult.Success
-                if (!success.report.isScanReady && !success.report.validationSkipped) {
-                    return QrOutputResult.Failure(
-                        QrError.Validation.ScanabilityFailed(
-                            success.report.warnings.firstOrNull() ?: "Scanability validation failed",
-                            success.report.warnings
-                        )
-                    )
-                }
-                val bmp = success.bitmap
-                    ?: return QrOutputResult.Failure(
-                        QrError.Rendering.BitmapAllocationFailed(effectiveDesign.outputSize, effectiveDesign.outputSize)
-                    )
-                try {
-                    savePdfTyped(context, bmp, format.pageWidthPoints, format.pageHeightPoints, content, effectiveDesign, matrix)
-                } finally {
-                    bmp.recycle()
-                }
-            }
             is QrOutputFormat.Gif -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
                     return QrOutputResult.Failure(QrError.Animation.EmptyFrames)
                 }
-                val gifResult = AnimatedQrGenerator.encodeToGifStreaming(matrix, effectiveDesign, frames, effectiveDesign.outputSize, format.loopCount)
+                val gifResult = AnimatedQrGenerator.encodeToGifStreaming(
+                    matrix,
+                    effectiveDesign,
+                    frames,
+                    effectiveDesign.outputSize,
+                    format.loopCount
+                )
                 if (gifResult is QrOutputResult.Failure) {
                     return QrOutputResult.Failure(gifResult.error)
                 }
                 val gifBytes = (gifResult as QrOutputResult.Success).value
-                saveGifTyped(context, gifBytes)
+                val artifact = File.createTempFile("qr_verify_gif_", ".gif", context.cacheDir)
+                try {
+                    artifact.writeBytes(gifBytes)
+                    val error = validateEncodedAnimation(context, artifact, matrix, effectiveDesign, content, frames.size)
+                    if (error != null) QrOutputResult.Failure(error) else saveGifTyped(context, gifBytes)
+                } finally {
+                    artifact.delete()
+                }
             }
+
             is QrOutputFormat.Apng -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
@@ -1163,11 +1258,13 @@ object QrExporter {
                     if (apngResult is QrOutputResult.Failure) {
                         return QrOutputResult.Failure(apngResult.error)
                     }
-                    saveApngTyped(context, tempFile)
+                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size)
+                    if (error != null) QrOutputResult.Failure(error) else saveApngTyped(context, tempFile)
                 } finally {
                     tempFile.delete()
                 }
             }
+
             is QrOutputFormat.Video -> {
                 val frames = AnimatedQrGenerator.extractSourceFrames(effectiveDesign)
                 if (frames.isEmpty()) {
@@ -1187,11 +1284,14 @@ object QrExporter {
                     if (vidResult is QrOutputResult.Failure) {
                         return QrOutputResult.Failure(vidResult.error)
                     }
-                    saveVideoTyped(context, tempFile)
+                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size)
+                    if (error != null) QrOutputResult.Failure(error) else saveVideoTyped(context, tempFile)
                 } finally {
                     tempFile.delete()
                 }
             }
+
+            else -> error("Expected GIF, APNG or video")
         }
     }
 
@@ -1199,38 +1299,56 @@ object QrExporter {
      * Opens system share sheet for [bitmap] using temporary cache file.
      * Prevents side-effect of permanently polluting the user's Pictures gallery.
      */
-    suspend fun share(context: Context, bitmap: Bitmap) = withContext(Dispatchers.IO) {
-        if (bitmap.isRecycled) return@withContext
-        val cacheShareDir = File(context.cacheDir, "share")
-        if (!cacheShareDir.exists()) {
-            cacheShareDir.mkdirs()
-        }
-        val shareFile = File(cacheShareDir, "qr_share.png")
-        try {
-            FileOutputStream(shareFile).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            val uri = try {
-                androidx.core.content.FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.provider",
-                    shareFile
-                )
-            } catch (_: Exception) {
-                Uri.fromFile(shareFile)
-            }
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = android.content.ClipData.newUri(context.contentResolver, "Share QR Code", uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val chooser = Intent.createChooser(intent, "Share QR Code").apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(chooser)
-        } catch (_: Throwable) {
-            // Non-fatal if share intent dispatch cannot be completed
-        }
+    suspend fun shareVerifiedRaster(
+        context: Context,
+        bitmap: Bitmap,
+        content: String,
+        design: QrDesign,
+        matrix: QrMatrix
+    ): QrOutputResult<Uri> = when (val encoded = encodeVerifiedRaster(
+        bitmap, content, design, matrix, Bitmap.CompressFormat.PNG, 100
+    )) {
+        is QrOutputResult.Failure -> encoded
+        is QrOutputResult.Success -> sharePngBytes(context, encoded.value)
     }
+
+    suspend fun share(context: Context, bitmap: Bitmap) {
+        if (bitmap.isRecycled) return
+        val bytes = java.io.ByteArrayOutputStream().use { out ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return
+            out.toByteArray()
+        }
+        sharePngBytes(context, bytes)
+    }
+
+    private suspend fun sharePngBytes(context: Context, bytes: ByteArray): QrOutputResult<Uri> =
+        withContext(Dispatchers.IO) {
+            var file: File? = null
+            try {
+                val dir = File(context.cacheDir, "share")
+                check(dir.isDirectory || dir.mkdirs()) { "Cannot create QR share directory" }
+                val artifact = File.createTempFile("qr_share_", ".png", dir)
+                file = artifact
+                artifact.writeBytes(bytes)
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context, "${context.packageName}.provider", artifact
+                )
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = android.content.ClipData.newUri(context.contentResolver, "Share QR Code", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(intent, "Share QR Code").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                currentCoroutineContext().ensureActive()
+                context.startActivity(chooser)
+                QrOutputResult.Success(uri)
+            } catch (t: Throwable) {
+                file?.delete()
+                if (t is CancellationException) throw t
+                QrOutputResult.Failure(QrError.fromThrowable(t))
+            }
+        }
 }
