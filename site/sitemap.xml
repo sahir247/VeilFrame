@@ -119,4 +119,10 @@
       <image:title>PDF signature after VeilFrame verification showing green checkmark</image:title>
     </image:image>
   </url>
+  <url>
+    <loc>https://sahir247.github.io/VeilFrame/privacy.html</loc>
+    <lastmod>2026-12-31</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
 </urlset>

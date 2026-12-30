@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#08080A" />
+  <title>Privacy Policy — VeilFrame</title>
+  <meta name="description"
+    content="VeilFrame processes files directly on your phone with no ads, no analytics, no accounts, and no cloud uploads." />
+  <link rel="canonical" href="https://sahir247.github.io/VeilFrame/privacy.html" />
+  <link rel="icon" type="image/svg+xml" href="assets/veilframe_logo.svg" />
+  <link rel="stylesheet" href="styles.css?v=2" />
+  <style>
+    .policy-wrap {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 104px 20px 72px;
+    }
+
+    .policy-wrap h1 {
+      font-size: clamp(2rem, 4vw, 2.7rem);
+      margin: 12px 0 10px;
+    }
+
+    .policy-meta {
+      color: var(--muted);
+      font-size: 0.85rem;
+      margin-bottom: 36px;
+    }
+
+    .policy-wrap h2 {
+      font-size: 1.18rem;
+      margin: 30px 0 10px;
+      color: var(--bone);
+    }
+
+    .policy-wrap p,
+    .policy-wrap li {
+      color: var(--zinc);
+      font-size: 0.96rem;
+      line-height: 1.65;
+    }
+
+    .policy-wrap ul {
+      padding-left: 20px;
+      display: grid;
+      gap: 6px;
+    }
+
+    .policy-wrap a {
+      color: var(--accent-hi);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  </style>
+</head>
+
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="./" aria-label="VeilFrame home">
+        <span class="brand-mark" aria-hidden="true">
+          <img src="assets/veilframe_logo.svg" width="30" height="30" alt="" />
+        </span>
+        <span class="brand-name">VeilFrame</span>
+      </a>
+      <a class="btn btn-secondary btn-sm" href="./">← Back to site</a>
+    </div>
+  </header>
+
+  <main class="policy-wrap">
+    <span class="eyebrow">Privacy Policy</span>
+    <h1>Your files stay on your phone.</h1>
+    <p class="policy-meta">Effective date: December 31, 2026 · Applies to VeilFrame for Android (<code>com.veilframe.app</code>)</p>
+
+    <h2>1. Zero data collection</h2>
+    <p>VeilFrame does not require an account, does not display ads, and does not include analytics, crash-reporting trackers, or telemetry SDKs. Your photos, videos, PDFs, scanned documents, Office files, Markdown notes, HTML files, and QR payloads are processed locally on your device and are never uploaded to any VeilFrame server.</p>
+
+    <h2>2. Backups</h2>
+    <p>Android cloud backups are disabled (<code>allowBackup="false"</code>) so private documents and temporary workspace files are not copied off your phone automatically.</p>
+
+    <h2>3. When VeilFrame uses the internet</h2>
+    <p>All 41 core tools work offline, including in Airplane Mode. Network access is requested only when you explicitly start one of these actions:</p>
+    <ul>
+      <li><strong>Update checks:</strong> Fetching release metadata and the Ed25519-signed update manifest from GitHub Releases (<code>github.com/sahir247/VeilFrame</code>) when you check for or download an update.</li>
+      <li><strong>Optional AI &amp; OCR downloads:</strong> Downloading optional extra models (such as OCRia-nano packs, MODNet, Lift &amp; Shift, or RIFE v4) verified against pinned SHA-256 checksums.</li>
+      <li><strong>Saved HTML viewer opt-in:</strong> External links, scripts, or images inside a local <code>.html</code> file stay blocked offline by default and only load if you explicitly choose to allow internet access for that file.</li>
+    </ul>
+
+    <h2>4. Third-party on-device libraries</h2>
+    <p>VeilFrame bundles open-source native libraries (PDFBox, Apache POI, OpenCV, FFmpegKit, Tencent NCNN, LiteRT, ZXing, BouncyCastle) and on-device Google ML Kit barcode/text recognition components. Processing runs locally on your device without sending your files to VeilFrame.</p>
+
+    <h2>5. Device permissions</h2>
+    <ul>
+      <li><strong>Camera:</strong> Used only while you actively scan a document or QR code.</li>
+      <li><strong>Storage / File picker:</strong> Used only for files you choose to open or save.</li>
+      <li><strong>Install packages (optional):</strong> Used only if you install a verified update downloaded inside the app.</li>
+    </ul>
+
+    <h2>6. Contact &amp; source code</h2>
+    <p>VeilFrame is open source under GPL-3.0. Inspect the full source at <a href="https://github.com/sahir247/VeilFrame" target="_blank" rel="noopener noreferrer">github.com/sahir247/VeilFrame</a>, report security issues via <a href="https://github.com/sahir247/VeilFrame/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>, or email <a href="mailto:parvezsahir@gmail.com">parvezsahir@gmail.com</a>.</p>
+  </main>
+</body>
+
+</html>
