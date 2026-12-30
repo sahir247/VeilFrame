@@ -13,17 +13,17 @@ buildscript {
         // the deprecated org.jetbrains.kotlin.android plugin to Android modules.
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
         constraints {
-            classpath("io.netty:netty-codec-http2:4.2.20.Final")
-            classpath("io.netty:netty-codec-http:4.2.20.Final")
-            classpath("io.netty:netty-handler:4.2.20.Final")
-            classpath("io.netty:netty-codec:4.2.20.Final")
-            classpath("io.netty:netty-common:4.2.20.Final")
-            classpath("io.netty:netty-buffer:4.2.20.Final")
-            classpath("io.netty:netty-transport:4.2.20.Final")
-            classpath("io.netty:netty-handler-proxy:4.2.20.Final")
-            classpath("org.bouncycastle:bcprov-jdk18on:1.86")
-            classpath("org.bouncycastle:bcpkix-jdk18on:1.86")
-            classpath("org.bouncycastle:bcutil-jdk18on:1.86")
+            classpath("io.netty:netty-codec-http2:4.2.21.Final")
+            classpath("io.netty:netty-codec-http:4.2.21.Final")
+            classpath("io.netty:netty-handler:4.2.21.Final")
+            classpath("io.netty:netty-codec:4.2.21.Final")
+            classpath("io.netty:netty-common:4.2.21.Final")
+            classpath("io.netty:netty-buffer:4.2.21.Final")
+            classpath("io.netty:netty-transport:4.2.21.Final")
+            classpath("io.netty:netty-handler-proxy:4.2.21.Final")
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87")
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.87")
+            classpath("org.bouncycastle:bcutil-jdk18on:1.87")
             classpath("com.google.protobuf:protobuf-java:4.36.2")
             classpath("org.jdom:jdom2:2.0.6.1")
             classpath("commons-io:commons-io:2.22.0")
@@ -54,8 +54,8 @@ subprojects {
                     "org.bouncycastle" -> if (
                         requested.name in setOf("bcprov-jdk18on", "bcpkix-jdk18on", "bcutil-jdk18on")
                     ) {
-                        useVersion("1.86")
-                        because("Fix critical/high BouncyCastle <1.85 CVEs in AGP lint/UTP tooling")
+                        useVersion("1.87")
+                        because("Fix critical/high BouncyCastle <1.87 CVEs in AGP lint/UTP tooling")
                     }
                 }
             }
