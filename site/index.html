@@ -48,13 +48,9 @@
 
   <link rel="icon" type="image/svg+xml" href="assets/veilframe_logo.svg" />
   <link rel="apple-touch-icon" href="assets/veilframe_logo.svg" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap"
-    rel="stylesheet" />
+  <link rel="preload" as="font" type="font/woff2" href="assets/fonts/inter-latin.woff2" crossorigin />
 
-  <link rel="stylesheet" href="styles.css?v=2" />
+  <link rel="stylesheet" href="styles.min.css?v=3" />
 
   <script type="application/ld+json">
   {
@@ -372,15 +368,23 @@
                     fetchpriority="low" />
                 </picture>
                 <picture>
-                  <source type="image/avif" srcset="assets/app-upscale.avif" />
-                  <source type="image/webp" srcset="assets/app-upscale.webp" />
+                  <source type="image/avif"
+                    srcset="assets/app-upscale-422w.avif 422w, assets/app-upscale.avif 540w"
+                    sizes="(max-width: 960px) 280px, 310px" />
+                  <source type="image/webp"
+                    srcset="assets/app-upscale-422w.webp 422w, assets/app-upscale.webp 540w"
+                    sizes="(max-width: 960px) 280px, 310px" />
                   <img class="app-shot" id="shot-upscale" src="assets/app-upscale.png" width="540" height="1130"
                     alt="VeilFrame v2.3.2 AI Image Upscaler showing Real-ESRGAN x4plus NCNN 4x upscale of a vintage rangefinder camera from 312x208 to 1248x832."
                     fetchpriority="low" />
                 </picture>
                 <picture>
-                  <source type="image/avif" srcset="assets/app-markdown.avif" />
-                  <source type="image/webp" srcset="assets/app-markdown.webp" />
+                  <source type="image/avif"
+                    srcset="assets/app-markdown-422w.avif 422w, assets/app-markdown.avif 540w"
+                    sizes="(max-width: 960px) 280px, 310px" />
+                  <source type="image/webp"
+                    srcset="assets/app-markdown-422w.webp 422w, assets/app-markdown.webp 540w"
+                    sizes="(max-width: 960px) 280px, 310px" />
                   <img class="app-shot" id="shot-markdown" src="assets/app-markdown.png" width="540" height="1130"
                     alt="VeilFrame v2.3.2 Markdown Studio showing Preview and Write tabs, YAML front matter card, KaTeX math formula, GFM table, TOC, search, and export controls."
                     fetchpriority="low" />
@@ -451,15 +455,23 @@
           <figure class="compare-card reveal" style="--delay:0ms">
             <div class="ba-stage" id="ba-stage" style="--split:52%">
               <picture>
-                <source type="image/avif" srcset="assets/upscale-after.avif" />
-                <source type="image/webp" srcset="assets/upscale-after.webp" />
+                <source type="image/avif"
+                  srcset="assets/upscale-after-620w.avif 620w, assets/upscale-after.avif 896w"
+                  sizes="(max-width: 900px) calc(100vw - 64px), 560px" />
+                <source type="image/webp"
+                  srcset="assets/upscale-after-620w.webp 620w, assets/upscale-after.webp 896w"
+                  sizes="(max-width: 900px) calc(100vw - 64px), 560px" />
                 <img class="ba-img" src="assets/upscale-after.jpg" width="896" height="600" loading="lazy"
                   alt="Vintage rangefinder camera after VeilFrame Real-ESRGAN x4plus NCNN 4x upscale showing crisp pebble leatherette, knurled brass rings, and multi-coated glass reflections." />
               </picture>
               <div class="ba-before-layer">
                 <picture>
-                  <source type="image/avif" srcset="assets/upscale-before.avif" />
-                  <source type="image/webp" srcset="assets/upscale-before.webp" />
+                  <source type="image/avif"
+                    srcset="assets/upscale-before-620w.avif 620w, assets/upscale-before.avif 896w"
+                    sizes="(max-width: 900px) calc(100vw - 64px), 560px" />
+                  <source type="image/webp"
+                    srcset="assets/upscale-before-620w.webp 620w, assets/upscale-before.webp 896w"
+                    sizes="(max-width: 900px) calc(100vw - 64px), 560px" />
                   <img class="ba-img" src="assets/upscale-before.jpg" width="896" height="600" loading="lazy"
                     alt="Low-resolution 224 by 150 bilinear crop of the vintage rangefinder camera scaled to 896 by 600 for comparison." />
                 </picture>
@@ -580,8 +592,12 @@
           <div class="live-screens-row live-row-4" id="live-row-docs">
             <figure class="mini-phone">
               <picture>
-                <source type="image/avif" srcset="assets/app-markdown.avif" />
-                <source type="image/webp" srcset="assets/app-markdown.webp" />
+                <source type="image/avif"
+                  srcset="assets/app-markdown-422w.avif 422w, assets/app-markdown.avif 540w"
+                  sizes="(max-width: 720px) 235px, 260px" />
+                <source type="image/webp"
+                  srcset="assets/app-markdown-422w.webp 422w, assets/app-markdown.webp 540w"
+                  sizes="(max-width: 720px) 235px, 260px" />
                 <img src="assets/app-markdown.png" width="540" height="1130" loading="lazy"
                   alt="VeilFrame Markdown Studio rendering YAML front matter, KaTeX math, GFM table, and Preview/Write editor toolbar." />
               </picture>
@@ -607,8 +623,12 @@
             </figure>
             <figure class="mini-phone">
               <picture>
-                <source type="image/avif" srcset="assets/app-upscale.avif" />
-                <source type="image/webp" srcset="assets/app-upscale.webp" />
+                <source type="image/avif"
+                  srcset="assets/app-upscale-422w.avif 422w, assets/app-upscale.avif 540w"
+                  sizes="(max-width: 720px) 235px, 260px" />
+                <source type="image/webp"
+                  srcset="assets/app-upscale-422w.webp 422w, assets/app-upscale.webp 540w"
+                  sizes="(max-width: 720px) 235px, 260px" />
                 <img src="assets/app-upscale.png" width="540" height="1130" loading="lazy"
                   alt="VeilFrame Image Upscaler displaying the saved 4x Real-ESRGAN rangefinder result." />
               </picture>
