@@ -1345,8 +1345,10 @@ code,
 }
 
 @media (max-width: 560px) {
-  .live-screens-row {
+  .live-screens-row,
+  .live-screens-wide #live-row-qr {
     display: flex;
+    justify-content: flex-start;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
     gap: 12px;
