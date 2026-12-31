@@ -1,6 +1,7 @@
 package com.veilframe.app.qr.exporter
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,5 +71,107 @@ class AnimatedArtifactVerifierTest {
         assertThrows(IllegalArgumentException::class.java) {
             AnimatedArtifactVerifier.buildWindows(expectedFrameCount = AnimatedArtifactVerifier.MAX_FRAMES + 1, batchLimit = batch)
         }
+    }
+
+    @Test fun uniformSampleIndicesGuaranteeEndpointsGapAndBudget() {
+        for (n in listOf(1, 5, 8)) {
+            assertEquals((0 until n).toList(), AnimatedArtifactVerifier.buildUniformSampleIndices(n))
+        }
+        assertEquals(6, AnimatedArtifactVerifier.buildUniformSampleIndices(30).size)
+        assertEquals(6, AnimatedArtifactVerifier.buildUniformSampleIndices(60).size)
+        assertEquals(8, AnimatedArtifactVerifier.buildUniformSampleIndices(90).size)
+        assertEquals(10, AnimatedArtifactVerifier.buildUniformSampleIndices(120).size)
+        assertEquals(16, AnimatedArtifactVerifier.buildUniformSampleIndices(600).size)
+
+        for (n in listOf(9, 15, 30, 60, 90, 120, 180, 210, 360, 600)) {
+            val idx = AnimatedArtifactVerifier.buildUniformSampleIndices(n)
+            assertEquals("First frame must be included for n=$n", 0, idx.first())
+            assertEquals("Last frame must be included for n=$n", n - 1, idx.last())
+            assertTrue("Uniform cap exceeded for n=$n: ${idx.size}", idx.size <= AnimatedArtifactVerifier.SAMPLED_MAX_UNIFORM_FRAMES)
+            val maxBlindGap = idx.zipWithNext { a, b -> b - a - 1 }.maxOrNull() ?: 0
+            if (n <= 210) {
+                assertTrue(
+                    "Blind gap $maxBlindGap exceeds ${AnimatedArtifactVerifier.SAMPLED_MAX_STRIDE - 1} for n=$n",
+                    maxBlindGap < AnimatedArtifactVerifier.SAMPLED_MAX_STRIDE,
+                )
+            }
+        }
+        val req600 = AnimatedArtifactVerifier.sampledDiskRequirement(artifactLength = 10L * 1024 * 1024, outputSize = 2048, frameCount = 600)
+        assertTrue("Sampled disk budget must stay <= 512 MiB even at 2048px x 600f (got $req600)", req600 <= 512L * 1024 * 1024)
+    }
+
+    @Test fun adaptiveSampledPassAcceptsCleanRejectsDeadZonesAndProbesIsolatedBlinks() {
+        val uniform = AnimatedArtifactVerifier.buildUniformSampleIndices(90)
+        assertEquals(8, uniform.size)
+
+        // 1. Clean pass -> accept immediately, zero Pass-2 probes.
+        val clean = AnimatedArtifactVerifier.evaluateSampledPass(90, uniform, uniform.associateWith { true })
+        assertTrue(clean.accept)
+        assertFalse(clean.rejectImmediately)
+        assertTrue(clean.probeIndices.isEmpty())
+
+        // 2. All broken -> immediate reject, zero Pass-2 probes.
+        val broken = AnimatedArtifactVerifier.evaluateSampledPass(90, uniform, uniform.associateWith { false })
+        assertFalse(broken.accept)
+        assertTrue(broken.rejectImmediately)
+        assertTrue(broken.probeIndices.isEmpty())
+
+        // 3. Consecutive sampled failures (2/8 = 25% but adjacent) -> immediate reject.
+        val adjMap = uniform.associateWith { true }.toMutableMap()
+        adjMap[uniform[3]] = false
+        adjMap[uniform[4]] = false
+        val adj = AnimatedArtifactVerifier.evaluateSampledPass(90, uniform, adjMap)
+        assertFalse(adj.accept)
+        assertTrue(adj.rejectImmediately)
+
+        // 4. Loop-seam failure (frame 0 and frame 89 both fail) -> immediate reject.
+        val seamMap = uniform.associateWith { true }.toMutableMap()
+        seamMap[uniform.first()] = false
+        seamMap[uniform.last()] = false
+        val seam = AnimatedArtifactVerifier.evaluateSampledPass(90, uniform, seamMap)
+        assertFalse(seam.accept)
+        assertTrue(seam.rejectImmediately)
+
+        // 5. Single isolated keyframe fail at frame 0 -> loop-wrapped probes (3 and 87).
+        val blink0Map = uniform.associateWith { true }.toMutableMap()
+        blink0Map[0] = false
+        val blink0 = AnimatedArtifactVerifier.evaluateSampledPass(90, uniform, blink0Map)
+        assertFalse(blink0.accept)
+        assertFalse(blink0.rejectImmediately)
+        assertEquals(listOf(3, 87), blink0.probeIndices)
+        assertEquals(listOf(0), blink0.isolatedFailIndices)
+
+        // 6. Single isolated keyframe fail in middle -> probes f-3 and f+3.
+        val midF = uniform[3]
+        val midMap = uniform.associateWith { true }.toMutableMap()
+        midMap[midF] = false
+        val mid = AnimatedArtifactVerifier.evaluateSampledPass(90, uniform, midMap)
+        assertFalse(mid.accept)
+        assertFalse(mid.rejectImmediately)
+        assertEquals(listOf(midF - 3, midF + 3), mid.probeIndices)
+    }
+
+    @Test fun splitAndSelectArgsContainExactFrameGuards() {
+        val uniform = AnimatedArtifactVerifier.buildUniformSampleIndices(90)
+        val split = AnimatedArtifactVerifier.buildSplitArgs(
+            artifactPath = "in.gif",
+            thumbPath = "thumb.gray",
+            pngPattern = "frame_%06d.png",
+            outputSize = 2048,
+            thumbFrameCap = 91,
+            uniformIndices = uniform,
+        ).toList()
+        assertTrue(split.contains("-xerror"))
+        assertTrue(split.contains("explode"))
+        val fc = split[split.indexOf("-filter_complex") + 1]
+        assertTrue(fc.contains("scale=128:128:flags=area"))
+        assertTrue(fc.contains("select='eq(n,0)+"))
+        assertTrue(fc.contains("eq(n,89)'"))
+        assertTrue(split.contains("91"))
+        assertTrue(split.contains(uniform.size.toString()))
+
+        val probeArgs = AnimatedArtifactVerifier.buildSelectPngArgs("in.gif", "probe_%06d.png", 2048, listOf(35, 41)).toList()
+        assertTrue(probeArgs.contains("select='eq(n,35)+eq(n,41)'"))
+        assertEquals("2", probeArgs[probeArgs.indexOf("-frames:v") + 1])
     }
 }

@@ -11,6 +11,7 @@ import android.graphics.Shader
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import com.veilframe.app.qr.encoder.QrEncoder
 import com.veilframe.app.qr.model.firstReadableAscii
+import com.veilframe.app.qr.model.withReadableImageFillMask
 import com.veilframe.app.qr.model.BackgroundStyle
 import com.veilframe.app.qr.model.BasicGeometryProfile
 import com.veilframe.app.qr.model.ErrorCorrectionChoice
@@ -325,7 +326,7 @@ object QrGenerator {
         mode: GenerationMode = defaultModeFor(design),
         geometry: com.veilframe.app.qr.model.QrGeometry? = null
     ): String {
-        val effectiveDesign = effectiveDesignForMode(design, mode)
+        val effectiveDesign = effectiveDesignForMode(design, mode).withReadableImageFillMask()
         val matrix = generateMatrix(content, effectiveDesign, mode)
         return AnimatedQrGenerator.generateAnimatedSvg(matrix, effectiveDesign, geometry = geometry)
     }
@@ -355,7 +356,7 @@ object QrGenerator {
         mode: GenerationMode = defaultModeFor(design),
         geometry: com.veilframe.app.qr.model.QrGeometry? = null
     ): String {
-        val effectiveDesign = effectiveDesignForMode(design, mode)
+        val effectiveDesign = effectiveDesignForMode(design, mode).withReadableImageFillMask()
         val matrix = generateMatrix(content, effectiveDesign, mode)
         return generateSvg(matrix, effectiveDesign, geometry = geometry)
     }
@@ -395,7 +396,7 @@ object QrGenerator {
             return@withContext QrRenderResult.Failure(QrError.Input.EmptyContent)
         }
         try {
-            val effectiveDesign = effectiveDesignForMode(design, mode)
+            val effectiveDesign = effectiveDesignForMode(design, mode).withReadableImageFillMask()
             val matrix = generateMatrix(content, effectiveDesign, mode)
             val size = effectiveDesign.outputSize.coerceIn(256, 4096)
             val geometry = QrGeometry.fromDesign(

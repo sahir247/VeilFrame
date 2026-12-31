@@ -1527,7 +1527,10 @@ object AnimatedQrGenerator {
         val frameReports: List<ScanabilityReport>,
         val worstSeparation: Float,
         val worstQuietZoneMargin: Float,
-        val failureReasons: List<String>
+        val failureReasons: List<String>,
+        val sampledOnly: Boolean = false,
+        val verifiedFrameCount: Int = frameReports.size,
+        val transientBlinkFrames: List<Int> = emptyList(),
     )
 
     /**

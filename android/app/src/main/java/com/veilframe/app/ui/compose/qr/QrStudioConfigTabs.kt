@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -163,47 +164,98 @@ internal fun QrColorsMediaTab(
         }
 
         QrSectionHeader(stringResource(R.string.vf_qr_media_assets))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QrMediaTile(
-                label = stringResource(R.string.vf_qr_lbl_logo),
-                bitmap = state.logo ?: state.logoAnimatedFrames.firstOrNull(),
-                modifier = Modifier.weight(1f),
-                isAnimated = state.logoAnimatedFrames.size > 1,
-                onPick = actions.onPickLogo,
-                onRemove = actions.onRemoveLogo,
-            )
-            if (!state.isAsciiSymbols && styleDef.supportsSourceImage) {
+        val hasPrimaryMedia = state.logo != null || state.logoAnimatedFrames.isNotEmpty() ||
+            state.sourceImage != null || state.animatedFrames.isNotEmpty()
+        if (hasPrimaryMedia) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 QrMediaTile(
-                    label = stringResource(R.string.vf_qr_lbl_source),
-                    bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
-                    modifier = Modifier.weight(1f),
-                    isAnimated = state.animatedFrames.size > 1,
-                    onPick = actions.onPickSource,
-                    onRemove = actions.onRemoveSource,
+                    label = stringResource(R.string.vf_qr_lbl_logo),
+                    bitmap = state.logo ?: state.logoAnimatedFrames.firstOrNull(),
+                    modifier = Modifier.fillMaxWidth(),
+                    isAnimated = state.logoAnimatedFrames.size > 1,
+                    onPick = actions.onPickLogo,
+                    onRemove = actions.onRemoveLogo,
                 )
+                if (!state.isAsciiSymbols && styleDef.supportsSourceImage) {
+                    QrMediaTile(
+                        label = stringResource(R.string.vf_qr_lbl_source),
+                        bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
+                        modifier = Modifier.fillMaxWidth(),
+                        isAnimated = state.animatedFrames.size > 1,
+                        onPick = actions.onPickSource,
+                        onRemove = actions.onRemoveSource,
+                    )
+                }
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QrMediaTile(
+                    label = stringResource(R.string.vf_qr_lbl_logo),
+                    bitmap = state.logo ?: state.logoAnimatedFrames.firstOrNull(),
+                    modifier = Modifier.weight(1f),
+                    isAnimated = state.logoAnimatedFrames.size > 1,
+                    onPick = actions.onPickLogo,
+                    onRemove = actions.onRemoveLogo,
+                )
+                if (!state.isAsciiSymbols && styleDef.supportsSourceImage) {
+                    QrMediaTile(
+                        label = stringResource(R.string.vf_qr_lbl_source),
+                        bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
+                        modifier = Modifier.weight(1f),
+                        isAnimated = state.animatedFrames.size > 1,
+                        onPick = actions.onPickSource,
+                        onRemove = actions.onRemoveSource,
+                    )
+                }
             }
         }
         if (showMediaRow && !state.isAscii && (styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (styleDef.supportsBackgroundImage) {
-                    QrMediaTile(
-                        label = stringResource(R.string.vf_qr_lbl_bg_photo),
-                        bitmap = state.backgroundImage,
-                        modifier = Modifier.weight(1f),
-                        isAnimated = false,
-                        onPick = actions.onPickBgPhoto,
-                        onRemove = actions.onRemoveBgPhoto,
-                    )
+            val hasSecondaryMedia = state.backgroundImage != null || state.backdropImage != null
+            if (hasSecondaryMedia) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (styleDef.supportsBackgroundImage) {
+                        QrMediaTile(
+                            label = stringResource(R.string.vf_qr_lbl_bg_photo),
+                            bitmap = state.backgroundImage,
+                            modifier = Modifier.fillMaxWidth(),
+                            isAnimated = false,
+                            onPick = actions.onPickBgPhoto,
+                            onRemove = actions.onRemoveBgPhoto,
+                        )
+                    }
+                    if (styleDef.supportsBackdropCard) {
+                        QrMediaTile(
+                            label = stringResource(R.string.vf_qr_lbl_backdrop),
+                            bitmap = state.backdropImage,
+                            modifier = Modifier.fillMaxWidth(),
+                            isAnimated = false,
+                            onPick = actions.onPickBackdrop,
+                            onRemove = actions.onRemoveBackdrop,
+                        )
+                    }
                 }
-                if (styleDef.supportsBackdropCard) {
-                    QrMediaTile(
-                        label = stringResource(R.string.vf_qr_lbl_backdrop),
-                        bitmap = state.backdropImage,
-                        modifier = Modifier.weight(1f),
-                        isAnimated = false,
-                        onPick = actions.onPickBackdrop,
-                        onRemove = actions.onRemoveBackdrop,
-                    )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (styleDef.supportsBackgroundImage) {
+                        QrMediaTile(
+                            label = stringResource(R.string.vf_qr_lbl_bg_photo),
+                            bitmap = state.backgroundImage,
+                            modifier = Modifier.weight(1f),
+                            isAnimated = false,
+                            onPick = actions.onPickBgPhoto,
+                            onRemove = actions.onRemoveBgPhoto,
+                        )
+                    }
+                    if (styleDef.supportsBackdropCard) {
+                        QrMediaTile(
+                            label = stringResource(R.string.vf_qr_lbl_backdrop),
+                            bitmap = state.backdropImage,
+                            modifier = Modifier.weight(1f),
+                            isAnimated = false,
+                            onPick = actions.onPickBackdrop,
+                            onRemove = actions.onRemoveBackdrop,
+                        )
+                    }
                 }
             }
         }
@@ -290,12 +342,32 @@ internal fun QrColorsMediaTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!state.isAsciiSymbols && styleDef.supportsAnimatedSource) {
-                        FilledTonalButton(onClick = actions.onPickAnimatedSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.vf_qr_anim_source), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FilledTonalButton(
+                            onClick = actions.onPickAnimatedSource,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.vf_qr_anim_source),
+                                maxLines = 2,
+                                textAlign = TextAlign.Center,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-                    FilledTonalButton(onClick = actions.onPickAnimatedLogo, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.vf_qr_anim_logo), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    FilledTonalButton(
+                        onClick = actions.onPickAnimatedLogo,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.vf_qr_anim_logo),
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 if (hasAnyAnim) {
@@ -315,8 +387,24 @@ internal fun QrColorsMediaTab(
                 )
                 val verifyLimit = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.frameLimit(state.outputSize)
                 val maxTotalFrames = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.MAX_FRAMES
-                val estMiB = ((minOf(state.maxAnimationFrames, verifyLimit).coerceAtLeast(1) + 1L) *
-                    com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.bytesPerFrame(state.outputSize)) / (1024L * 1024L)
+                val sampledMin = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.SAMPLED_MIN_UNIFORM_FRAMES
+                val sampledMax = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.SAMPLED_MAX_UNIFORM_FRAMES
+                val estMiB = if (state.verifyAllAnimationFrames) {
+                    ((minOf(state.maxAnimationFrames, verifyLimit).coerceAtLeast(1) + 1L) *
+                        com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.bytesPerFrame(state.outputSize)) / (1024L * 1024L)
+                } else {
+                    com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.sampledDiskRequirement(
+                        0L,
+                        state.outputSize,
+                        state.maxAnimationFrames.coerceAtLeast(1),
+                    ) / (1024L * 1024L)
+                }
+                QrOptionToggleRow(
+                    title = "Verify every frame",
+                    subtitle = "Slower; default stream-checks all frames, decodes $sampledMin–$sampledMax keyframes, and probes brief blips",
+                    checked = state.verifyAllAnimationFrames,
+                    onCheckedChange = vm::updateVerifyAllAnimationFrames,
+                )
                 val note = buildString {
                     append(
                         when {
@@ -329,7 +417,11 @@ internal fun QrColorsMediaTab(
                             else -> "Import a GIF, WebP, or short video to loop inside the QR code."
                         }
                     )
-                    append("\nAt ${state.outputSize}px, full verification supports up to $maxTotalFrames frame(s) in batches of $verifyLimit (~${estMiB} MiB temp space).")
+                    if (state.verifyAllAnimationFrames) {
+                        append("\nAt ${state.outputSize}px, full verification checks up to $maxTotalFrames frame(s) in batches of $verifyLimit (~${estMiB} MiB temp space).")
+                    } else {
+                        append("\nAt ${state.outputSize}px, sampled verification stream-checks all frames (≤$maxTotalFrames) and decodes $sampledMin–$sampledMax keyframes (≤0.93s gap at 15 fps, ~${estMiB} MiB temp space).")
+                    }
                 }
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -539,31 +631,33 @@ internal fun QrExportTab(
                         onClick = actions.onSavePng,
                         enabled = canExport,
                         shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.vf_qr_save_png), maxLines = 1)
+                        Text(stringResource(R.string.vf_qr_save_png), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                     }
                     FilledTonalButton(
                         onClick = actions.onShare,
                         enabled = canExport,
                         shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) {
                         Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.vf_common_share), maxLines = 1)
+                        Text(stringResource(R.string.vf_common_share), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = actions.onSaveSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = actions.onSaveSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                         Text("SVG", maxLines = 1)
                     }
-                    OutlinedButton(onClick = actions.onSaveJpeg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = actions.onSaveJpeg, enabled = canExport, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                         Text("JPEG", maxLines = 1)
                     }
-                    OutlinedButton(onClick = actions.onSavePdf, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                    OutlinedButton(onClick = actions.onSavePdf, enabled = canExport, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                         Text("PDF", maxLines = 1)
                     }
                 }
@@ -579,13 +673,13 @@ internal fun QrExportTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     QrSectionHeader(stringResource(R.string.vf_qr_anim_export))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(onClick = actions.onSaveGif, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        FilledTonalButton(onClick = actions.onSaveGif, enabled = canExport, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text("GIF", maxLines = 1)
                         }
-                        FilledTonalButton(onClick = actions.onSaveVideo, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        FilledTonalButton(onClick = actions.onSaveVideo, enabled = canExport, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.vf_qr_video), maxLines = 1)
                         }
-                        FilledTonalButton(onClick = actions.onSaveAnimatedSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        FilledTonalButton(onClick = actions.onSaveAnimatedSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                             Text(stringResource(R.string.vf_qr_anim_svg), maxLines = 1)
                         }
                     }

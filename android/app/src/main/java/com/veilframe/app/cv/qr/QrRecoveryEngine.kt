@@ -132,9 +132,16 @@ object QrRecoveryEngine {
                 if (grayHit != null) {
                     return RecoveryResult(grayHit, Stage.ORIGINAL, listOf(Stage.ORIGINAL))
                 }
-                // Full escalation fallback in BGRA preserves 100% recall if grayscale Stage 0 missed.
+                // Full escalation fallback in BGRA preserves 100% recall if grayscale Stage 0 missed,
+                // without repeating Stage 0 decode at full resolution.
                 Imgproc.cvtColor(initialRgba, initialRgba, Imgproc.COLOR_RGBA2BGRA)
-                return recover(initialRgba, expected = expected, secondary = null, cancellation = cancellation)
+                return recover(
+                    initialRgba,
+                    expected = expected,
+                    secondary = null,
+                    cancellation = cancellation,
+                    skipOriginal = true,
+                )
             } else {
                 val mat = com.veilframe.app.cv.core.BitmapBridge.toMat(srcSoft)
                 nonArgbMat = mat
@@ -168,6 +175,7 @@ object QrRecoveryEngine {
         expected: String? = null,
         secondary: SecondaryDecoder? = null,
         cancellation: com.veilframe.app.cv.core.CvCancellation? = null,
+        skipOriginal: Boolean = false,
     ): RecoveryResult {
         cancelled = false
         val checkActive = {
@@ -177,9 +185,11 @@ object QrRecoveryEngine {
         val log = mutableListOf<Stage>()
         val wechat = WeChatQrEngine.get()
 
-        // Stage 0 — original.
+        // Stage 0 — original (skipped when caller already ran Stage 0 on a grayscale copy).
         log += Stage.ORIGINAL
-        firstMatch(wechat.decode(image), expected)?.let { return RecoveryResult(it, Stage.ORIGINAL, log) }
+        if (!skipOriginal) {
+            firstMatch(wechat.decode(image), expected)?.let { return RecoveryResult(it, Stage.ORIGINAL, log) }
+        }
 
         // Stage 1 — 512px downscale smoothing (coalesces 3x3 halftone dots & subpixel noise).
         if (maxOf(image.cols(), image.rows()) > 576) {

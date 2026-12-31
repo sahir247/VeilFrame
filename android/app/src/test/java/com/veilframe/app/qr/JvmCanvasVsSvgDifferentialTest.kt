@@ -526,17 +526,19 @@ class JvmCanvasVsSvgDifferentialTest {
     fun case20_animatedSvgExportMultiFrameFailClosed() {
         // C4: Animated SVG export must fail closed if ANY animation frame degrades scanability
         val app = android.app.Application()
+        // In IMAGE_FILL, dark modules reveal the image over a white backdrop:
+        // solid black is high contrast, while solid white with an explicit zero-alpha tint has zero contrast.
         val validFrameBmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
-            Canvas(this).drawColor(Color.WHITE)
-        }
-        // Degraded frame with zero contrast (solid black, no modules legible)
-        val degradedFrameBmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
             Canvas(this).drawColor(Color.BLACK)
+        }
+        val degradedFrameBmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            Canvas(this).drawColor(Color.WHITE)
         }
 
         val animatedDesign = QrDesign(
             style = QrStyle.IMAGE_FILL,
             outputSize = 256,
+            imageFillMaskColor = 0x00000000,
             imageSource = ImageSourceStyle(
                 source = ImageSource.Animated(
                     frames = listOf(validFrameBmp, degradedFrameBmp),

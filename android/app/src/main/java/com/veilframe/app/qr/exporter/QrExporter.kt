@@ -15,6 +15,7 @@ import com.veilframe.app.qr.QrRenderResult
 import com.veilframe.app.qr.error.QrError
 import androidx.annotation.VisibleForTesting
 import com.veilframe.app.qr.model.firstReadableAscii
+import com.veilframe.app.qr.model.withReadableImageFillMask
 import com.veilframe.app.qr.model.ImageSource
 import com.veilframe.app.qr.model.QrDesign
 import com.veilframe.app.qr.model.QrFrame
@@ -135,7 +136,13 @@ object QrExporter {
         context: Context, file: File, matrix: QrMatrix,
         design: QrDesign, content: String,
         expectedFrameCount: Int? = null,
+        verifyAllFrames: Boolean = false,
     ): QrError? {
+        val mode = if (verifyAllFrames) {
+            AnimatedArtifactVerifier.VerificationMode.FULL
+        } else {
+            AnimatedArtifactVerifier.VerificationMode.SAMPLED
+        }
         val report = AnimatedArtifactVerifier.verify(
             context = context,
             artifact = file,
@@ -143,15 +150,17 @@ object QrExporter {
             design = design,
             expectedContent = content,
             expectedFrameCount = expectedFrameCount,
+            mode = mode,
         )
         if (report.isAllFramesScanReady) return null
         val reason = report.failureReasons.firstOrNull() ?: "Encoded animation failed strict verification"
         // A missing decoder, corrupt stream or full scratch volume cannot be fixed by changing
         // the artwork. Only retry a completed verification with a genuine frame mismatch.
-        return if (report.totalFrames > 0 && report.frameReports.size == report.totalFrames &&
-            report.passedFrames < report.totalFrames
-        ) QrError.Validation.ScanabilityFailed(reason, report.failureReasons)
-        else QrError.Validation.ExecutionRejected(reason)
+        return if (report.frameReports.isNotEmpty() && report.passedFrames < report.frameReports.size) {
+            QrError.Validation.ScanabilityFailed(reason, report.failureReasons)
+        } else {
+            QrError.Validation.ExecutionRejected(reason)
+        }
     }
 
     private fun timestampName(ext: String): String {
@@ -261,7 +270,7 @@ object QrExporter {
         quality: Int = 100
     ): Pair<Uri?, com.veilframe.app.qr.validation.ScanabilityReport> {
         val mode = QrGenerator.defaultModeFor(design)
-        val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
+        val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode).withReadableImageFillMask()
         val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(
             bitmap,
             effectiveDesign,
@@ -514,7 +523,7 @@ object QrExporter {
         content: String?
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
         val mode = QrGenerator.defaultModeFor(design)
-        val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode)
+        val effectiveDesign = QrGenerator.effectiveDesignForMode(design, mode).withReadableImageFillMask()
         if (effectiveDesign.resampleStyle.asciiProtection != null && AnimatedQrGenerator.isDesignAnimated(
                 effectiveDesign
             )
@@ -658,7 +667,8 @@ object QrExporter {
         design: QrDesign,
         content: String?
     ): QrOutputResult<Uri> = withContext(Dispatchers.IO) {
-        design.firstReadableAscii<QrOutputResult<Uri>>(
+        val effectiveDesign = design.withReadableImageFillMask()
+        effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
             attempt = { candidate ->
                 currentCoroutineContext().ensureActive()
                 val error = validateAnimatedSvgScanability(matrix, candidate, content)
@@ -1148,6 +1158,7 @@ object QrExporter {
         design: QrDesign = QrDesign(),
         format: QrOutputFormat = QrOutputFormat.Png,
         mode: GenerationMode? = null,
+        verifyAllAnimationFrames: Boolean = false,
     ): QrOutputResult<Uri> {
         if (content.isBlank()) {
             return QrOutputResult.Failure(QrError.Input.EmptyContent)
@@ -1155,7 +1166,7 @@ object QrExporter {
 
         val materializedDesign = com.veilframe.app.qr.image.ImageSourceLoader.materializeDesign(context, design)
         val effectiveMode = mode ?: QrGenerator.defaultModeFor(materializedDesign)
-        val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, effectiveMode)
+        val effectiveDesign = QrGenerator.effectiveDesignForMode(materializedDesign, effectiveMode).withReadableImageFillMask()
 
         if (format is QrOutputFormat.Png || format is QrOutputFormat.Jpeg || format is QrOutputFormat.Pdf) {
             return saveStatic(context, content, effectiveDesign, effectiveMode, format)
@@ -1180,7 +1191,7 @@ object QrExporter {
         return effectiveDesign.firstReadableAscii<QrOutputResult<Uri>>(
             attempt = { candidate ->
                 currentCoroutineContext().ensureActive()
-                saveEncodedAnimation(context, content, matrix, candidate, format)
+                saveEncodedAnimation(context, content, matrix, candidate, format, verifyAllAnimationFrames)
             },
             retry = { it.errorOrNull() is QrError.Validation.ScanabilityFailed },
         )
@@ -1192,6 +1203,7 @@ object QrExporter {
         matrix: QrMatrix,
         effectiveDesign: QrDesign,
         format: QrOutputFormat,
+        verifyAllAnimationFrames: Boolean = false,
     ): QrOutputResult<Uri> {
         // Q02: Refuse jobs that exceed total frame cap or single-window verification disk budget BEFORE encoding.
         val plannedCount = AnimatedQrGenerator.extractSourceFrames(effectiveDesign).size
@@ -1204,13 +1216,17 @@ object QrExporter {
                 )
             )
         }
-        val windowFrames = minOf(plannedCount, batchLimit)
-        val estimatedBytes =
+        val estimatedBytes = if (verifyAllAnimationFrames || plannedCount <= AnimatedArtifactVerifier.FULL_THRESHOLD_FRAMES) {
+            val windowFrames = minOf(plannedCount, batchLimit)
             (windowFrames + 1L) * AnimatedArtifactVerifier.bytesPerFrame(effectiveDesign.outputSize)
+        } else {
+            AnimatedArtifactVerifier.sampledDiskRequirement(0L, effectiveDesign.outputSize, plannedCount)
+        }
         if (context.cacheDir.usableSpace < estimatedBytes) {
+            val label = if (verifyAllAnimationFrames) "full" else "sampled"
             return QrOutputResult.Failure(
                 QrError.Validation.ExecutionRejected(
-                    "Insufficient temporary storage for full verification (~${estimatedBytes / (1024L * 1024L)} MiB required)."
+                    "Insufficient temporary storage for $label verification (~${estimatedBytes / (1024L * 1024L)} MiB required)."
                 )
             )
         }
@@ -1234,7 +1250,7 @@ object QrExporter {
                 val artifact = File.createTempFile("qr_verify_gif_", ".gif", context.cacheDir)
                 try {
                     artifact.writeBytes(gifBytes)
-                    val error = validateEncodedAnimation(context, artifact, matrix, effectiveDesign, content, frames.size)
+                    val error = validateEncodedAnimation(context, artifact, matrix, effectiveDesign, content, frames.size, verifyAllAnimationFrames)
                     if (error != null) QrOutputResult.Failure(error) else saveGifTyped(context, gifBytes)
                 } finally {
                     artifact.delete()
@@ -1260,7 +1276,7 @@ object QrExporter {
                     if (apngResult is QrOutputResult.Failure) {
                         return QrOutputResult.Failure(apngResult.error)
                     }
-                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size)
+                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size, verifyAllAnimationFrames)
                     if (error != null) QrOutputResult.Failure(error) else saveApngTyped(context, tempFile)
                 } finally {
                     tempFile.delete()
@@ -1286,7 +1302,7 @@ object QrExporter {
                     if (vidResult is QrOutputResult.Failure) {
                         return QrOutputResult.Failure(vidResult.error)
                     }
-                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size)
+                    val error = validateEncodedAnimation(context, tempFile, matrix, effectiveDesign, content, frames.size, verifyAllAnimationFrames)
                     if (error != null) QrOutputResult.Failure(error) else saveVideoTyped(context, tempFile)
                 } finally {
                     tempFile.delete()

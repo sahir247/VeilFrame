@@ -82,7 +82,23 @@ object AutoRepairEngine {
                 }
 
                 RepairReason.INCREASE_CONTRAST -> {
-                    if (design.style == com.veilframe.app.qr.QrStyle.IMAGE || design.style == com.veilframe.app.qr.QrStyle.IMAGE_FILL) {
+                    if (design.style == com.veilframe.app.qr.QrStyle.IMAGE_FILL) {
+                        val nextMask = com.veilframe.app.qr.model.stepImageFillMaskColor(design)
+                        val clearTransparency = design.allowTransparent
+                        if (nextMask != null || clearTransparency) {
+                            design = design.copy(
+                                imageFillMaskColor = nextMask ?: design.imageFillMaskColor,
+                                allowTransparent = false
+                            )
+                            changes.add(
+                                if (nextMask != null) {
+                                    "Strengthened Image Fill overlay tint for stronger module contrast"
+                                } else {
+                                    "Disabled transparency for Image Fill contrast"
+                                }
+                            )
+                        }
+                    } else if (design.style == com.veilframe.app.qr.QrStyle.IMAGE) {
                         design = design.copy(
                             dataColorDark = Color.BLACK,
                             dataColorLight = Color.WHITE,

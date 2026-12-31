@@ -200,6 +200,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val logoAnimatedFrames: List<Bitmap> = emptyList(),
         val logoFrameDelaysMs: List<Int> = emptyList(),
         val maxAnimationFrames: Int = 120,
+        val verifyAllAnimationFrames: Boolean = false,
         val geometryPolicy: com.veilframe.app.qr.model.QrGeometryPolicy = com.veilframe.app.qr.model.QrGeometryPolicy.SafeProduction,
         val generationMode: GenerationMode = GenerationMode.PARITY_EF,
         val isAdvancedExpanded: Boolean = false,
@@ -487,6 +488,11 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         regenerate(debounceMs = 0)
+    }
+
+    fun updateVerifyAllAnimationFrames(enabled: Boolean) {
+        if (_state.value.verifyAllAnimationFrames == enabled) return
+        _state.value = _state.value.copy(verifyAllAnimationFrames = enabled)
     }
 
     fun updateMaxAnimationFrames(maxFrames: Int) {
@@ -874,6 +880,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 gradientType = snapshot.gradientType,
                 imageDataDarkColor = snapshot.imageDataDarkColor,
                 imageDataLightColor = snapshot.imageDataLightColor,
+                imageFillBackgroundColor = snapshot.imageFillBackgroundColor,
+                imageFillMaskColor = snapshot.imageFillMaskColor,
                 imageAllowTransparent = snapshot.imageAllowTransparent,
                 dataShape = snapshot.dataShape,
                 repairNotice = "Auto-Repair undone",
@@ -922,6 +930,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 gradientType = if (gradientCleared) GradientType.NONE else current.gradientType,
                 imageDataDarkColor = repaired.dataColorDark,
                 imageDataLightColor = repaired.dataColorLight,
+                imageFillBackgroundColor = repaired.imageFillBackgroundColor,
+                imageFillMaskColor = repaired.imageFillMaskColor,
                 imageAllowTransparent = repaired.allowTransparent,
                 dataShape = repaired.moduleStyle.shape,
                 design = repaired,
@@ -2232,7 +2242,14 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             )
 
             val exportResult = withContext(Dispatchers.IO) {
-                QrExporter.exportTyped(getApplication(), content, designWithFrames, QrOutputFormat.Gif(), mode = s.generationMode)
+                QrExporter.exportTyped(
+                    getApplication(),
+                    content,
+                    designWithFrames,
+                    QrOutputFormat.Gif(),
+                    mode = s.generationMode,
+                    verifyAllAnimationFrames = s.verifyAllAnimationFrames,
+                )
             }
             val gifMsg = when {
                 !exportResult.isSuccess -> "GIF export failed: ${exportResult.errorOrNull()?.description}"
@@ -2288,6 +2305,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     designWithFrames,
                     QrOutputFormat.Video(fps = 15, container = QrOutputFormat.VideoContainer.MP4),
                     mode = s.generationMode,
+                    verifyAllAnimationFrames = s.verifyAllAnimationFrames,
                 )
             }
             _state.value = _state.value.copy(
