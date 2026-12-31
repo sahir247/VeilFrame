@@ -15,7 +15,7 @@
   <meta name="description"
     content="Free offline Android app: merge, split &amp; compress PDF, PDF to Word, document scanner, background remover, image upscaler, video compressor &amp; QR code generator." />
   <meta name="keywords"
-    content="pdf to word, jpg to pdf, merge pdf, compress pdf, split pdf, word to pdf, background remover, remove background, remove bg, qr code generator, video compressor, compress video, image upscaler, upscale image, document scanner, markdown viewer, exif remover, verify PDF digital signature Android, eAadhaar PDF signature tick, offline Android utility app, free open source GPL-3.0" />
+    content="pdf to word, jpg to pdf, merge pdf, word to pdf, pdf to jpg, compress pdf, split pdf, pdf to excel, background remover, remove background, remove bg, qr code generator, image to text, ocr, video compressor, compress video, html viewer, unlock pdf, remove password from pdf, compress image, image upscaler, upscale image, markdown viewer, pdf signature, document scanner, watermark pdf, exif remover, blur face, video stabilizer, verify PDF digital signature Android, offline Android app GPL-3.0" />
   <meta property="article:modified_time" content="2026-12-31T03:30:00+05:30" />
   <link rel="canonical" href="https://sahir247.github.io/VeilFrame/" />
   <link rel="manifest" href="site.webmanifest" />
@@ -98,17 +98,17 @@
         ],
         "featureList": [
           "41 offline Android tools across core studios and privacy cleaners with zero cloud uploads",
-          "24 PDF Studio Hub tools: Merge, Split, Reorder, Rotate, Delete, Extract, Compress, PDF to Image, Image to PDF, OCR, Excel/Word conversion, Searchable PDF, HTML & Office to PDF, AES Lock/Unlock, Watermark, Flatten, Metadata, Print Studio imposition, Fill Forms, Visual Signature, and Verify PDF",
+          "24 PDF Studio Hub tools: Merge PDF, Split PDF, Reorder, Rotate, Delete, Extract, Compress PDF, PDF to JPG/PNG/WebP (PDF to Image), JPG/Image to PDF, Image to Text (OCR), PDF to Excel, PDF to Word, Searchable PDF, HTML & Office to PDF (Word/DOCX to PDF), AES Lock/Unlock PDF (remove password), Watermark PDF, Flatten, Metadata, Print Studio imposition, Fill Forms, Visual PDF Signature, and Verify PDF",
           "Verify PDF digital signatures offline and save a print-ready copy turning an unverified yellow question mark into a verified green checkmark",
           "Document scanner with live quad detection, 3x corner magnifier loupe, 10 shadow-flattened filters, rotate, and Deep Unblur",
           "Background Remover with bundled U2-Net-P matting, optional MODNet & Lift & Shift, and touch refine brush",
           "AI Image Upscaler running tiled 2x/3x/4x NCNN models (Real-ESRGAN, RealSR, AnimeVideoV3) with Vulkan support",
-          "Video Studio (FFmpegKit 8.1.9) with two-pass libvidstab EIS, AI Auto-Reframe, Audio Extractor/Mixer, tracked PII redaction, and size targets",
+          "Video Studio (FFmpegKit 8.1.9) video compressor & video stabilizer with two-pass libvidstab EIS, AI Auto-Reframe, Audio Extractor/Mixer, tracked PII redaction, and size targets",
           "Motion Lab frame interpolation (2x/4x, up to 60 FPS) via optical flow and optional RIFE v4",
-          "QR Code Studio with 14 modes (Basic, Bubble, 2.5D, DSJ Cross, Image Fill, Image, Dither / Image Resample with Floyd-Steinberg, stochastic & Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), GIF/APNG/MP4/SVG animation, and WeChatQR scanner",
-          "Image Cleaner and Video Cleaner to strip EXIF, GPS, thumbnails, chapters, encoder tags, and optional PRNU noise pass",
+          "QR Code Generator & Studio with 14 modes (Basic, Bubble, 2.5D, DSJ Cross, Image Fill, Image, Dither / Image Resample with Floyd-Steinberg, stochastic & Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), GIF/APNG/MP4/SVG animation, and WeChatQR scanner",
+          "Image Cleaner (EXIF remover) and Video Cleaner to strip EXIF, GPS, thumbnails, chapters, encoder tags, and blur faces or redact personal info with optional PRNU noise pass",
           "Folder Scanner (sizes & duplicates), Image Quality (Beta), Code Bundler (.aibundle), and Provenance & Verify (Ed25519 / SHA-256)",
-          "Offline-by-default HTML viewer and GFM + KaTeX Markdown Studio with live Write/Preview editing, TOC, and PDF/DOCX export"
+          "Offline-by-default HTML viewer and GFM + KaTeX Markdown viewer & Studio with live Write/Preview editing, TOC, and PDF/DOCX export"
         ],
         "author": {
           "@type": "Person",
@@ -1283,22 +1283,22 @@
             <ul class="tools-list">
               <li class="tool-item" data-cat="pdf"><strong>Compress PDF</strong><span>Reduce file size locally</span>
               </li>
-              <li class="tool-item" data-cat="pdf"><strong>PDF to Image</strong><span>Save pages as PNG, JPEG, or
-                  WebP</span></li>
-              <li class="tool-item" data-cat="pdf"><strong>Image to PDF</strong><span>Turn photos into a clean
-                  PDF</span></li>
-              <li class="tool-item" data-cat="pdf"><strong>Extract Text (OCR)</strong><span>Copy text from scans or
-                  PDFs</span></li>
-              <li class="tool-item" data-cat="pdf"><strong>PDF / Image to Excel</strong><span>Turn tables into editable
-                  Excel sheets</span></li>
-              <li class="tool-item" data-cat="pdf"><strong>PDF / Image to Word</strong><span>Export text &amp; tables to
-                  Word files</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF to Image (JPG / PNG)</strong><span>Convert PDF to JPG, PNG,
+                  or WebP</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Image to PDF (JPG to PDF)</strong><span>Turn photos &amp;
+                  scans into a PDF</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Image to Text (OCR)</strong><span>Extract text from photos,
+                  scans &amp; PDFs</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF to Excel</strong><span>Turn PDF or photo tables into
+                  editable XLSX</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>PDF to Word</strong><span>Export PDFs &amp; scans to
+                  editable DOCX</span></li>
               <li class="tool-item" data-cat="pdf"><strong>Image to Searchable PDF</strong><span>Make scanned pages
                   selectable &amp; searchable</span></li>
               <li class="tool-item" data-cat="pdf"><strong>HTML to PDF</strong><span>Save a web page or HTML snippet as
                   PDF</span></li>
-              <li class="tool-item" data-cat="pdf"><strong>Office to PDF</strong><span>Convert Word, Excel, PowerPoint
-                  &amp; text</span></li>
+              <li class="tool-item" data-cat="pdf"><strong>Word &amp; Office to PDF</strong><span>Convert Word (DOCX),
+                  Excel, PowerPoint &amp; text</span></li>
             </ul>
           </div>
 
@@ -1344,10 +1344,10 @@
               <h3>Create &amp; Edit</h3><span class="mono">7 tools</span>
             </div>
             <ul class="tools-list">
-              <li class="tool-item" data-cat="create"><strong>Image Studio</strong><span>Crop, resize, filter, blur,
-                  watermark &amp; shrink</span></li>
-              <li class="tool-item" data-cat="create"><strong>Video Studio</strong><span>Trim, steady, reframe, mix
-                  audio &amp; shrink</span></li>
+              <li class="tool-item" data-cat="create"><strong>Image Studio</strong><span>Crop, resize, blur faces,
+                  watermark &amp; compress image</span></li>
+              <li class="tool-item" data-cat="create"><strong>Video Studio</strong><span>Trim, stabilize, reframe, mix
+                  audio &amp; compress video</span></li>
               <li class="tool-item" data-cat="create"><strong>QR Code Studio</strong><span>14 creative styles,
                   animations &amp; live scanner</span></li>
               <li class="tool-item" data-cat="create"><strong>Document Scanner</strong><span>Auto-crop, flatten shadows
