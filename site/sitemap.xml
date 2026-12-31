@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+        xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://sahir247.github.io/VeilFrame/</loc>
     <lastmod>2026-12-31</lastmod>
@@ -122,6 +123,14 @@
       <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight-poster.png</image:loc>
       <image:title>VeilFrame Animated Scannable Stick-Figure QR Code</image:title>
     </image:image>
+    <video:video>
+      <video:thumbnail_loc>https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight-poster.png</video:thumbnail_loc>
+      <video:title>Animated Scannable QR Code Made Offline with VeilFrame</video:title>
+      <video:description>6-second looping stick-figure animated QR code generated offline in VeilFrame for Android where every frame scans cleanly to github.com/sahir247/VeilFrame.</video:description>
+      <video:content_loc>https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight.mp4</video:content_loc>
+      <video:duration>6</video:duration>
+      <video:family_friendly>yes</video:family_friendly>
+    </video:video>
   </url>
   <url>
     <loc>https://sahir247.github.io/VeilFrame/privacy.html</loc>
