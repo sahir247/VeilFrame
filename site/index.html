@@ -104,7 +104,7 @@
           "AI Image Upscaler running tiled 2x/3x/4x NCNN models (Real-ESRGAN, RealSR, AnimeVideoV3) with Vulkan support",
           "Video Studio (FFmpegKit 8.1.9) with two-pass libvidstab EIS, AI Auto-Reframe, Audio Extractor/Mixer, tracked PII redaction, and size targets",
           "Motion Lab frame interpolation (2x/4x, up to 60 FPS) via optical flow and optional RIFE v4",
-          "QR Code Studio with 14 modes (Basic, Bubble, 2.5D, DSJ Cross, Image Fill, Image, Image Resample + Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), GIF/APNG/MP4/SVG animation, and WeChatQR scanner",
+          "QR Code Studio with 14 modes (Basic, Bubble, 2.5D, DSJ Cross, Image Fill, Image, Dither / Image Resample with Floyd-Steinberg, stochastic & Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), GIF/APNG/MP4/SVG animation, and WeChatQR scanner",
           "Image Cleaner and Video Cleaner to strip EXIF, GPS, thumbnails, chapters, encoder tags, and optional PRNU noise pass",
           "Folder Scanner (sizes & duplicates), Image Quality (Beta), Code Bundler (.aibundle), and Provenance & Verify (Ed25519 / SHA-256)",
           "Offline-by-default HTML viewer and GFM + KaTeX Markdown Studio with live Write/Preview editing, TOC, and PDF/DOCX export"
@@ -131,7 +131,7 @@
           { "@type": "ListItem", "position": 4, "name": "DSJ Cross" },
           { "@type": "ListItem", "position": 5, "name": "Image Fill" },
           { "@type": "ListItem", "position": 6, "name": "Image Overlay" },
-          { "@type": "ListItem", "position": 7, "name": "Image Resample & Coloured Dither" },
+          { "@type": "ListItem", "position": 7, "name": "Dither (Image Resample & Coloured Dither)" },
           { "@type": "ListItem", "position": 8, "name": "Line" },
           { "@type": "ListItem", "position": 9, "name": "Random Rectangle" },
           { "@type": "ListItem", "position": 10, "name": "Function" },
@@ -909,7 +909,7 @@
                 <li><strong>DSJ Cross</strong><span>Criss-cross X marks &amp; bold bars</span></li>
                 <li><strong>Image Fill</strong><span>Your photo fills the dark pattern</span></li>
                 <li><strong>Image Overlay</strong><span>Photo blended behind the code</span></li>
-                <li><strong>Image Resample</strong><span>Soft photo dots &amp; Coloured Dither</span></li>
+                <li><strong>Dither (Image Resample)</strong><span>Floyd-Steinberg, stochastic &amp; Coloured Dither</span></li>
                 <li><strong>Line</strong><span>Flowing horizontal, vertical &amp; X lines</span></li>
                 <li><strong>Random Rectangle</strong><span>Playful layered block textures</span></li>
                 <li><strong>Function</strong><span>Smooth faded rings &amp; wave patterns</span></li>
@@ -1511,47 +1511,47 @@
               </p>
 
               <div class="size-bar" id="size-bar" role="img"
-                aria-label="App download breakdown: AI and text-reading engines 43.8 MiB; Video and photo engines 36.0 MiB; Camera and document scanner 27.6 MiB; Starter AI models 16.1 MiB; App code, PDF and Office tools, and fonts approximately 46.4 MiB.">
-                <div class="size-seg" data-seg="ncnn" style="width:25.8%;background:var(--seg-ncnn);--seg-delay:40ms"
-                  title="AI &amp; text-reading engines: 43.8 MiB"></div>
+                aria-label="Release APK download breakdown: AI and text-reading engines 37.2 MiB; Video and photo engines 33.5 MiB; Camera and document scanner 29.2 MiB; Starter AI and OCR models 20.4 MiB; App code, PDF and Office tools, fonts, and packaging 49.6 MiB.">
+                <div class="size-seg" data-seg="ncnn" style="width:21.9%;background:var(--seg-ncnn);--seg-delay:40ms"
+                  title="AI &amp; text-reading engines: 37.2 MiB"></div>
                 <div class="size-seg" data-seg="ffmpeg"
-                  style="width:21.2%;background:var(--seg-ffmpeg);--seg-delay:110ms"
-                  title="Video &amp; photo engines: 36.0 MiB"></div>
+                  style="width:19.7%;background:var(--seg-ffmpeg);--seg-delay:110ms"
+                  title="Video &amp; photo engines: 33.5 MiB"></div>
                 <div class="size-seg" data-seg="opencv"
-                  style="width:16.2%;background:var(--seg-opencv);--seg-delay:180ms"
-                  title="Camera &amp; document scanner: 27.6 MiB"></div>
+                  style="width:17.2%;background:var(--seg-opencv);--seg-delay:180ms"
+                  title="Camera &amp; document scanner: 29.2 MiB"></div>
                 <div class="size-seg" data-seg="models"
-                  style="width:9.5%;background:var(--seg-models);--seg-delay:250ms" title="Starter AI models: 16.1 MiB">
+                  style="width:12.0%;background:var(--seg-models);--seg-delay:250ms" title="Starter AI &amp; OCR models: 20.4 MiB">
                 </div>
-                <div class="size-seg" data-seg="code" style="width:27.3%;background:var(--seg-code);--seg-delay:320ms"
-                  title="App code, PDF/Office tools &amp; fonts: ~46.4 MiB"></div>
+                <div class="size-seg" data-seg="code" style="width:29.2%;background:var(--seg-code);--seg-delay:320ms"
+                  title="App code, PDF/Office tools, fonts &amp; packaging: 49.6 MiB"></div>
               </div>
 
               <div class="size-legend" id="size-legend">
                 <button class="legend-row" type="button" data-seg="ncnn" aria-pressed="false">
                   <span class="legend-left"><span class="legend-dot" style="background:var(--seg-ncnn)"></span><span>AI
                       &amp; text-reading engines</span></span>
-                  <span class="legend-val mono">43.8 MiB</span>
+                  <span class="legend-val mono">37.2 MiB</span>
                 </button>
                 <button class="legend-row" type="button" data-seg="ffmpeg" aria-pressed="false">
                   <span class="legend-left"><span class="legend-dot"
                       style="background:var(--seg-ffmpeg)"></span><span>Video &amp; photo engines</span></span>
-                  <span class="legend-val mono">36.0 MiB</span>
+                  <span class="legend-val mono">33.5 MiB</span>
                 </button>
                 <button class="legend-row" type="button" data-seg="opencv" aria-pressed="false">
                   <span class="legend-left"><span class="legend-dot"
                       style="background:var(--seg-opencv)"></span><span>Camera &amp; document scanner</span></span>
-                  <span class="legend-val mono">27.6 MiB</span>
+                  <span class="legend-val mono">29.2 MiB</span>
                 </button>
                 <button class="legend-row" type="button" data-seg="models" aria-pressed="false">
                   <span class="legend-left"><span class="legend-dot"
-                      style="background:var(--seg-models)"></span><span>Built-in starter AI models</span></span>
-                  <span class="legend-val mono">16.1 MiB</span>
+                      style="background:var(--seg-models)"></span><span>Built-in starter AI &amp; OCR models</span></span>
+                  <span class="legend-val mono">20.4 MiB</span>
                 </button>
                 <button class="legend-row" type="button" data-seg="code" aria-pressed="false">
                   <span class="legend-left"><span class="legend-dot" style="background:var(--seg-code)"></span><span>App
-                      code, PDF/Office tools &amp; fonts</span></span>
-                  <span class="legend-val mono">~46.4 MiB</span>
+                      code, PDF/Office tools, fonts &amp; packaging</span></span>
+                  <span class="legend-val mono">49.6 MiB</span>
                 </button>
               </div>
             </div>
@@ -1559,13 +1559,15 @@
             <details class="tech-details">
               <summary>Technical details for developers</summary>
               <p class="tech-details-body">
-                Measured from compressed ARM64-v8a <code class="inline-code">app-debug.apk</code> entries (some <code
-                  class="inline-code">.so</code> libraries retain debug symbols; <code
-                  class="inline-code">~46.4 MiB</code> is the approximate remainder inside the 169.9 MiB release APK):
-                NCNN, LiteRT 2.5, ML Kit, OCRia &amp; C++ libs (43.8 MiB); FFmpegKit 8.1.9 &amp; libjpeg-turbo (36.0
-                MiB); OpenCV 5.1.0 &amp; WeChatQR (27.6 MiB); bundled models — YOLOv8n, FairScan, U²-Net-P, Deblur,
-                RFB-320, WeChatQR ONNX, VeilNet-Nano (16.1 MiB); R8 code, PDFBox/POI, Carlito fonts, KaTeX/Mermaid &amp;
-                UI (~46.4 MiB). Cloud backup is disabled via <code class="inline-code">allowBackup="false"</code>.
+                Measured directly from the signed ARM64-v8a release APK <code
+                  class="inline-code">VeilFrame-android-arm64-v8a.apk</code> (178,126,604 bytes / 169.87 MiB, compressed
+                entry sizes; native <code class="inline-code">.so</code> libraries are stored uncompressed for 16 KB page
+                alignment): NCNN, LiteRT 2.5, ML Kit native &amp; libc++_shared (37.2 MiB); FFmpegKit 8.1.9 &amp;
+                libjpeg-turbo (33.5 MiB); OpenCV 5.1.0 &amp; WeChatQR native (29.2 MiB); bundled models — YOLOv8n,
+                FairScan, U²-Net-P, Deblur, RFB-320, WeChatQR ONNX, VeilNet-Nano &amp; ML Kit OCR models (20.4 MiB);
+                DEX bytecode (32.2 MiB), PDFBox/POI, Carlito/Helvetica/OCR fonts (3.5 MiB), KaTeX/Mermaid, jtokkit,
+                resources (3.1 MiB) &amp; ZIP framing (2.8 MiB) totaling 49.6 MiB. Cloud backup is disabled via <code
+                  class="inline-code">allowBackup="false"</code>.
               </p>
             </details>
           </div>

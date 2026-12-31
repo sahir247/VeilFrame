@@ -21,7 +21,7 @@
 - **Background Remover:** Bundled `U²-Net-P` cutout matting, optional downloadable `MODNet` & `Lift & Shift`, plus touch refine brush.
 - **AI Image Upscaler:** Tiled 2× / 3× / 4× NCNN super-resolution (`Real-ESRGAN`, `RealSR`, `AnimeVideoV3`) with compatible Vulkan GPU acceleration.
 - **Motion Lab:** Optical flow and optional downloadable `RIFE v4` frame interpolation (2× / 4×, up to 60 FPS).
-- **QR Code Studio:** 14 modes (Basic, Bubble, 2.5D Isometric, DSJ Cross, Image Fill, Image Overlay, Image Resample & Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), 6 dot/corner shapes, GIF/APNG/MP4/SVG animation, live CameraX WeChatQR scanner, and readback checks before saving.
+- **QR Code Studio:** 14 modes (Basic, Bubble, 2.5D Isometric, DSJ Cross, Image Fill, Image Overlay, Dither / Image Resample with Floyd-Steinberg, stochastic & Coloured Dither, Line, Random Rectangle, Function, Style Function, Connected Organic, ASCII, ASCII Image), 6 dot/corner shapes, GIF/APNG/MP4/SVG animation, live CameraX WeChatQR scanner, and readback checks before saving.
 - **Privacy Cleaners:** Image Cleaner (strips EXIF, GPS, camera serials, embedded thumbnails with verification) & Video Cleaner (purges container metadata, chapters, encoder tags, optional PRNU noise pass), plus Redact Personal Info and Remove Location Data shortcuts.
 - **Analyze & Developer / Readers:** Folder Scanner (sizes & duplicate finder), Image Quality (Beta), Code Bundler (`.aibundle` with `jtokkit` limits), Markdown Studio (GFM, KaTeX, Write/Preview, PDF/DOCX export), Offline HTML Viewer (local `.html`/`.htm`/`.xhtml` offline by default, per-file internet opt-in, print to PDF), and Provenance & Verify (Ed25519 & SHA-256).
 
