@@ -27,6 +27,15 @@ class GifEncoder {
     private var loopCount: Int = 0 // 0 = infinite loop
     private var isStarted: Boolean = false
     private var outputStream: OutputStream? = null
+    // Reusable per-encoder scratch buffers to eliminate ~20 MiB/frame GC churn at 2048px.
+    private var pixelBuffer: IntArray = IntArray(0)
+    private var indexBuffer: ByteArray = ByteArray(0)
+    private val exactKeys: IntArray = IntArray(EXACT_HASH_SIZE)
+    private val exactVals: IntArray = IntArray(EXACT_HASH_SIZE)
+    private val lzwPrefix: IntArray = IntArray(LZW_TABLE_SIZE)
+    private val lzwSuffix: IntArray = IntArray(LZW_TABLE_SIZE)
+    private val lzwCode: IntArray = IntArray(LZW_TABLE_SIZE)
+    private val lzwPacket: ByteArray = ByteArray(255)
 
     /**
      * Begins encoding into the specified [os].
@@ -67,7 +76,8 @@ class GifEncoder {
         try {
             val effW = try { effectiveBitmap.width.takeIf { it > 0 } ?: targetW } catch (_: Throwable) { targetW }
             val effH = try { effectiveBitmap.height.takeIf { it > 0 } ?: targetH } catch (_: Throwable) { targetH }
-            val pixels = IntArray(effW * effH)
+            val count = effW * effH
+            val pixels = if (pixelBuffer.size >= count) pixelBuffer else IntArray(count).also { pixelBuffer = it }
             var pixelsExtracted = false
             try {
                 effectiveBitmap.getPixels(pixels, 0, effW, 0, 0, effW, effH)
@@ -82,7 +92,8 @@ class GifEncoder {
                     }
                 }
             }
-            addFrame(pixels, effW, effH, durationMs)
+            val mayHaveAlpha = try { effectiveBitmap.hasAlpha() } catch (_: Throwable) { true }
+            addFrameInternal(pixels, count, effW, effH, durationMs, checkAlpha = mayHaveAlpha)
         } finally {
             if (isTemp) {
                 try { effectiveBitmap.recycle() } catch (_: Throwable) {}
@@ -94,19 +105,30 @@ class GifEncoder {
      * Adds a frame to the animated GIF sequence from raw ARGB [pixels].
      */
     fun addFrame(pixels: IntArray, frameWidth: Int, frameHeight: Int, durationMs: Int = 100) {
+        addFrameInternal(pixels, frameWidth * frameHeight, frameWidth, frameHeight, durationMs, checkAlpha = true)
+    }
+
+    private fun addFrameInternal(
+        pixels: IntArray,
+        pixelCount: Int,
+        frameWidth: Int,
+        frameHeight: Int,
+        durationMs: Int,
+        checkAlpha: Boolean,
+    ) {
         val os = checkNotNull(outputStream) { "GifEncoder must be started before adding frames" }
         val targetW = if (width > 0) width else frameWidth
         val targetH = if (height > 0) height else frameHeight
         require(frameWidth == targetW && frameHeight == targetH) {
             "Frame dimensions ($frameWidth x $frameHeight) must match GIF logical screen descriptor ($targetW x $targetH)"
         }
-        val quantized = quantizeToPalette(pixels)
+        val quantized = quantizeToPalette(pixels, pixelCount, checkAlpha)
         val delayCentiseconds = max(1, (durationMs + 5) / 10)
 
         writeGraphicControlExtension(os, delayCentiseconds, quantized.transparentIndex)
         writeImageDescriptor(os, targetW, targetH)
         writeColorTable(os, quantized.palette)
-        writeLzwImageData(os, quantized.indexedPixels)
+        writeLzwImageData(os, quantized.indexedPixels, pixelCount)
     }
 
     /**
@@ -205,57 +227,85 @@ class GifEncoder {
      * Uses exact palette if distinct colors <= 256; otherwise uses fast 4-bit uniform quantization.
      * Preserves transparent pixels (alpha < 128) by reserving palette index 0 when present.
      */
-    private fun quantizeToPalette(pixels: IntArray): QuantizedFrame {
-        val indexed = ByteArray(pixels.size)
-        val uniqueMap = HashMap<Int, Int>(256)
-        val paletteList = ArrayList<Int>(256)
-        val hasTransparency = pixels.any { ((it ushr 24) and 0xFF) < 128 }
-
-        if (hasTransparency) {
-            paletteList.add(0) // Slot 0 reserved for transparency
-        }
-
-        // Try exact palette first
-        var exactPossible = true
-        for (i in pixels.indices) {
-            val alpha = (pixels[i] ushr 24) and 0xFF
-            if (hasTransparency && alpha < 128) {
-                indexed[i] = 0.toByte()
-            } else {
-                val c = pixels[i] or 0xFF000000.toInt()
-                var idx = uniqueMap[c]
-                if (idx == null) {
-                    if (paletteList.size < 256) {
-                        idx = paletteList.size
-                        uniqueMap[c] = idx
-                        paletteList.add(c)
-                    } else {
-                        exactPossible = false
-                        break
-                    }
+    private fun quantizeToPalette(pixels: IntArray, pixelCount: Int, checkAlpha: Boolean): QuantizedFrame {
+        val indexed = if (indexBuffer.size >= pixelCount) indexBuffer else ByteArray(pixelCount).also { indexBuffer = it }
+        var hasTransparency = false
+        if (checkAlpha) {
+            for (i in 0 until pixelCount) {
+                if (((pixels[i] ushr 24) and 0xFF) < 128) {
+                    hasTransparency = true
+                    break
                 }
-                indexed[i] = idx.toByte()
             }
         }
 
-        if (exactPossible) {
-            val pal = IntArray(256)
-            for (i in paletteList.indices) pal[i] = paletteList[i]
-            return QuantizedFrame(pal, indexed, if (hasTransparency) 0 else null)
+        val palette = IntArray(256)
+        var paletteSize = 0
+        if (hasTransparency) {
+            palette[0] = 0 // Slot 0 reserved for transparency
+            paletteSize = 1
         }
 
-        // Fast uniform 4-bit quantization (4 bits per channel = 4096 bins -> mapped to 256 palette)
-        for (i in pixels.indices) {
+        // Exact palette using unboxed open-addressing hash table + run-length cache.
+        exactKeys.fill(-1)
+        var exactPossible = true
+        var prevColor = -1
+        var prevIdx: Byte = 0
+        for (i in 0 until pixelCount) {
+            val raw = pixels[i]
+            if (hasTransparency && ((raw ushr 24) and 0xFF) < 128) {
+                indexed[i] = 0
+                continue
+            }
+            val c = raw and 0x00FFFFFF
+            if (c == prevColor) {
+                indexed[i] = prevIdx
+                continue
+            }
+            var h = ((c * -1640531527) ushr 22) and EXACT_HASH_MASK
+            var found = -1
+            while (true) {
+                val existing = exactKeys[h]
+                if (existing == c) {
+                    found = exactVals[h]
+                    break
+                }
+                if (existing == -1) break
+                h = (h + 1) and EXACT_HASH_MASK
+            }
+            val idx = if (found >= 0) {
+                found
+            } else {
+                if (paletteSize >= 256) {
+                    exactPossible = false
+                    break
+                }
+                val newIdx = paletteSize++
+                palette[newIdx] = c or 0xFF000000.toInt()
+                exactKeys[h] = c
+                exactVals[h] = newIdx
+                newIdx
+            }
+            prevColor = c
+            prevIdx = idx.toByte()
+            indexed[i] = prevIdx
+        }
+
+        if (exactPossible) {
+            return QuantizedFrame(palette, indexed, if (hasTransparency) 0 else null)
+        }
+
+        // Fast uniform 6x7x6 quantization (252 colors)
+        for (i in 0 until pixelCount) {
             val alpha = (pixels[i] ushr 24) and 0xFF
             if (hasTransparency && alpha < 128) {
-                indexed[i] = 0.toByte()
+                indexed[i] = 0
             } else {
                 val c = pixels[i]
                 val r = (c ushr 16) and 0xFF
                 val g = (c ushr 8) and 0xFF
                 val b = c and 0xFF
 
-                // Quantize to 6x7x6 color cube (252 colors)
                 val qr = (r * 5 + 127) / 255
                 val qg = (g * 6 + 127) / 255
                 val qb = (b * 5 + 127) / 255
@@ -287,7 +337,7 @@ class GifEncoder {
     /**
      * Compresses the indexed pixel data using the standard GIF LZW variable-length algorithm.
      */
-    private fun writeLzwImageData(os: OutputStream, indexedPixels: ByteArray) {
+    private fun writeLzwImageData(os: OutputStream, indexedPixels: ByteArray, pixelCount: Int) {
         val initCodeSize = 8
         os.write(initCodeSize) // LZW Minimum Code Size
 
@@ -297,7 +347,7 @@ class GifEncoder {
         var codeSize = initCodeSize + 1   // 9 bits
         var codeMask = (1 shl codeSize) - 1
 
-        val block = ByteArray(255)
+        val block = lzwPacket
         var blockCount = 0
         var curBits = 0
         var curAccum = 0
@@ -324,30 +374,29 @@ class GifEncoder {
             }
         }
 
-        // LZW String Table using Trie (prefix -> code)
-        val tableSize = 8191
-        val prefixTable = IntArray(tableSize) { -1 }
-        val suffixTable = IntArray(tableSize) { -1 }
-        val codeTable = IntArray(tableSize) { -1 }
+        // LZW string table using reusable power-of-2 open-addressing arrays (zero modulo).
+        val prefixTable = lzwPrefix
+        val suffixTable = lzwSuffix
+        val codeTable = lzwCode
+        prefixTable.fill(-1)
 
         fun findHash(prefix: Int, suffix: Int): Int {
-            var h = ((prefix shl 8) xor suffix) % tableSize
-            if (h < 0) h += tableSize
+            var h = ((prefix shl 8) xor suffix) and LZW_TABLE_MASK
             while (prefixTable[h] != -1) {
                 if (prefixTable[h] == prefix && suffixTable[h] == suffix) {
                     return h
                 }
-                h = (h + 1) % tableSize
+                h = (h + 1) and LZW_TABLE_MASK
             }
             return h
         }
 
         emitCode(clearCode)
 
-        if (indexedPixels.isNotEmpty()) {
+        if (pixelCount > 0) {
             var prefix = indexedPixels[0].toInt() and 0xFF
 
-            for (i in 1 until indexedPixels.size) {
+            for (i in 1 until pixelCount) {
                 val suffix = indexedPixels[i].toInt() and 0xFF
                 val hash = findHash(prefix, suffix)
 
@@ -371,8 +420,6 @@ class GifEncoder {
                     } else {
                         // Reset table when 12-bit limit reached
                         prefixTable.fill(-1)
-                        suffixTable.fill(-1)
-                        codeTable.fill(-1)
                         emitCode(clearCode)
                         codeSize = initCodeSize + 1
                         codeMask = (1 shl codeSize) - 1
@@ -400,6 +447,10 @@ class GifEncoder {
     }
 
     companion object {
+        private const val EXACT_HASH_SIZE = 1024
+        private const val EXACT_HASH_MASK = EXACT_HASH_SIZE - 1
+        private const val LZW_TABLE_SIZE = 8192
+        private const val LZW_TABLE_MASK = LZW_TABLE_SIZE - 1
         /**
          * Convenience helper to encode a sequence of [QrFrame] items directly into GIF byte array.
          */

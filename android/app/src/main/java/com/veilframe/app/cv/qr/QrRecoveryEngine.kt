@@ -74,7 +74,9 @@ object QrRecoveryEngine {
         if (!wechat.isAvailable || bitmap.isRecycled) {
             return RecoveryResult(null, Stage.ORIGINAL, emptyList())
         }
-        val opaqueBmp = if (bitmap.hasAlpha() || bitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
+        val needsOpaqueComposite = bitmap.config == android.graphics.Bitmap.Config.HARDWARE ||
+            (bitmap.hasAlpha() && hasAnyTranslucentPixel(bitmap))
+        val opaqueBmp = if (needsOpaqueComposite) {
             try {
                 val copy = createBitmap(
                     bitmap.width,
@@ -109,6 +111,34 @@ object QrRecoveryEngine {
         } finally {
             mat.release()
             if (opaqueBmp != null && !opaqueBmp.isRecycled) opaqueBmp.recycle()
+        }
+    }
+
+    /**
+     * Checks whether any pixel in [bitmap] has alpha < 255 using a bounded row-strip buffer
+     * (at most 1 MiB). Avoids allocating a full-frame ARGB_8888 white-composite copy for opaque
+     * RGBA frames (e.g. FFmpeg `-pix_fmt rgba` output at 2048px). Fails safe to `true`.
+     */
+    private fun hasAnyTranslucentPixel(bitmap: android.graphics.Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return false
+        return try {
+            val stripRows = (262_144 / w).coerceIn(1, 64).coerceAtMost(h)
+            val strip = IntArray(w * stripRows)
+            var y = 0
+            while (y < h) {
+                val rows = minOf(stripRows, h - y)
+                bitmap.getPixels(strip, 0, w, 0, y, w, rows)
+                val count = w * rows
+                for (i in 0 until count) {
+                    if ((strip[i] ushr 24) != 0xFF) return true
+                }
+                y += rows
+            }
+            false
+        } catch (_: Throwable) {
+            true
         }
     }
 

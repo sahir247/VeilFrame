@@ -314,8 +314,9 @@ internal fun QrColorsMediaTab(
                     onValueChangeFinished = actions.onReimportAnimatedMediaForLimit,
                 )
                 val verifyLimit = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.frameLimit(state.outputSize)
+                val maxTotalFrames = com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.MAX_FRAMES
                 val estMiB = ((minOf(state.maxAnimationFrames, verifyLimit).coerceAtLeast(1) + 1L) *
-                    (state.outputSize.toLong() * state.outputSize * 5L + 65_536L)) / (1024L * 1024L)
+                    com.veilframe.app.qr.exporter.AnimatedArtifactVerifier.bytesPerFrame(state.outputSize)) / (1024L * 1024L)
                 val note = buildString {
                     append(
                         when {
@@ -328,7 +329,7 @@ internal fun QrColorsMediaTab(
                             else -> "Import a GIF, WebP, or short video to loop inside the QR code."
                         }
                     )
-                    append("\nAt ${state.outputSize}px, full verification supports up to $verifyLimit frame(s) (~${estMiB} MiB temp space).")
+                    append("\nAt ${state.outputSize}px, full verification supports up to $maxTotalFrames frame(s) in batches of $verifyLimit (~${estMiB} MiB temp space).")
                 }
                 Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

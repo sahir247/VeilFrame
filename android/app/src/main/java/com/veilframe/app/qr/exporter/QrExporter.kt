@@ -1193,21 +1193,23 @@ object QrExporter {
         effectiveDesign: QrDesign,
         format: QrOutputFormat,
     ): QrOutputResult<Uri> {
-        // Q02: Refuse jobs that exceed full-verification frame limit or available space BEFORE encoding.
+        // Q02: Refuse jobs that exceed total frame cap or single-window verification disk budget BEFORE encoding.
         val plannedCount = AnimatedQrGenerator.extractSourceFrames(effectiveDesign).size
-        val verifyLimit = AnimatedArtifactVerifier.frameLimit(effectiveDesign.outputSize)
-        if (plannedCount > verifyLimit || verifyLimit <= 0) {
+        val batchLimit = AnimatedArtifactVerifier.frameLimit(effectiveDesign.outputSize)
+        val maxTotalFrames = AnimatedArtifactVerifier.MAX_FRAMES
+        if (batchLimit <= 0 || plannedCount > maxTotalFrames) {
             return QrOutputResult.Failure(
-                QrError.Animation.InvalidTimeline(
-                    "Animation has $plannedCount frame(s), exceeding verification limit ($verifyLimit) at ${effectiveDesign.outputSize}px. Reduce frames or resolution."
+                QrError.Validation.ExecutionRejected(
+                    "Animation has $plannedCount frame(s), exceeding verification limit ($maxTotalFrames) at ${effectiveDesign.outputSize}px. Reduce frames or resolution."
                 )
             )
         }
+        val windowFrames = minOf(plannedCount, batchLimit)
         val estimatedBytes =
-            (plannedCount + 1L) * (effectiveDesign.outputSize.toLong() * effectiveDesign.outputSize * 5L + 65_536L)
+            (windowFrames + 1L) * AnimatedArtifactVerifier.bytesPerFrame(effectiveDesign.outputSize)
         if (context.cacheDir.usableSpace < estimatedBytes) {
             return QrOutputResult.Failure(
-                QrError.Animation.InvalidTimeline(
+                QrError.Validation.ExecutionRejected(
                     "Insufficient temporary storage for full verification (~${estimatedBytes / (1024L * 1024L)} MiB required)."
                 )
             )

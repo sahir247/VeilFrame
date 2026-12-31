@@ -298,4 +298,89 @@ class GifEncoderLzwRoundTripTest {
         val context = RuntimeEnvironment.getApplication()
         assertEquals("SVG", context.getString(R.string.vf_qr_anim_svg))
     }
+
+    @Test
+    fun reusableBuffersStayIsolatedAcrossMixedTransparencyAndQuantizationModes() {
+        val w = 32
+        val h = 32
+        val count = w * h
+
+        // Frame 0: >256 colors with transparent corner (uniform 6x7x6 palette + transparent index 0).
+        val f0 = IntArray(count) { i ->
+            if (i < 4) 0x00000000
+            else (0xFF shl 24) or (((i * 7) and 0xFF) shl 16) or (((i * 13) and 0xFF) shl 8) or ((i * 29) and 0xFF)
+        }
+        // Frame 1: <=256 exact colors, fully opaque (must not inherit transparency or stale indices from f0).
+        val f1 = IntArray(count) { i ->
+            val g = (i * 3) and 0xFF
+            (0xFF shl 24) or (g shl 16) or (g shl 8) or g
+        }
+        // Frame 2: >256 colors, fully opaque.
+        val f2 = IntArray(count) { i ->
+            (0xFF shl 24) or (((i * 11) and 0xFF) shl 16) or (((i * 5) and 0xFF) shl 8) or ((i * 17) and 0xFF)
+        }
+        // Frame 3: <=256 exact colors with transparent pixels again.
+        val f3 = IntArray(count) { i ->
+            if (i % 16 == 0) 0x00112233
+            else {
+                val g = (i * 5) and 0xFF
+                (0xFF shl 24) or (g shl 16) or (g shl 8) or g
+            }
+        }
+
+        val bos = ByteArrayOutputStream()
+        val encoder = GifEncoder()
+        encoder.start(bos, w, h, loops = 0)
+        encoder.addFrame(f0, w, h, durationMs = 50)
+        encoder.addFrame(f1, w, h, durationMs = 50)
+        encoder.addFrame(f2, w, h, durationMs = 50)
+        encoder.addFrame(f3, w, h, durationMs = 50)
+        encoder.finish()
+
+        val bytes = bos.toByteArray()
+        val gceFlags = mutableListOf<Pair<Boolean, Int>>()
+        var pos = 6 + 7 + 256 * 3
+        while (pos < bytes.size) {
+            when (bytes[pos++].toInt() and 0xFF) {
+                0x3B -> break
+                0x21 -> {
+                    val label = bytes[pos++].toInt() and 0xFF
+                    if (label == 0xF9) {
+                        val size = bytes[pos++].toInt() and 0xFF
+                        val packed = bytes[pos].toInt() and 0xFF
+                        val transIdx = bytes[pos + 3].toInt() and 0xFF
+                        gceFlags.add(((packed and 0x01) != 0) to transIdx)
+                        pos += size + 1 // block + terminator
+                    } else {
+                        while (true) {
+                            val blockSize = bytes[pos++].toInt() and 0xFF
+                            if (blockSize == 0) break
+                            pos += blockSize
+                        }
+                    }
+                }
+                0x2C -> {
+                    pos += 9
+                    val packed = bytes[pos - 1].toInt() and 0xFF
+                    if ((packed and 0x80) != 0) pos += (1 shl ((packed and 0x07) + 1)) * 3
+                    pos++ // minCodeSize
+                    while (true) {
+                        val blockSize = bytes[pos++].toInt() and 0xFF
+                        if (blockSize == 0) break
+                        pos += blockSize
+                    }
+                }
+            }
+        }
+        assertEquals(listOf(true to 0, false to 0, false to 0, true to 0), gceFlags)
+
+        val decoded = decodeGifStrict(bytes)
+        assertEquals(4, decoded.size)
+        assertArrayEquals("Exact opaque frame f1 must round-trip losslessly after transparent >256-color frame", f1, decoded[1].pixels)
+        for (i in 0 until count) {
+            if (i % 16 != 0) {
+                assertEquals("Opaque pixel $i in f3 must round-trip losslessly", f3[i], decoded[3].pixels[i])
+            }
+        }
+    }
 }
