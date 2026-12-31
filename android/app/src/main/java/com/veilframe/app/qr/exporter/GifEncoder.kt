@@ -381,7 +381,7 @@ class GifEncoder {
         prefixTable.fill(-1)
 
         fun findHash(prefix: Int, suffix: Int): Int {
-            var h = ((prefix shl 8) xor suffix) and LZW_TABLE_MASK
+            var h = ((prefix shl 4) xor (prefix ushr 7) xor suffix) and LZW_TABLE_MASK
             while (prefixTable[h] != -1) {
                 if (prefixTable[h] == prefix && suffixTable[h] == suffix) {
                     return h

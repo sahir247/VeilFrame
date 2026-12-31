@@ -74,71 +74,85 @@ object QrRecoveryEngine {
         if (!wechat.isAvailable || bitmap.isRecycled) {
             return RecoveryResult(null, Stage.ORIGINAL, emptyList())
         }
-        val needsOpaqueComposite = bitmap.config == android.graphics.Bitmap.Config.HARDWARE ||
-            (bitmap.hasAlpha() && hasAnyTranslucentPixel(bitmap))
-        val opaqueBmp = if (needsOpaqueComposite) {
+        val srcSoft = if (bitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
             try {
-                val copy = createBitmap(
-                    bitmap.width,
-                    bitmap.height,
-                    android.graphics.Bitmap.Config.ARGB_8888
-                )
-                val canvas = android.graphics.Canvas(copy)
-                canvas.drawColor(android.graphics.Color.WHITE)
-                val srcSoft = if (bitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
-                    bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                } else bitmap
-                try {
-                    if (srcSoft != null) canvas.drawBitmap(srcSoft, 0f, 0f, null)
-                } finally {
-                    if (srcSoft != null && srcSoft !== bitmap && !srcSoft.isRecycled) srcSoft.recycle()
-                }
-                copy
+                bitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
             } catch (_: Throwable) {
                 null
-            }
-        } else null
+            } ?: return RecoveryResult(null, Stage.ORIGINAL, emptyList())
+        } else bitmap
 
-        val working = opaqueBmp ?: bitmap
-        val mat = try {
-            com.veilframe.app.cv.core.BitmapBridge.toMat(working)
-        } catch (_: Throwable) {
-            if (opaqueBmp != null && !opaqueBmp.isRecycled) opaqueBmp.recycle()
-            return RecoveryResult(null, Stage.ORIGINAL, emptyList())
-        }
-        return try {
-            recover(mat, expected = expected, secondary = null, cancellation = cancellation)
-        } finally {
-            mat.release()
-            if (opaqueBmp != null && !opaqueBmp.isRecycled) opaqueBmp.recycle()
-        }
-    }
-
-    /**
-     * Checks whether any pixel in [bitmap] has alpha < 255 using a bounded row-strip buffer
-     * (at most 1 MiB). Avoids allocating a full-frame ARGB_8888 white-composite copy for opaque
-     * RGBA frames (e.g. FFmpeg `-pix_fmt rgba` output at 2048px). Fails safe to `true`.
-     */
-    private fun hasAnyTranslucentPixel(bitmap: android.graphics.Bitmap): Boolean {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 0 || h <= 0) return false
-        return try {
-            val stripRows = (262_144 / w).coerceIn(1, 64).coerceAtMost(h)
-            val strip = IntArray(w * stripRows)
-            var y = 0
-            while (y < h) {
-                val rows = minOf(stripRows, h - y)
-                bitmap.getPixels(strip, 0, w, 0, y, w, rows)
-                val count = w * rows
-                for (i in 0 until count) {
-                    if ((strip[i] ushr 24) != 0xFF) return true
+        var opaqueBmp: android.graphics.Bitmap? = null
+        var rgba: Mat? = null
+        var nonArgbMat: Mat? = null
+        try {
+            if (srcSoft.config == android.graphics.Bitmap.Config.ARGB_8888) {
+                // Single native copy via Utils.bitmapToMat; avoid Kotlin getPixels alpha scan + duplicate copy.
+                val initialRgba = Mat(srcSoft.height, srcSoft.width, CvType.CV_8UC4)
+                rgba = initialRgba
+                org.opencv.android.Utils.bitmapToMat(srcSoft, initialRgba)
+                if (srcSoft.hasAlpha()) {
+                    val alpha = Mat()
+                    val hasTranslucent = try {
+                        Core.extractChannel(initialRgba, alpha, 3)
+                        Core.minMaxLoc(alpha).minVal < 255.0
+                    } catch (_: Throwable) {
+                        true
+                    } finally {
+                        alpha.release()
+                    }
+                    if (hasTranslucent) {
+                        opaqueBmp = try {
+                            val copy = createBitmap(
+                                srcSoft.width,
+                                srcSoft.height,
+                                android.graphics.Bitmap.Config.ARGB_8888
+                            )
+                            val canvas = android.graphics.Canvas(copy)
+                            canvas.drawColor(android.graphics.Color.WHITE)
+                            canvas.drawBitmap(srcSoft, 0f, 0f, null)
+                            copy
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (opaqueBmp != null) {
+                            org.opencv.android.Utils.bitmapToMat(opaqueBmp, initialRgba)
+                        }
+                    }
                 }
-                y += rows
+                // Stage 0 fast path on 1-channel GRAY (4 MiB vs 16 MiB BGRA) — skips RGBA->BGRA swap on clean hits.
+                cancellation?.ensureActive()
+                val gray = Mat()
+                val grayHit = try {
+                    Imgproc.cvtColor(initialRgba, gray, Imgproc.COLOR_RGBA2GRAY)
+                    firstMatch(wechat.decode(gray), expected)
+                } finally {
+                    gray.release()
+                }
+                if (grayHit != null) {
+                    return RecoveryResult(grayHit, Stage.ORIGINAL, listOf(Stage.ORIGINAL))
+                }
+                // Full escalation fallback in BGRA preserves 100% recall if grayscale Stage 0 missed.
+                Imgproc.cvtColor(initialRgba, initialRgba, Imgproc.COLOR_RGBA2BGRA)
+                return recover(initialRgba, expected = expected, secondary = null, cancellation = cancellation)
+            } else {
+                val mat = com.veilframe.app.cv.core.BitmapBridge.toMat(srcSoft)
+                nonArgbMat = mat
+                return recover(mat, expected = expected, secondary = null, cancellation = cancellation)
             }
-            false
+        } catch (cancelled: com.veilframe.app.cv.core.CvCancelled) {
+            throw cancelled
+        } catch (cancelled: RecoveryCancelled) {
+            throw cancelled
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Throwable) {
-            true
+            return RecoveryResult(null, Stage.ORIGINAL, emptyList())
+        } finally {
+            rgba?.release()
+            nonArgbMat?.release()
+            if (opaqueBmp != null && !opaqueBmp.isRecycled) opaqueBmp.recycle()
+            if (srcSoft !== bitmap && !srcSoft.isRecycled) srcSoft.recycle()
         }
     }
 
