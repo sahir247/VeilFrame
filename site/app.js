@@ -114,6 +114,33 @@
     syncSplit();
   });
 
+  /* ==================== Animated QR Preview Play / Pause ==================== */
+  const animQrVideo = document.getElementById('anim-qr-video');
+  const animQrToggle = document.getElementById('anim-qr-toggle');
+  if (animQrVideo && animQrToggle) {
+    const setToggleState = (paused) => {
+      animQrToggle.textContent = paused ? 'Play' : 'Pause';
+      animQrToggle.setAttribute('aria-pressed', String(paused));
+      animQrToggle.setAttribute('aria-label', paused ? 'Play animated QR preview' : 'Pause animated QR preview');
+    };
+    if (prefersReducedMotion.matches) {
+      animQrVideo.pause();
+      setToggleState(true);
+    }
+    animQrToggle.addEventListener('click', () => {
+      if (animQrVideo.paused) {
+        const p = animQrVideo.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+        setToggleState(false);
+      } else {
+        animQrVideo.pause();
+        setToggleState(true);
+      }
+    });
+    animQrVideo.addEventListener('pause', () => setToggleState(true));
+    animQrVideo.addEventListener('play', () => setToggleState(false));
+  }
+
   /* ==================== Studio Filter Tabs ==================== */
   const tabBar = document.getElementById('studio-tabs');
   const tabIndicator = document.getElementById('tab-indicator');

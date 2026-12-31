@@ -11,7 +11,7 @@
   <meta name="google-site-verification" content="pz46DjP53KFh0lgNFfHz3ShT9Ti0kFUSEVp2ufogKTY" />
   <meta name="author" content="sahir247" />
 
-  <title>VeilFrame — Free Offline PDF, Photo, Video, Scanner &amp; QR App for Android</title>
+  <title>VeilFrame: Offline PDF, Scanner &amp; QR Code Generator | Android</title>
   <meta name="description"
     content="A free, private, ad-free Android app that keeps your files on your phone. 41 offline tools including 24 PDF tools, PDF signature verification, document scanner, GPS &amp; metadata cleaner, background remover, photo upscaler, video trimmer, Markdown &amp; HTML viewers, and 14 scannable QR art styles. No uploads, no accounts." />
   <meta name="keywords"
@@ -50,7 +50,7 @@
   <link rel="apple-touch-icon" href="assets/veilframe_logo.svg" />
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/inter-latin.woff2" crossorigin />
 
-  <link rel="stylesheet" href="styles.min.css?v=4" />
+  <link rel="stylesheet" href="styles.min.css?v=5" />
 
   <script type="application/ld+json">
   {
@@ -89,6 +89,7 @@
           "https://sahir247.github.io/VeilFrame/assets/app-tools.png",
           "https://sahir247.github.io/VeilFrame/assets/app-pdf-hub.png",
           "https://sahir247.github.io/VeilFrame/assets/pdf-verify-after.png",
+          "https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight-poster.png",
           "https://sahir247.github.io/VeilFrame/assets/app-qr.png",
           "https://sahir247.github.io/VeilFrame/assets/app-upscale.png",
           "https://sahir247.github.io/VeilFrame/assets/app-markdown.png",
@@ -446,8 +447,39 @@
         <div class="section-intro reveal">
           <p class="eyebrow">Real Examples</p>
           <h2 class="section-title">See what it can do.</h2>
-          <p class="section-sub">Drag either slider to compare before and after — sharpen a small blurry photo or lift a
-            subject cleanly off its background right on your phone.</p>
+          <p class="section-sub">Watch a moving QR code that actually scans, or drag either slider below to sharpen a
+            small photo and lift a subject cleanly off its background.</p>
+        </div>
+
+        <!-- Animated QR Spotlight (Upper Showcase) -->
+        <div class="anim-qr-showcase reveal" style="--delay:0ms">
+          <div class="anim-qr-copy">
+            <p class="eyebrow">Animated QR</p>
+            <h3>Yes, this moving QR really scans.</h3>
+            <p>Turn any short clip or GIF into a looping QR code right on your phone. VeilFrame checks every frame before
+              saving so it scans cleanly in motion — point a camera right at this preview.</p>
+            <div class="anim-qr-meta">
+              <span class="qr-badge">✓ 90 / 90 frames scan</span>
+              <a class="anim-qr-link" href="#qr-gallery">See all 14 QR styles ↓</a>
+            </div>
+          </div>
+          <figure class="anim-qr-media">
+            <div class="anim-qr-frame">
+              <video id="anim-qr-video" width="368" height="368" autoplay loop muted playsinline preload="metadata"
+                poster="assets/qr-anim-stickfight-poster.webp"
+                aria-label="Animated scannable stick-figure QR code exported from VeilFrame linking to github.com/sahir247/VeilFrame.">
+                <source src="assets/qr-anim-stickfight.webm" type="video/webm" />
+                <source src="assets/qr-anim-stickfight.mp4" type="video/mp4" />
+                <img src="assets/qr-anim-stickfight-poster.png" width="368" height="368" loading="lazy"
+                  alt="Scannable stick-figure QR code frame linking to github.com/sahir247/VeilFrame." />
+              </video>
+            </div>
+            <figcaption class="anim-qr-caption">
+              <span>MP4 / GIF · <code>github.com/sahir247/VeilFrame</code></span>
+              <button class="anim-qr-toggle" id="anim-qr-toggle" type="button" aria-pressed="false"
+                aria-label="Pause animated QR preview">Pause</button>
+            </figcaption>
+          </figure>
         </div>
 
         <div class="showcase-sliders">
@@ -1855,7 +1887,7 @@
     <span id="toast-text">Copied</span>
   </div>
 
-  <script src="app.js?v=2" defer></script>
+  <script src="app.js?v=3" defer></script>
 </body>
 
 </html>

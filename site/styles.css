@@ -986,6 +986,159 @@ code,
   border-top: 1px solid var(--border);
 }
 
+/* ==================== Animated QR Spotlight (Upper Showcase) ==================== */
+
+.anim-qr-showcase {
+  margin-bottom: 28px;
+  padding: 24px 28px;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse 46% 78% at 86% 50%, rgba(255, 85, 32, 0.1) 0%, transparent 66%),
+    linear-gradient(180deg, #16161d 0%, #111117 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 18px 42px rgba(0, 0, 0, 0.3);
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) auto;
+  gap: 24px 36px;
+  align-items: center;
+}
+
+.anim-qr-copy h3 {
+  margin: 0 0 10px;
+  font-size: clamp(1.25rem, 1rem + 0.9vw, 1.65rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+  color: var(--bone);
+}
+
+.anim-qr-copy > p:not(.eyebrow) {
+  margin: 0;
+  max-width: 54ch;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--zinc);
+}
+
+.anim-qr-meta {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+}
+
+.anim-qr-link {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--accent-hi);
+  transition: color 150ms var(--ease-out);
+}
+
+.anim-qr-link:hover,
+.anim-qr-link:focus-visible {
+  color: var(--bone);
+}
+
+.anim-qr-media {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.anim-qr-frame {
+  position: relative;
+  width: 224px;
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 6px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+}
+
+.anim-qr-frame video,
+.anim-qr-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  object-fit: cover;
+  background: #ffffff;
+}
+
+.anim-qr-toggle {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--bone);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.anim-qr-toggle:hover,
+.anim-qr-toggle:focus-visible {
+  background: var(--accent);
+  border-color: transparent;
+  color: #08080a;
+}
+
+.anim-qr-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  font-size: 0.75rem;
+  color: var(--zinc);
+  text-align: center;
+  max-width: 280px;
+}
+
+.anim-qr-caption code {
+  font-size: 0.72rem;
+  color: var(--bone);
+}
+
+@media (max-width: 760px) {
+  .anim-qr-showcase {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+    gap: 20px;
+    padding: 22px 18px;
+  }
+
+  .anim-qr-copy > p:not(.eyebrow) {
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .anim-qr-meta {
+    justify-content: center;
+  }
+
+  .anim-qr-frame {
+    width: 248px;
+  }
+}
+
+@media (pointer: coarse) {
+  .anim-qr-toggle {
+    min-height: 36px;
+    padding: 0 12px;
+  }
+}
+
 /* ==================== Verify PDF (? -> Check) Showcase ==================== */
 
 .verify-showcase {

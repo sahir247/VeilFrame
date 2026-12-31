@@ -118,6 +118,10 @@
       <image:loc>https://sahir247.github.io/VeilFrame/assets/pdf-verify-after.png</image:loc>
       <image:title>PDF signature after VeilFrame verification showing green checkmark</image:title>
     </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight-poster.png</image:loc>
+      <image:title>VeilFrame Animated Scannable Stick-Figure QR Code</image:title>
+    </image:image>
   </url>
   <url>
     <loc>https://sahir247.github.io/VeilFrame/privacy.html</loc>
