@@ -20,6 +20,7 @@ import com.veilframe.app.qr.model.ResampleDitherMode
 import com.veilframe.app.qr.model.ResampleStyle
 import com.veilframe.app.qr.registry.QrStyleRegistry
 import com.veilframe.app.qr.renderer.ArrayPixelSource
+import com.veilframe.app.qr.renderer.ResampleRngMode
 import com.veilframe.app.qr.renderer.ResampleSubpixelEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -196,7 +197,12 @@ class ColoredDitherTest {
             val design = QrDesign(
                 style = QrStyle.IMAGE_RESAMPLE,
                 palette = PaletteStyle(foreground = Color.BLACK, background = Color.WHITE),
-                resampleStyle = ResampleStyle(seed = 42L, ditherMode = mode, coloredDither = true)
+                resampleStyle = ResampleStyle(
+                    seed = 42L,
+                    rngMode = ResampleRngMode.DETERMINISTIC,
+                    ditherMode = mode,
+                    coloredDither = true
+                )
             )
             val ir = ResampleGeometryBuilder.generateGeometry(matrix, design, geometry, pixelSource = source)
             val img = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
