@@ -359,12 +359,15 @@ class GifEncoder {
                     if (nextCode < 4096) {
                         prefixTable[hash] = prefix
                         suffixTable[hash] = suffix
-                        codeTable[hash] = nextCode++
-
+                        codeTable[hash] = nextCode
+                        // GIF LZW uses late code-size changes: the decoder only inserts
+                        // entry `nextCode` after reading the next code, so widen only once
+                        // `nextCode` exceeds the current codeMask (512, 1024, 2048).
                         if (nextCode > codeMask && codeSize < 12) {
                             codeSize++
                             codeMask = (1 shl codeSize) - 1
                         }
+                        nextCode++
                     } else {
                         // Reset table when 12-bit limit reached
                         prefixTable.fill(-1)
@@ -379,6 +382,10 @@ class GifEncoder {
                 }
             }
             emitCode(prefix)
+            if (nextCode > codeMask && codeSize < 12) {
+                codeSize++
+                codeMask = (1 shl codeSize) - 1
+            }
         }
 
         emitCode(eoiCode)

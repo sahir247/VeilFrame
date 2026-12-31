@@ -881,7 +881,7 @@
     <string name="vf_qr_credentials_warning">Credentials encoded — readable by any scanner</string>
     <string name="vf_qr_save_png">Save PNG</string>
     <string name="vf_qr_anim_export">Animated Export</string>
-    <string name="vf_qr_anim_svg">Anim SVG</string>
+    <string name="vf_qr_anim_svg">SVG</string>
     <string name="vf_qr_quick_presets">Quick Presets</string>
     <string name="vf_qr_sample_tone">Sample Tone</string>
     <string name="vf_qr_default">Default</string>
