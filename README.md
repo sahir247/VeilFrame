@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://sahir247.github.io/VeilFrame/"><img src="https://img.shields.io/badge/website-sahir247.github.io%2FVeilFrame-FF5520?style=flat-square&labelColor=18181B" alt="VeilFrame Website" /></a>
   <a href="https://github.com/sahir247/VeilFrame/releases"><img src="https://img.shields.io/badge/Android%20source-2.3.2-FF5520?style=flat-square&labelColor=18181B" alt="Android source version 2.3.2" /></a>
   <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Desktop%20%7C%20CLI-27272A?style=flat-square&labelColor=18181B" alt="Platform Support" /></a>
   <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-API%2037-27272A?style=flat-square&labelColor=18181B" alt="Kotlin Android SDK 37" /></a>
@@ -10,6 +11,12 @@
   <a href="https://github.com/Tencent/ncnn"><img src="https://img.shields.io/badge/inference-NCNN%20%C2%B7%20Vulkan%20%C2%B7%20LiteRT-27272A?style=flat-square&labelColor=18181B" alt="Tencent NCNN, Vulkan, LiteRT" /></a>
   <a href="https://ed25519.cr.yp.to/"><img src="https://img.shields.io/badge/updates-Ed25519%20Signed-27272A?style=flat-square&labelColor=18181B" alt="Ed25519 Signed Updates" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-FF5520?style=flat-square&labelColor=18181B" alt="GPL-3.0 License" /></a>
+</p>
+
+<p align="center">
+  <strong><a href="https://sahir247.github.io/VeilFrame/">Official Website &amp; Showcase</a></strong> ·
+  <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2">Download v2.3.2 APK</a> ·
+  <a href="https://sahir247.github.io/VeilFrame/privacy.html">Privacy Policy</a>
 </p>
 
 ---
