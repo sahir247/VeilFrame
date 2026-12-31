@@ -29,8 +29,10 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,13 +120,14 @@ internal fun UpscaleModelManagerContent(
                         FilledTonalButton(
                             onClick = onImportCustom,
                             shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp),
                         ) {
                             Icon(painterResource(R.drawable.ic_file_pick), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.vf_up_import_custom), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.vf_up_import_custom), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }

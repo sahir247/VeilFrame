@@ -376,15 +376,17 @@ private fun ImageStudioPreviewSection(
                     onCheckedChange = { showBefore = true },
                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_is_original), maxLines = 1) }
+                ) { Text(stringResource(R.string.vf_is_original), maxLines = 2, textAlign = TextAlign.Center) }
                 ToggleButton(
                     checked = !showBefore,
                     onCheckedChange = { showBefore = false },
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_is_edited), maxLines = 1) }
+                ) { Text(stringResource(R.string.vf_is_edited), maxLines = 2, textAlign = TextAlign.Center) }
                 IconButton(
                     onClick = callbacks.onResetView,
                     modifier = Modifier.size(48.dp),
@@ -671,16 +673,18 @@ private fun ImageStudioOutputSection(
                 enabled = !state.isProcessing,
                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                 colors = ToggleButtonDefaults.colors(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vf_is_quality_pct), maxLines = 1) }
+            ) { Text(stringResource(R.string.vf_is_quality_pct), maxLines = 2, textAlign = TextAlign.Center) }
             ToggleButton(
                 checked = state.isTargetSizeMode,
                 onCheckedChange = { callbacks.onSelectCompressionMode(true) },
                 enabled = !state.isProcessing,
                 shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                 colors = ToggleButtonDefaults.colors(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vf_is_target_size), maxLines = 1) }
+            ) { Text(stringResource(R.string.vf_is_target_size), maxLines = 2, textAlign = TextAlign.Center) }
         }
 
         val qualityHaptics = rememberVfSliderHaptics()

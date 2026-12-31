@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -154,16 +155,18 @@ internal fun QrStyleTab(
                                 FilledTonalButton(
                                     onClick = { vm.applyImageReferencePreset() },
                                     shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
-                                    Text(stringResource(R.string.vf_qr_sample_tone), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.vf_qr_sample_tone), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { vm.applyImageStandardEfDefaults() },
                                     shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                                 ) {
-                                    Text(stringResource(R.string.vf_qr_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.vf_qr_default), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 

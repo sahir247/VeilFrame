@@ -671,6 +671,7 @@ private fun BgRemoverActionToolbar(
                     enabled = !state.isProcessing,
                     shapes = ButtonDefaults.shapes(),
                     interactionSource = execInteraction,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -682,7 +683,7 @@ private fun BgRemoverActionToolbar(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.vf_bg_execute), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.vf_bg_execute), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 FilledTonalButton(

@@ -38,6 +38,7 @@ import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.RangeSliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -597,22 +598,24 @@ internal fun VideoExtractAudioDialogContent(
                                 onShareExtracted(donePhase.result.file, donePhase.result.mimeType)
                             },
                             shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
                             Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.vf_common_share), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.vf_common_share), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                         }
                         Button(
                             onClick = {
                                 onSaveExtracted(donePhase.result.file, donePhase.result.mimeType)
                             },
                             shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         ) {
                             Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.vf_vs_extract_save_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.vf_vs_extract_save_btn), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     else -> {

@@ -919,6 +919,7 @@ private fun VideoStudioOutputSection(
                     enabled = !state.isProcessing,
                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(
@@ -926,7 +927,8 @@ private fun VideoStudioOutputSection(
                             if (state.addedAudioTrackCount > 0) R.string.vf_vs_keep_original_audio
                             else R.string.vf_vs_keep_audio
                         ),
-                        maxLines = 1,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -936,6 +938,7 @@ private fun VideoStudioOutputSection(
                     enabled = !state.isProcessing,
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) {
                     Text(
@@ -943,7 +946,8 @@ private fun VideoStudioOutputSection(
                             if (state.addedAudioTrackCount > 0) R.string.vf_vs_mute_original_audio
                             else R.string.vf_vs_remove_audio
                         ),
-                        maxLines = 1,
+                        maxLines = 2,
+                        textAlign = TextAlign.Center,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -326,11 +327,13 @@ internal fun ImageExifDialogContent(
                     make = ""; model = ""; software = ""; dateTime = ""; gps = ""
                 },
                 shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.vf_is_strip_all)) }
             OutlinedButton(
                 onClick = { stripExif = false },
                 shapes = ButtonDefaults.shapes(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) { Text(stringResource(R.string.vf_is_preserve)) }
         }

@@ -755,14 +755,17 @@ internal fun PdfQuickSignPanel(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             TextButton(onClick = cb.onClearSignaturePad, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.vf_pdf_clear_pad))
             }
             TextButton(onClick = cb.onSaveSignatureToLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.vf_pdf_save_to_library))
             }
-            Spacer(Modifier.weight(1f))
             FilledTonalButton(onClick = cb.onOpenSignCanvasOverlay, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(stringResource(R.string.vf_pdf_place_on_page))
             }

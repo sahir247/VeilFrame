@@ -47,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
@@ -434,13 +435,14 @@ private fun SourceVideoSection(
                     onClick = cb.onPickVideo,
                     enabled = !state.isBusy,
                     shapes = ButtonDefaults.shapes(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp),
                 ) {
                     Icon(painterResource(R.drawable.ic_tab_video), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(stringResource(if (state.hasSource) R.string.vf_ml_change_video else R.string.vf_ml_select_video), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(if (state.hasSource) R.string.vf_ml_change_video else R.string.vf_ml_select_video), maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
                 }
                 VfExpressiveReveal(visible = state.hasSource) {
                     OutlinedButton(
