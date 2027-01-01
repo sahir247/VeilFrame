@@ -1688,3 +1688,15 @@ jobs:
           PY
           gh release edit "$TAG" --draft=false
           echo "Release ${TAG} verified and published atomically."
+
+      - name: Submit release APK to VirusTotal (optional)
+        continue-on-error: true
+        env:
+          VIRUSTOTAL_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -f final_release/VeilFrame-android-arm64-v8a.apk ]; then
+            bash .github/scripts/upload-virustotal.sh final_release/VeilFrame-android-arm64-v8a.apk
+          else
+            echo "::notice::No APK found in final_release; skipping VirusTotal upload."
+          fi
