@@ -78,160 +78,16 @@
     });
   });
 
-  /* ==================== Live Showcase Set Switcher + Carousel + Lightbox ==================== */
-  const liveSwitch = document.querySelector('.live-mode-switch');
-  const liveModeBtns = Array.from(document.querySelectorAll('.live-mode-btn'));
-  const liveRows = {
-    docs: document.getElementById('live-row-docs'),
-    qr: document.getElementById('live-row-qr'),
-  };
-  const liveDotsEl = document.getElementById('live-dots');
-  const liveCountEl = document.getElementById('live-count');
-  const isMobileLive = () => window.matchMedia('(max-width: 760px)').matches;
+  /* ==================== Inside the App Accordion (Desktop) + Snap Carousel + Lightbox ==================== */
+  const appAcc = document.getElementById('app-accordion');
+  const appItems = appAcc ? Array.from(appAcc.querySelectorAll('.app-acc-item')) : [];
+  const appChips = Array.from(document.querySelectorAll('[data-app-jump]'));
+  const appCountEl = document.getElementById('app-acc-count');
+  const appPrevBtn = document.getElementById('app-acc-prev');
+  const appNextBtn = document.getElementById('app-acc-next');
+  const isDesktopAppAcc = () => window.matchMedia('(min-width: 960px)').matches;
+  const canHoverFineApp = window.matchMedia('(hover: hover) and (pointer: fine)');
   const pad2 = (n) => String(n).padStart(2, '0');
-
-  let activeLiveGroup = 'docs';
-  let activeLiveSlide = 0;
-
-  const getRowItems = (group) => {
-    const row = liveRows[group];
-    return row ? Array.from(row.querySelectorAll('.mini-phone')) : [];
-  };
-
-  const syncLiveDotsAndCount = () => {
-    const items = getRowItems(activeLiveGroup);
-    if (!items.length) return;
-    if (liveCountEl) {
-      liveCountEl.textContent = isMobileLive()
-        ? `${pad2(activeLiveSlide + 1)} / ${pad2(items.length)}`
-        : `${items.length} screens`;
-    }
-    if (liveDotsEl) {
-      Array.from(liveDotsEl.children).forEach((dot, i) => {
-        const active = i === activeLiveSlide;
-        dot.classList.toggle('is-active', active);
-        dot.setAttribute('aria-current', active ? 'true' : 'false');
-      });
-    }
-  };
-
-  const buildLiveDots = () => {
-    if (!liveDotsEl) return;
-    const items = getRowItems(activeLiveGroup);
-    liveDotsEl.textContent = '';
-    items.forEach((item, i) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `live-dot${i === activeLiveSlide ? ' is-active' : ''}`;
-      const label = item.querySelector('figcaption strong')?.textContent?.trim() || `screen ${i + 1}`;
-      btn.setAttribute('aria-label', `Show ${label}`);
-      btn.setAttribute('aria-current', i === activeLiveSlide ? 'true' : 'false');
-      btn.addEventListener('click', () => {
-        const row = liveRows[activeLiveGroup];
-        if (!row) return;
-        activeLiveSlide = i;
-        syncLiveDotsAndCount();
-        row.scrollTo({
-          left: Math.max(0, item.offsetLeft - row.offsetLeft),
-          behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
-        });
-      });
-      liveDotsEl.appendChild(btn);
-    });
-  };
-
-  const setLiveGroup = (group, options = {}) => {
-    if (!liveRows[group]) return;
-    const idx = Math.max(0, liveModeBtns.findIndex((b) => b.dataset.liveGroup === group));
-    activeLiveGroup = group;
-    activeLiveSlide = 0;
-
-    if (liveSwitch) liveSwitch.style.setProperty('--active-idx', String(idx));
-    liveModeBtns.forEach((b, i) => {
-      const active = i === idx;
-      b.classList.toggle('is-active', active);
-      b.setAttribute('aria-selected', String(active));
-      b.setAttribute('tabindex', active ? '0' : '-1');
-      if (active && options.focus) b.focus();
-    });
-
-    Object.entries(liveRows).forEach(([k, el]) => {
-      if (!el) return;
-      if (k === group) {
-        el.hidden = false;
-        el.scrollLeft = 0;
-        if (!prefersReducedMotion.matches && options.animate !== false) {
-          el.classList.add('is-entering');
-          window.requestAnimationFrame(() => {
-            window.requestAnimationFrame(() => el.classList.remove('is-entering'));
-          });
-        } else {
-          el.classList.remove('is-entering');
-        }
-      } else {
-        el.hidden = true;
-        el.classList.remove('is-entering');
-      }
-    });
-
-    buildLiveDots();
-    syncLiveDotsAndCount();
-  };
-
-  liveModeBtns.forEach((btn, i) => {
-    btn.addEventListener('click', () => setLiveGroup(btn.dataset.liveGroup));
-    btn.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        const next = liveModeBtns[(i + 1) % liveModeBtns.length];
-        setLiveGroup(next.dataset.liveGroup, { focus: true });
-      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        const prev = liveModeBtns[(i - 1 + liveModeBtns.length) % liveModeBtns.length];
-        setLiveGroup(prev.dataset.liveGroup, { focus: true });
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        setLiveGroup(liveModeBtns[0].dataset.liveGroup, { focus: true });
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        setLiveGroup(liveModeBtns[liveModeBtns.length - 1].dataset.liveGroup, { focus: true });
-      }
-    });
-  });
-
-  Object.entries(liveRows).forEach(([group, row]) => {
-    if (!row) return;
-    let ticking = false;
-    row.addEventListener('scroll', () => {
-      if (group !== activeLiveGroup || !isMobileLive() || ticking) return;
-      ticking = true;
-      window.requestAnimationFrame(() => {
-        const items = getRowItems(group);
-        const rowLeft = row.getBoundingClientRect().left;
-        let bestIdx = activeLiveSlide;
-        let bestDist = Infinity;
-        items.forEach((item, i) => {
-          const dist = Math.abs(item.getBoundingClientRect().left - rowLeft);
-          if (dist < bestDist) {
-            bestDist = dist;
-            bestIdx = i;
-          }
-        });
-        if (bestIdx !== activeLiveSlide) {
-          activeLiveSlide = bestIdx;
-          syncLiveDotsAndCount();
-        }
-        ticking = false;
-      });
-    }, { passive: true });
-  });
-
-  const liveMedia = window.matchMedia('(max-width: 760px)');
-  if (typeof liveMedia.addEventListener === 'function') {
-    liveMedia.addEventListener('change', syncLiveDotsAndCount);
-  }
-  buildLiveDots();
-  syncLiveDotsAndCount();
 
   /* Screenshot Lightbox (<dialog>) */
   const shotLightbox = document.getElementById('shot-lightbox');
@@ -245,25 +101,25 @@
   const shotLbPrev = document.getElementById('shot-lightbox-prev');
   const shotLbNext = document.getElementById('shot-lightbox-next');
 
-  if (shotLightbox && shotLbImg) {
-    let lbTriggers = [];
+  let openShotAt = () => {};
+
+  if (shotLightbox && shotLbImg && appItems.length) {
     let lbIdx = 0;
     let lastTrigger = null;
     let closingTimer = 0;
 
     const renderLightboxShot = (index) => {
-      if (!lbTriggers.length) return;
-      lbIdx = ((index % lbTriggers.length) + lbTriggers.length) % lbTriggers.length;
-      const btn = lbTriggers[lbIdx];
-      const title = btn.dataset.shotTitle || 'Screenshot';
-      const desc = btn.dataset.shotDesc || '';
-      const srcImg = btn.querySelector('img');
+      lbIdx = ((index % appItems.length) + appItems.length) % appItems.length;
+      const item = appItems[lbIdx];
+      const title = item.dataset.shotTitle || 'Screenshot';
+      const desc = item.dataset.shotDesc || '';
+      const srcImg = item.querySelector('img');
       if (shotLbTitle) shotLbTitle.textContent = title;
       if (shotLbDesc) shotLbDesc.textContent = desc;
-      if (shotLbCount) shotLbCount.textContent = `${pad2(lbIdx + 1)} / ${pad2(lbTriggers.length)}`;
-      if (shotLbAvif) shotLbAvif.setAttribute('srcset', btn.dataset.shotAvif || '');
-      if (shotLbWebp) shotLbWebp.setAttribute('srcset', btn.dataset.shotWebp || '');
-      shotLbImg.src = btn.dataset.shotPng || '';
+      if (shotLbCount) shotLbCount.textContent = `${pad2(lbIdx + 1)} / ${pad2(appItems.length)}`;
+      if (shotLbAvif) shotLbAvif.setAttribute('srcset', item.dataset.shotAvif || '');
+      if (shotLbWebp) shotLbWebp.setAttribute('srcset', item.dataset.shotWebp || '');
+      shotLbImg.src = item.dataset.shotPng || '';
       shotLbImg.alt = srcImg ? srcImg.alt : title;
     };
 
@@ -285,23 +141,18 @@
       closingTimer = window.setTimeout(finish, 125);
     };
 
-    document.querySelectorAll('[data-shot-open]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const row = btn.closest('.live-screens-row');
-        lbTriggers = row ? Array.from(row.querySelectorAll('[data-shot-open]')) : [btn];
-        const idx = Math.max(0, lbTriggers.indexOf(btn));
-        lastTrigger = btn;
-        window.clearTimeout(closingTimer);
-        shotLightbox.classList.remove('is-closing');
-        renderLightboxShot(idx);
-        if (typeof shotLightbox.showModal === 'function') {
-          shotLightbox.showModal();
-        } else {
-          shotLightbox.setAttribute('open', '');
-        }
-        if (shotLbClose) shotLbClose.focus({ preventScroll: true });
-      });
-    });
+    openShotAt = (index, trigger) => {
+      lastTrigger = trigger || appItems[index];
+      window.clearTimeout(closingTimer);
+      shotLightbox.classList.remove('is-closing');
+      renderLightboxShot(index);
+      if (typeof shotLightbox.showModal === 'function') {
+        shotLightbox.showModal();
+      } else {
+        shotLightbox.setAttribute('open', '');
+      }
+      if (shotLbClose) shotLbClose.focus({ preventScroll: true });
+    };
 
     if (shotLbClose) shotLbClose.addEventListener('click', closeLightbox);
     if (shotLbPrev) shotLbPrev.addEventListener('click', () => renderLightboxShot(lbIdx - 1));
@@ -310,12 +161,10 @@
     shotLightbox.addEventListener('click', (e) => {
       if (e.target === shotLightbox) closeLightbox();
     });
-
     shotLightbox.addEventListener('cancel', (e) => {
       e.preventDefault();
       closeLightbox();
     });
-
     shotLightbox.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
@@ -325,6 +174,129 @@
         renderLightboxShot(lbIdx + 1);
       }
     });
+  }
+
+  if (appAcc && appItems.length) {
+    let activeAppIdx = 0;
+
+    const syncAppChrome = (idx) => {
+      if (appCountEl) appCountEl.textContent = `${pad2(idx + 1)} / ${pad2(appItems.length)}`;
+      const group = appItems[idx]?.dataset.appGroup || 'media';
+      appChips.forEach((chip) => {
+        const active = chip.dataset.appGroup === group;
+        chip.classList.toggle('is-active', active);
+        chip.setAttribute('aria-pressed', String(active));
+      });
+    };
+
+    const setActiveApp = (idx, options = {}) => {
+      const clamped = ((idx % appItems.length) + appItems.length) % appItems.length;
+      activeAppIdx = clamped;
+      appItems.forEach((item, i) => {
+        const active = i === clamped;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-expanded', String(active));
+      });
+      syncAppChrome(clamped);
+      if (options.focus) appItems[clamped].focus({ preventScroll: true });
+      if (options.scroll && !isDesktopAppAcc()) {
+        const target = appItems[clamped];
+        appAcc.scrollTo({
+          left: Math.max(0, target.offsetLeft - appAcc.offsetLeft),
+          behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+        });
+      }
+    };
+
+    appItems.forEach((item, idx) => {
+      item.addEventListener('click', (e) => {
+        if (e.target.closest('[data-app-zoom]')) return;
+        if (isDesktopAppAcc()) {
+          if (activeAppIdx === idx) {
+            openShotAt(idx, item);
+          } else {
+            setActiveApp(idx);
+          }
+        } else {
+          setActiveApp(idx);
+          openShotAt(idx, item);
+        }
+      });
+
+      const zoomBtn = item.querySelector('[data-app-zoom]');
+      if (zoomBtn) {
+        zoomBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          setActiveApp(idx);
+          openShotAt(idx, zoomBtn);
+        });
+      }
+
+      item.addEventListener('pointerenter', (e) => {
+        if (canHoverFineApp.matches && isDesktopAppAcc() && e.pointerType === 'mouse') {
+          setActiveApp(idx);
+        }
+      });
+
+      item.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          if (e.target.closest('[data-app-zoom]')) return;
+          e.preventDefault();
+          if (activeAppIdx === idx) {
+            openShotAt(idx, item);
+          } else {
+            setActiveApp(idx, { scroll: true });
+          }
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActiveApp(idx + 1, { focus: true, scroll: true });
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActiveApp(idx - 1, { focus: true, scroll: true });
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          setActiveApp(0, { focus: true, scroll: true });
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          setActiveApp(appItems.length - 1, { focus: true, scroll: true });
+        }
+      });
+    });
+
+    appChips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const targetIdx = Number(chip.dataset.appJump || 0);
+        setActiveApp(targetIdx, { scroll: true });
+      });
+    });
+
+    if (appPrevBtn) appPrevBtn.addEventListener('click', () => setActiveApp(activeAppIdx - 1, { scroll: true }));
+    if (appNextBtn) appNextBtn.addEventListener('click', () => setActiveApp(activeAppIdx + 1, { scroll: true }));
+
+    let appScrollTick = false;
+    appAcc.addEventListener('scroll', () => {
+      if (isDesktopAppAcc() || appScrollTick) return;
+      appScrollTick = true;
+      window.requestAnimationFrame(() => {
+        const accLeft = appAcc.getBoundingClientRect().left;
+        let bestIdx = activeAppIdx;
+        let bestDist = Infinity;
+        appItems.forEach((item, i) => {
+          const dist = Math.abs(item.getBoundingClientRect().left - accLeft);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
+        });
+        if (bestIdx !== activeAppIdx) {
+          activeAppIdx = bestIdx;
+          syncAppChrome(bestIdx);
+        }
+        appScrollTick = false;
+      });
+    }, { passive: true });
+
+    syncAppChrome(activeAppIdx);
   }
 
   /* ==================== Before / After Sliders (Upscaler & BG Remover) ==================== */
@@ -757,7 +729,7 @@
   /* ==================== QR Expanding Image Accordion (Desktop) + Snap Carousel (Android/Mobile) ==================== */
   const qrAcc = document.getElementById('qr-accordion');
   const qrItems = qrAcc ? Array.from(qrAcc.querySelectorAll('.qr-acc-item')) : [];
-  const qrChips = Array.from(document.querySelectorAll('.qr-acc-chip'));
+  const qrChips = Array.from(document.querySelectorAll('[data-qr-jump]'));
   const qrCountEl = document.getElementById('qr-acc-count');
   const qrPrevBtn = document.getElementById('qr-acc-prev');
   const qrNextBtn = document.getElementById('qr-acc-next');
