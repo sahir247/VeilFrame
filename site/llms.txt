@@ -5,8 +5,8 @@
 ## Quick Facts
 
 - **Latest release:** v2.3.2 (Build 232, Android 13+ / API 33+, ARM64-v8a)
-- **Download:** https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk (169.9 MiB / 178,126,600 bytes)
-- **SHA-256:** `3d9a7b3d9cc125746ca449440b6e0397a280313cbfa4b0b96722107c388325c4`
+- **Download:** https://github.com/sahir247/VeilFrame/releases/download/v2.3.2/VeilFrame-android-arm64-v8a.apk (169.9 MiB / 178,142,984 bytes)
+- **SHA-256:** `89ab134240c77f2887be92dc0e535e8bd8c4271420aba1e8fceba5e26dd91a07`
 - **License:** GPL-3.0 (full source on GitHub)
 - **Offline:** All 41 tools work offline, including Airplane Mode.
 - **Internet permission:** Used only for three user-initiated actions — checking GitHub Releases for Ed25519-signed updates, downloading optional SHA-256-verified AI/OCR models, and loading external links in a saved HTML file only when the user opts in for that file.
