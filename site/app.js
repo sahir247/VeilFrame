@@ -525,4 +525,111 @@
       if (toolSearchInput) toolSearchInput.focus();
     });
   }
+
+  /* ==================== QR Expanding Image Accordion (Desktop) + Snap Carousel (Android/Mobile) ==================== */
+  const qrAcc = document.getElementById('qr-accordion');
+  const qrItems = qrAcc ? Array.from(qrAcc.querySelectorAll('.qr-acc-item')) : [];
+  const qrChips = Array.from(document.querySelectorAll('.qr-acc-chip'));
+  const qrCountEl = document.getElementById('qr-acc-count');
+  const qrPrevBtn = document.getElementById('qr-acc-prev');
+  const qrNextBtn = document.getElementById('qr-acc-next');
+  const canHoverFine = window.matchMedia('(hover: hover) and (pointer: fine)');
+  const isDesktopAcc = () => window.matchMedia('(min-width: 960px)').matches;
+
+  if (qrAcc && qrItems.length) {
+    let activeQrIdx = Math.max(0, qrItems.findIndex((el) => el.classList.contains('is-active')));
+
+    const syncQrChrome = (idx) => {
+      if (qrCountEl) {
+        qrCountEl.textContent = `${String(idx + 1).padStart(2, '0')} / ${String(qrItems.length).padStart(2, '0')}`;
+      }
+      const group = qrItems[idx] ? qrItems[idx].dataset.qrGroup : '';
+      qrChips.forEach((chip) => {
+        const active = chip.dataset.qrGroup === group;
+        chip.classList.toggle('is-active', active);
+        chip.setAttribute('aria-pressed', String(active));
+      });
+    };
+
+    const setActiveQr = (idx, options = {}) => {
+      const clamped = ((idx % qrItems.length) + qrItems.length) % qrItems.length;
+      activeQrIdx = clamped;
+      qrItems.forEach((item, i) => {
+        const active = i === clamped;
+        item.classList.toggle('is-active', active);
+        item.setAttribute('aria-expanded', String(active));
+      });
+      syncQrChrome(clamped);
+      if (options.focus) qrItems[clamped].focus({ preventScroll: true });
+      if (options.scroll && !isDesktopAcc()) {
+        const target = qrItems[clamped];
+        qrAcc.scrollTo({
+          left: Math.max(0, target.offsetLeft - qrAcc.offsetLeft),
+          behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+        });
+      }
+    };
+
+    qrItems.forEach((item, idx) => {
+      item.addEventListener('click', () => setActiveQr(idx));
+      item.addEventListener('pointerenter', (e) => {
+        if (canHoverFine.matches && isDesktopAcc() && e.pointerType === 'mouse') {
+          setActiveQr(idx);
+        }
+      });
+      item.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setActiveQr(idx, { scroll: true });
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setActiveQr(idx + 1, { focus: true, scroll: true });
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setActiveQr(idx - 1, { focus: true, scroll: true });
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          setActiveQr(0, { focus: true, scroll: true });
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          setActiveQr(qrItems.length - 1, { focus: true, scroll: true });
+        }
+      });
+    });
+
+    qrChips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const targetIdx = Number(chip.dataset.qrJump || 0);
+        setActiveQr(targetIdx, { scroll: true });
+      });
+    });
+
+    if (qrPrevBtn) qrPrevBtn.addEventListener('click', () => setActiveQr(activeQrIdx - 1, { scroll: true }));
+    if (qrNextBtn) qrNextBtn.addEventListener('click', () => setActiveQr(activeQrIdx + 1, { scroll: true }));
+
+    let qrScrollTick = false;
+    qrAcc.addEventListener('scroll', () => {
+      if (isDesktopAcc() || qrScrollTick) return;
+      qrScrollTick = true;
+      window.requestAnimationFrame(() => {
+        const accLeft = qrAcc.getBoundingClientRect().left;
+        let bestIdx = activeQrIdx;
+        let bestDist = Infinity;
+        qrItems.forEach((item, i) => {
+          const dist = Math.abs(item.getBoundingClientRect().left - accLeft);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
+        });
+        if (bestIdx !== activeQrIdx) {
+          activeQrIdx = bestIdx;
+          syncQrChrome(bestIdx);
+        }
+        qrScrollTick = false;
+      });
+    }, { passive: true });
+
+    syncQrChrome(activeQrIdx);
+  }
 })();

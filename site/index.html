@@ -50,7 +50,7 @@
   <link rel="apple-touch-icon" href="assets/veilframe_logo.svg" />
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/inter-latin.woff2" crossorigin />
 
-  <link rel="stylesheet" href="styles.min.css?v=6" />
+  <link rel="stylesheet" href="styles.min.css?v=7" />
 
   <script type="application/ld+json">
   {
@@ -715,20 +715,35 @@
       </div>
     </section>
 
-    <!-- Sexy Scannable QR Gallery -->
+    <!-- Scannable QR Gallery: Expanding Accordion (Desktop) + Snap Carousel (Android/Mobile) -->
     <section class="section section-alt deferred-section" id="qr-gallery">
       <div class="container">
         <div class="section-intro reveal">
           <p class="eyebrow">QR Code Art</p>
           <h2 class="section-title">Every QR style. Built to scan.</h2>
-          <p class="section-sub">Every code below really scans and opens our GitHub page — from bold lines and coloured
-            portrait blends to bubbles, scenic text art, and letter tiles.</p>
+          <p class="section-sub">All 11 examples below really scan and open our GitHub page — hover or click any strip
+            on desktop, or swipe on Android, to inspect and scan the full square code.</p>
         </div>
 
-        <!-- Featured Row: Obsidian Line, Coloured Dither, Bubble Obsidian, ASCII Image -->
-        <div class="qr-grid qr-grid-featured">
-          <figure class="qr-card reveal" style="--delay:0ms">
-            <div class="qr-media dark">
+        <div class="qr-acc-toolbar reveal" style="--delay:0ms">
+          <div class="qr-acc-groups" role="group" aria-label="Jump to QR style group">
+            <button class="qr-acc-chip is-active" type="button" data-qr-jump="0" data-qr-group="featured" aria-pressed="true">Featured</button>
+            <button class="qr-acc-chip" type="button" data-qr-jump="4" data-qr-group="dsj" aria-pressed="false">DSJ Cross</button>
+            <button class="qr-acc-chip" type="button" data-qr-jump="7" data-qr-group="bubbles" aria-pressed="false">Bubbles</button>
+            <button class="qr-acc-chip" type="button" data-qr-jump="9" data-qr-group="text" aria-pressed="false">Text &amp; Photo</button>
+          </div>
+          <div class="qr-acc-nav">
+            <span class="qr-acc-hint" aria-hidden="true">Hover or click · ← → keys</span>
+            <span class="qr-acc-count mono" id="qr-acc-count" aria-live="polite">01 / 11</span>
+            <button class="qr-acc-arrow" type="button" id="qr-acc-prev" aria-label="Previous QR style">←</button>
+            <button class="qr-acc-arrow" type="button" id="qr-acc-next" aria-label="Next QR style">→</button>
+          </div>
+        </div>
+
+        <div class="qr-accordion reveal" id="qr-accordion" role="region" aria-label="Interactive scannable QR gallery" style="--delay:60ms">
+          <article class="qr-acc-item is-active is-dark" role="button" tabindex="0" aria-expanded="true"
+            aria-label="Obsidian Line QR code — Connected lines and center logo" data-qr-idx="0" data-qr-group="featured">
+            <div class="qr-acc-media is-dark">
               <picture>
                 <source type="image/avif" srcset="assets/qr-obsidian-line.avif" />
                 <source type="image/webp" srcset="assets/qr-obsidian-line.webp" />
@@ -736,17 +751,22 @@
                   alt="Obsidian Line-Stripe artistic QR code with glowing peach capsule modules and centered VeilFrame monogram linking to github.com/sahir247/VeilFrame." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">01</span>
+              <span class="qr-acc-rail-title">Obsidian Line</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>Obsidian Line</strong>
                 <span>Connected lines · Center logo</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:50ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="Coloured Dither QR code — Full-color portrait blend" data-qr-idx="1" data-qr-group="featured">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-color-dither.avif" />
                 <source type="image/webp" srcset="assets/qr-color-dither.webp" />
@@ -754,17 +774,22 @@
                   alt="Coloured Dither QR code using Floyd-Steinberg 3x3 subpixels with luma-capped source hue over a vivid neon portrait, encoding github.com/sahir247/VeilFrame." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">02</span>
+              <span class="qr-acc-rail-title">Coloured Dither</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>Coloured Dither</strong>
                 <span>Full-color portrait blend</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:100ms">
-            <div class="qr-media dark">
+          <article class="qr-acc-item is-dark" role="button" tabindex="0" aria-expanded="false"
+            aria-label="Bubble Obsidian Ember QR code — Dark theme with warm glowing dots" data-qr-idx="2" data-qr-group="featured">
+            <div class="qr-acc-media is-dark">
               <picture>
                 <source type="image/avif" srcset="assets/qr-bubble-obsidian.avif" />
                 <source type="image/webp" srcset="assets/qr-bubble-obsidian.webp" />
@@ -772,17 +797,22 @@
                   alt="Bubble Obsidian Ember dark mode QR code with warm peach rings, dark ambient micro-bubbles, and bone finder frames." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">03</span>
+              <span class="qr-acc-rail-title">Bubble Ember</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>Bubble · Obsidian Ember</strong>
                 <span>Dark theme · Warm glowing dots</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:150ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="ASCII Image QR code — Scenic text-art portrait" data-qr-idx="3" data-qr-group="featured">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-ascii-html.avif" />
                 <source type="image/webp" srcset="assets/qr-ascii-html.webp" />
@@ -790,24 +820,22 @@
                   alt="VeilFrame ASCII Image QR code rendering a sunset mountain lake reflection using monochrome ASCII halftone glyphs, encoding github.com/sahir247/VeilFrame." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">04</span>
+              <span class="qr-acc-rail-title">ASCII Image</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>ASCII Image</strong>
                 <span>Scenic text-art portrait</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
-        </div>
+            </div>
+          </article>
 
-        <!-- DSJ Cross — All Variants -->
-        <div class="qr-subhead reveal">
-          <h3>DSJ Cross — All Looks</h3>
-          <span>Criss-cross patterns, layered bars, and bold corner frames</span>
-        </div>
-        <div class="qr-grid qr-grid-3">
-          <figure class="qr-card reveal" style="--delay:0ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="DSJ Classic Tri-Color QR code — Amber, red and blue cross pattern" data-qr-idx="4" data-qr-group="dsj">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-dsj-classic.avif" />
                 <source type="image/webp" srcset="assets/qr-dsj-classic.webp" />
@@ -815,17 +843,22 @@
                   alt="DSJ Cross Classic Tri-Color QR code with amber horizontal bars, crimson vertical bars, and cobalt diagonal X crosses." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">05</span>
+              <span class="qr-acc-rail-title">DSJ Classic</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>DSJ · Classic Tri-Color</strong>
                 <span>Amber, red &amp; blue cross pattern</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:50ms">
-            <div class="qr-media dark">
+          <article class="qr-acc-item is-dark" role="button" tabindex="0" aria-expanded="false"
+            aria-label="DSJ Obsidian Dark QR code — Soft dark mode rounded corners" data-qr-idx="5" data-qr-group="dsj">
+            <div class="qr-acc-media is-dark">
               <picture>
                 <source type="image/avif" srcset="assets/qr-dsj-obsidian.avif" />
                 <source type="image/webp" srcset="assets/qr-dsj-obsidian.webp" />
@@ -833,17 +866,22 @@
                   alt="DSJ Cross Obsidian dark mode QR code with bone horizontal bars and warm peach vertical bars and X crosses." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">06</span>
+              <span class="qr-acc-rail-title">DSJ Obsidian</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>DSJ · Obsidian Dark</strong>
                 <span>Soft dark mode · Rounded corners</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:100ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="DSJ Mono Technical QR code — Clean dark print with red accents" data-qr-idx="6" data-qr-group="dsj">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-dsj-mono.avif" />
                 <source type="image/webp" srcset="assets/qr-dsj-mono.webp" />
@@ -851,24 +889,22 @@
                   alt="DSJ Cross Mono Technical QR code with dark charcoal runs, black X crosses, and vermilion finder cores." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">07</span>
+              <span class="qr-acc-rail-title">DSJ Mono</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>DSJ · Mono Technical</strong>
                 <span>Clean dark print · Red accents</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
-        </div>
+            </div>
+          </article>
 
-        <!-- Bubble, Backdrop & Letter Tiles -->
-        <div class="qr-subhead reveal">
-          <h3>Bubbles, Photos &amp; Letter Tiles</h3>
-          <span>Playful rings, blended backgrounds, and custom text patterns</span>
-        </div>
-        <div class="qr-grid">
-          <figure class="qr-card reveal" style="--delay:0ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="Bubble Classic Azure QR code — Blue rings and floating dots" data-qr-idx="7" data-qr-group="bubbles">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-bubble-classic.avif" />
                 <source type="image/webp" srcset="assets/qr-bubble-classic.webp" />
@@ -876,17 +912,22 @@
                   alt="Bubble Classic Azure QR code with hollow blue rings, capsule pairs, and subtle sky-blue ambient micro-bubbles." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">08</span>
+              <span class="qr-acc-rail-title">Bubble Azure</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>Bubble · Classic Azure</strong>
                 <span>Blue rings · Floating dots</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:50ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="Bubble Dense Mono QR code — Minimal black and white rings" data-qr-idx="8" data-qr-group="bubbles">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-bubble-dense.avif" />
                 <source type="image/webp" srcset="assets/qr-bubble-dense.webp" />
@@ -894,17 +935,22 @@
                   alt="Bubble Dense Mono QR code with slate-black cluster rings, no ambient bubbles, and crisp rectangular finder eyes." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">09</span>
+              <span class="qr-acc-rail-title">Bubble Mono</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>Bubble · Dense Mono</strong>
                 <span>Minimal black &amp; white rings</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:100ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="Neon Backdrop QR code — Photo behind rounded dots" data-qr-idx="9" data-qr-group="text">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-cyber-backdrop.avif" />
                 <source type="image/webp" srcset="assets/qr-cyber-backdrop.webp" />
@@ -912,17 +958,22 @@
                   alt="Artistic Image Backdrop QR code blending a neon cyberpunk portrait into rounded high-contrast QR modules." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">10</span>
+              <span class="qr-acc-rail-title">Neon Backdrop</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>Neon Backdrop</strong>
                 <span>Photo behind rounded dots</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
 
-          <figure class="qr-card reveal" style="--delay:150ms">
-            <div class="qr-media">
+          <article class="qr-acc-item" role="button" tabindex="0" aria-expanded="false"
+            aria-label="ASCII Letter Tiles QR code — Built out of tiny letters" data-qr-idx="10" data-qr-group="text">
+            <div class="qr-acc-media">
               <picture>
                 <source type="image/avif" srcset="assets/qr-ascii-glyph.avif" />
                 <source type="image/webp" srcset="assets/qr-ascii-glyph.webp" />
@@ -930,14 +981,18 @@
                   alt="Real VeilFrame ASCII Letter Tiles QR code using VF, M, A, X, E and hash glyphs extracted from VeilFrame-ASCII-QR.html." />
               </picture>
             </div>
-            <figcaption class="qr-meta">
+            <div class="qr-acc-rail" aria-hidden="true">
+              <span class="qr-acc-rail-idx mono">11</span>
+              <span class="qr-acc-rail-title">ASCII Letters</span>
+            </div>
+            <div class="qr-acc-caption">
               <div>
                 <strong>ASCII Letter Tiles</strong>
                 <span>Built out of tiny letters</span>
               </div>
               <span class="qr-badge">✓ Scannable</span>
-            </figcaption>
-          </figure>
+            </div>
+          </article>
         </div>
 
         <!-- Complete Catalog of All 14 QR Types + Shapes -->
@@ -1895,7 +1950,7 @@
     <span id="toast-text">Copied</span>
   </div>
 
-  <script src="app.js?v=3" defer></script>
+  <script src="app.js?v=4" defer></script>
 </body>
 
 </html>
