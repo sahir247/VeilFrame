@@ -78,26 +78,254 @@
     });
   });
 
-  /* ==================== Live Showcase Set Switcher ==================== */
+  /* ==================== Live Showcase Set Switcher + Carousel + Lightbox ==================== */
+  const liveSwitch = document.querySelector('.live-mode-switch');
   const liveModeBtns = Array.from(document.querySelectorAll('.live-mode-btn'));
   const liveRows = {
     docs: document.getElementById('live-row-docs'),
     qr: document.getElementById('live-row-qr'),
   };
+  const liveDotsEl = document.getElementById('live-dots');
+  const liveCountEl = document.getElementById('live-count');
+  const isMobileLive = () => window.matchMedia('(max-width: 760px)').matches;
+  const pad2 = (n) => String(n).padStart(2, '0');
 
-  liveModeBtns.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const group = btn.dataset.liveGroup;
-      liveModeBtns.forEach((b) => {
-        const active = b === btn;
-        b.classList.toggle('is-active', active);
-        b.setAttribute('aria-pressed', String(active));
+  let activeLiveGroup = 'docs';
+  let activeLiveSlide = 0;
+
+  const getRowItems = (group) => {
+    const row = liveRows[group];
+    return row ? Array.from(row.querySelectorAll('.mini-phone')) : [];
+  };
+
+  const syncLiveDotsAndCount = () => {
+    const items = getRowItems(activeLiveGroup);
+    if (!items.length) return;
+    if (liveCountEl) {
+      liveCountEl.textContent = isMobileLive()
+        ? `${pad2(activeLiveSlide + 1)} / ${pad2(items.length)}`
+        : `${items.length} screens`;
+    }
+    if (liveDotsEl) {
+      Array.from(liveDotsEl.children).forEach((dot, i) => {
+        const active = i === activeLiveSlide;
+        dot.classList.toggle('is-active', active);
+        dot.setAttribute('aria-current', active ? 'true' : 'false');
       });
-      Object.entries(liveRows).forEach(([k, el]) => {
-        if (el) el.hidden = k !== group;
+    }
+  };
+
+  const buildLiveDots = () => {
+    if (!liveDotsEl) return;
+    const items = getRowItems(activeLiveGroup);
+    liveDotsEl.textContent = '';
+    items.forEach((item, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `live-dot${i === activeLiveSlide ? ' is-active' : ''}`;
+      const label = item.querySelector('figcaption strong')?.textContent?.trim() || `screen ${i + 1}`;
+      btn.setAttribute('aria-label', `Show ${label}`);
+      btn.setAttribute('aria-current', i === activeLiveSlide ? 'true' : 'false');
+      btn.addEventListener('click', () => {
+        const row = liveRows[activeLiveGroup];
+        if (!row) return;
+        activeLiveSlide = i;
+        syncLiveDotsAndCount();
+        row.scrollTo({
+          left: Math.max(0, item.offsetLeft - row.offsetLeft),
+          behavior: prefersReducedMotion.matches ? 'auto' : 'smooth',
+        });
       });
+      liveDotsEl.appendChild(btn);
+    });
+  };
+
+  const setLiveGroup = (group, options = {}) => {
+    if (!liveRows[group]) return;
+    const idx = Math.max(0, liveModeBtns.findIndex((b) => b.dataset.liveGroup === group));
+    activeLiveGroup = group;
+    activeLiveSlide = 0;
+
+    if (liveSwitch) liveSwitch.style.setProperty('--active-idx', String(idx));
+    liveModeBtns.forEach((b, i) => {
+      const active = i === idx;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', String(active));
+      b.setAttribute('tabindex', active ? '0' : '-1');
+      if (active && options.focus) b.focus();
+    });
+
+    Object.entries(liveRows).forEach(([k, el]) => {
+      if (!el) return;
+      if (k === group) {
+        el.hidden = false;
+        el.scrollLeft = 0;
+        if (!prefersReducedMotion.matches && options.animate !== false) {
+          el.classList.add('is-entering');
+          window.requestAnimationFrame(() => {
+            window.requestAnimationFrame(() => el.classList.remove('is-entering'));
+          });
+        } else {
+          el.classList.remove('is-entering');
+        }
+      } else {
+        el.hidden = true;
+        el.classList.remove('is-entering');
+      }
+    });
+
+    buildLiveDots();
+    syncLiveDotsAndCount();
+  };
+
+  liveModeBtns.forEach((btn, i) => {
+    btn.addEventListener('click', () => setLiveGroup(btn.dataset.liveGroup));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = liveModeBtns[(i + 1) % liveModeBtns.length];
+        setLiveGroup(next.dataset.liveGroup, { focus: true });
+      } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = liveModeBtns[(i - 1 + liveModeBtns.length) % liveModeBtns.length];
+        setLiveGroup(prev.dataset.liveGroup, { focus: true });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setLiveGroup(liveModeBtns[0].dataset.liveGroup, { focus: true });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setLiveGroup(liveModeBtns[liveModeBtns.length - 1].dataset.liveGroup, { focus: true });
+      }
     });
   });
+
+  Object.entries(liveRows).forEach(([group, row]) => {
+    if (!row) return;
+    let ticking = false;
+    row.addEventListener('scroll', () => {
+      if (group !== activeLiveGroup || !isMobileLive() || ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        const items = getRowItems(group);
+        const rowLeft = row.getBoundingClientRect().left;
+        let bestIdx = activeLiveSlide;
+        let bestDist = Infinity;
+        items.forEach((item, i) => {
+          const dist = Math.abs(item.getBoundingClientRect().left - rowLeft);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
+        });
+        if (bestIdx !== activeLiveSlide) {
+          activeLiveSlide = bestIdx;
+          syncLiveDotsAndCount();
+        }
+        ticking = false;
+      });
+    }, { passive: true });
+  });
+
+  const liveMedia = window.matchMedia('(max-width: 760px)');
+  if (typeof liveMedia.addEventListener === 'function') {
+    liveMedia.addEventListener('change', syncLiveDotsAndCount);
+  }
+  buildLiveDots();
+  syncLiveDotsAndCount();
+
+  /* Screenshot Lightbox (<dialog>) */
+  const shotLightbox = document.getElementById('shot-lightbox');
+  const shotLbTitle = document.getElementById('shot-lightbox-title');
+  const shotLbDesc = document.getElementById('shot-lightbox-desc');
+  const shotLbCount = document.getElementById('shot-lightbox-count');
+  const shotLbAvif = document.getElementById('shot-lb-avif');
+  const shotLbWebp = document.getElementById('shot-lb-webp');
+  const shotLbImg = document.getElementById('shot-lb-img');
+  const shotLbClose = document.getElementById('shot-lightbox-close');
+  const shotLbPrev = document.getElementById('shot-lightbox-prev');
+  const shotLbNext = document.getElementById('shot-lightbox-next');
+
+  if (shotLightbox && shotLbImg) {
+    let lbTriggers = [];
+    let lbIdx = 0;
+    let lastTrigger = null;
+    let closingTimer = 0;
+
+    const renderLightboxShot = (index) => {
+      if (!lbTriggers.length) return;
+      lbIdx = ((index % lbTriggers.length) + lbTriggers.length) % lbTriggers.length;
+      const btn = lbTriggers[lbIdx];
+      const title = btn.dataset.shotTitle || 'Screenshot';
+      const desc = btn.dataset.shotDesc || '';
+      const srcImg = btn.querySelector('img');
+      if (shotLbTitle) shotLbTitle.textContent = title;
+      if (shotLbDesc) shotLbDesc.textContent = desc;
+      if (shotLbCount) shotLbCount.textContent = `${pad2(lbIdx + 1)} / ${pad2(lbTriggers.length)}`;
+      if (shotLbAvif) shotLbAvif.setAttribute('srcset', btn.dataset.shotAvif || '');
+      if (shotLbWebp) shotLbWebp.setAttribute('srcset', btn.dataset.shotWebp || '');
+      shotLbImg.src = btn.dataset.shotPng || '';
+      shotLbImg.alt = srcImg ? srcImg.alt : title;
+    };
+
+    const closeLightbox = () => {
+      if (!shotLightbox.open) return;
+      const finish = () => {
+        shotLightbox.classList.remove('is-closing');
+        shotLightbox.close();
+        if (lastTrigger && typeof lastTrigger.focus === 'function') {
+          lastTrigger.focus({ preventScroll: true });
+        }
+      };
+      if (prefersReducedMotion.matches) {
+        finish();
+        return;
+      }
+      window.clearTimeout(closingTimer);
+      shotLightbox.classList.add('is-closing');
+      closingTimer = window.setTimeout(finish, 125);
+    };
+
+    document.querySelectorAll('[data-shot-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('.live-screens-row');
+        lbTriggers = row ? Array.from(row.querySelectorAll('[data-shot-open]')) : [btn];
+        const idx = Math.max(0, lbTriggers.indexOf(btn));
+        lastTrigger = btn;
+        window.clearTimeout(closingTimer);
+        shotLightbox.classList.remove('is-closing');
+        renderLightboxShot(idx);
+        if (typeof shotLightbox.showModal === 'function') {
+          shotLightbox.showModal();
+        } else {
+          shotLightbox.setAttribute('open', '');
+        }
+        if (shotLbClose) shotLbClose.focus({ preventScroll: true });
+      });
+    });
+
+    if (shotLbClose) shotLbClose.addEventListener('click', closeLightbox);
+    if (shotLbPrev) shotLbPrev.addEventListener('click', () => renderLightboxShot(lbIdx - 1));
+    if (shotLbNext) shotLbNext.addEventListener('click', () => renderLightboxShot(lbIdx + 1));
+
+    shotLightbox.addEventListener('click', (e) => {
+      if (e.target === shotLightbox) closeLightbox();
+    });
+
+    shotLightbox.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      closeLightbox();
+    });
+
+    shotLightbox.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        renderLightboxShot(lbIdx - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        renderLightboxShot(lbIdx + 1);
+      }
+    });
+  }
 
   /* ==================== Before / After Sliders (Upscaler & BG Remover) ==================== */
   [

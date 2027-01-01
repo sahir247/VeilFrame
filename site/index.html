@@ -50,7 +50,7 @@
   <link rel="apple-touch-icon" href="assets/veilframe_logo.svg" />
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/inter-latin.woff2" crossorigin />
 
-  <link rel="stylesheet" href="styles.min.css?v=7" />
+  <link rel="stylesheet" href="styles.min.css?v=8" />
 
   <script type="application/ld+json">
   {
@@ -629,87 +629,215 @@
         <!-- Full-Width Live v2.3.2 App Screens Strip -->
         <div class="live-screens-card live-screens-wide reveal" style="--delay:90ms">
           <div class="live-screens-head">
-            <strong>Inside the App · v2.3.2</strong>
-            <div class="live-mode-switch" role="group" aria-label="Switch live app screen set">
-              <button class="live-mode-btn is-active" type="button" data-live-group="docs" aria-pressed="true">Docs
-                &amp; AI</button>
-              <button class="live-mode-btn" type="button" data-live-group="qr" aria-pressed="false">QR Studio</button>
+            <div class="live-screens-title-group">
+              <strong class="live-screens-eyebrow mono">Inside the App · v2.3.2</strong>
+              <p class="live-screens-sub">Real Android screenshots — tap any screen to inspect full size.</p>
+            </div>
+            <div class="live-mode-switch" role="tablist" aria-label="Switch live app screen set" style="--active-idx:0">
+              <span class="live-mode-thumb" aria-hidden="true"></span>
+              <button class="live-mode-btn is-active" type="button" role="tab" id="live-tab-docs" aria-selected="true"
+                aria-controls="live-row-docs" data-live-group="docs" data-live-idx="0">Docs &amp; AI</button>
+              <button class="live-mode-btn" type="button" role="tab" id="live-tab-qr" aria-selected="false"
+                aria-controls="live-row-qr" tabindex="-1" data-live-group="qr" data-live-idx="1">QR Studio</button>
             </div>
           </div>
-          <div class="live-screens-row live-row-4" id="live-row-docs">
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif"
-                  srcset="assets/app-markdown-422w.avif 422w, assets/app-markdown.avif 540w"
-                  sizes="(max-width: 720px) 235px, 260px" />
-                <source type="image/webp"
-                  srcset="assets/app-markdown-422w.webp 422w, assets/app-markdown.webp 540w"
-                  sizes="(max-width: 720px) 235px, 260px" />
-                <img src="assets/app-markdown.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame Markdown Studio rendering YAML front matter, KaTeX math, GFM table, and Preview/Write editor toolbar." />
-              </picture>
-              <figcaption>Markdown Studio</figcaption>
-            </figure>
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif" srcset="assets/app-html.avif" />
-                <source type="image/webp" srcset="assets/app-html.webp" />
-                <img src="assets/app-html.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame HTML Viewer with Offline badge, SVG donut chart, ARM64 bars, and interactive bitrate slider." />
-              </picture>
-              <figcaption>HTML Viewer</figcaption>
-            </figure>
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif" srcset="assets/app-pdf-hub.avif" />
-                <source type="image/webp" srcset="assets/app-pdf-hub.webp" />
-                <img src="assets/app-pdf-hub.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame PDF Studio Hub displaying 24 offline PDF tools." />
-              </picture>
-              <figcaption>PDF Studio Hub</figcaption>
-            </figure>
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif"
-                  srcset="assets/app-upscale-422w.avif 422w, assets/app-upscale.avif 540w"
-                  sizes="(max-width: 720px) 235px, 260px" />
-                <source type="image/webp"
-                  srcset="assets/app-upscale-422w.webp 422w, assets/app-upscale.webp 540w"
-                  sizes="(max-width: 720px) 235px, 260px" />
-                <img src="assets/app-upscale.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame Image Upscaler displaying the saved 4x Real-ESRGAN rangefinder result." />
-              </picture>
-              <figcaption>Upscaler 4×</figcaption>
-            </figure>
+          <div class="live-screens-viewport">
+            <div class="live-screens-row live-row-4" id="live-row-docs" role="tabpanel" aria-labelledby="live-tab-docs">
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="Markdown Studio"
+                  data-shot-desc="Notes, tables, math &amp; PDF export" data-shot-avif="assets/app-markdown.avif"
+                  data-shot-webp="assets/app-markdown.webp" data-shot-png="assets/app-markdown.png"
+                  aria-label="Inspect Markdown Studio screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-markdown-422w.avif 422w, assets/app-markdown.avif 540w"
+                      sizes="(max-width: 760px) 280px, 310px" />
+                    <source type="image/webp" srcset="assets/app-markdown-422w.webp 422w, assets/app-markdown.webp 540w"
+                      sizes="(max-width: 760px) 280px, 310px" />
+                    <img src="assets/app-markdown.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame Markdown Studio rendering YAML front matter, KaTeX math, GFM table, and Preview/Write editor toolbar." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>Markdown Studio</strong>
+                  <span>Notes, tables, math &amp; PDF export</span>
+                </figcaption>
+              </figure>
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="HTML Viewer"
+                  data-shot-desc="Open saved web pages offline" data-shot-avif="assets/app-html.avif"
+                  data-shot-webp="assets/app-html.webp" data-shot-png="assets/app-html.png"
+                  aria-label="Inspect HTML Viewer screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-html.avif" />
+                    <source type="image/webp" srcset="assets/app-html.webp" />
+                    <img src="assets/app-html.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame HTML Viewer with Offline badge, SVG donut chart, ARM64 bars, and interactive bitrate slider." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>HTML Viewer</strong>
+                  <span>Open saved web pages offline</span>
+                </figcaption>
+              </figure>
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="PDF Studio Hub"
+                  data-shot-desc="All 24 PDF tools in one place" data-shot-avif="assets/app-pdf-hub.avif"
+                  data-shot-webp="assets/app-pdf-hub.webp" data-shot-png="assets/app-pdf-hub.png"
+                  aria-label="Inspect PDF Studio Hub screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-pdf-hub.avif" />
+                    <source type="image/webp" srcset="assets/app-pdf-hub.webp" />
+                    <img src="assets/app-pdf-hub.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame PDF Studio Hub displaying 24 offline PDF tools." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>PDF Studio Hub</strong>
+                  <span>All 24 PDF tools in one place</span>
+                </figcaption>
+              </figure>
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="Upscaler 4×"
+                  data-shot-desc="Sharpen small photos on-device" data-shot-avif="assets/app-upscale.avif"
+                  data-shot-webp="assets/app-upscale.webp" data-shot-png="assets/app-upscale.png"
+                  aria-label="Inspect Upscaler 4x screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-upscale-422w.avif 422w, assets/app-upscale.avif 540w"
+                      sizes="(max-width: 760px) 280px, 310px" />
+                    <source type="image/webp" srcset="assets/app-upscale-422w.webp 422w, assets/app-upscale.webp 540w"
+                      sizes="(max-width: 760px) 280px, 310px" />
+                    <img src="assets/app-upscale.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame Image Upscaler displaying the saved 4x Real-ESRGAN rangefinder result." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>Upscaler 4×</strong>
+                  <span>Sharpen small photos on-device</span>
+                </figcaption>
+              </figure>
+            </div>
+            <div class="live-screens-row live-row-3" id="live-row-qr" role="tabpanel" aria-labelledby="live-tab-qr"
+              hidden>
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="Bubble"
+                  data-shot-desc="Circular dots with live scan badge" data-shot-avif="assets/app-qr-bubble.avif"
+                  data-shot-webp="assets/app-qr-bubble.webp" data-shot-png="assets/app-qr-bubble.png"
+                  aria-label="Inspect QR Studio Bubble screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-qr-bubble.avif" />
+                    <source type="image/webp" srcset="assets/app-qr-bubble.webp" />
+                    <img src="assets/app-qr-bubble.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame QR Studio live Bubble style encoding github.com/sahir247/VeilFrame with Preview scanned badge." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>Bubble</strong>
+                  <span>Circular dots with live scan badge</span>
+                </figcaption>
+              </figure>
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="DSJ Cross"
+                  data-shot-desc="Custom color cross-grid patterns" data-shot-avif="assets/app-qr.avif"
+                  data-shot-webp="assets/app-qr.webp" data-shot-png="assets/app-qr.png"
+                  aria-label="Inspect QR Studio DSJ Cross screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-qr.avif" />
+                    <source type="image/webp" srcset="assets/app-qr.webp" />
+                    <img src="assets/app-qr.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame QR Studio live DSJ Cross style with gold, red, and blue geometric cross controls." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>DSJ Cross</strong>
+                  <span>Custom color cross-grid patterns</span>
+                </figcaption>
+              </figure>
+              <figure class="mini-phone">
+                <button class="mini-phone-btn" type="button" data-shot-open data-shot-title="Circuit Line"
+                  data-shot-desc="Connected lines &amp; ringed eyes" data-shot-avif="assets/app-qr-line.avif"
+                  data-shot-webp="assets/app-qr-line.webp" data-shot-png="assets/app-qr-line.png"
+                  aria-label="Inspect QR Studio Circuit Line screenshot full size">
+                  <picture>
+                    <source type="image/avif" srcset="assets/app-qr-line.avif" />
+                    <source type="image/webp" srcset="assets/app-qr-line.webp" />
+                    <img src="assets/app-qr-line.png" width="540" height="1130" loading="lazy"
+                      alt="VeilFrame QR Studio live Circuit Line style with circular Planets finder eyes." />
+                  </picture>
+                  <span class="mini-phone-zoom" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M15 3h6v6" />
+                      <path d="M9 21H3v-6" />
+                      <path d="M21 3l-7 7" />
+                      <path d="M3 21l7-7" />
+                    </svg>
+                  </span>
+                </button>
+                <figcaption>
+                  <strong>Circuit Line</strong>
+                  <span>Connected lines &amp; ringed eyes</span>
+                </figcaption>
+              </figure>
+            </div>
           </div>
-          <div class="live-screens-row" id="live-row-qr" hidden>
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif" srcset="assets/app-qr-bubble.avif" />
-                <source type="image/webp" srcset="assets/app-qr-bubble.webp" />
-                <img src="assets/app-qr-bubble.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame QR Studio live Bubble style encoding github.com/sahir247/VeilFrame with Preview scanned badge." />
-              </picture>
-              <figcaption>Bubble</figcaption>
-            </figure>
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif" srcset="assets/app-qr.avif" />
-                <source type="image/webp" srcset="assets/app-qr.webp" />
-                <img src="assets/app-qr.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame QR Studio live DSJ Cross style with gold, red, and blue geometric cross controls." />
-              </picture>
-              <figcaption>DSJ Cross</figcaption>
-            </figure>
-            <figure class="mini-phone">
-              <picture>
-                <source type="image/avif" srcset="assets/app-qr-line.avif" />
-                <source type="image/webp" srcset="assets/app-qr-line.webp" />
-                <img src="assets/app-qr-line.png" width="540" height="1130" loading="lazy"
-                  alt="VeilFrame QR Studio live Circuit Line style with circular Planets finder eyes." />
-              </picture>
-              <figcaption>Circuit Line</figcaption>
-            </figure>
+          <div class="live-screens-footer">
+            <div class="live-dots" id="live-dots" role="group" aria-label="Jump to app screenshot"></div>
+            <span class="live-hint" aria-hidden="true">Click any screen to zoom</span>
+            <span class="live-count mono" id="live-count" aria-live="polite">4 screens</span>
           </div>
         </div>
       </div>
@@ -1945,12 +2073,54 @@
     </div>
   </footer>
 
+  <dialog class="shot-lightbox" id="shot-lightbox" aria-labelledby="shot-lightbox-title">
+    <div class="shot-lightbox-panel">
+      <div class="shot-lightbox-head">
+        <div class="shot-lightbox-copy">
+          <h3 id="shot-lightbox-title">Screenshot</h3>
+          <p id="shot-lightbox-desc"></p>
+        </div>
+        <div class="shot-lightbox-actions">
+          <span class="shot-lightbox-count mono" id="shot-lightbox-count" aria-live="polite">01 / 04</span>
+          <button class="shot-lb-btn" type="button" id="shot-lightbox-close" aria-label="Close screenshot preview">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="shot-lightbox-stage">
+        <button class="shot-lb-btn shot-lb-nav shot-lb-prev" type="button" id="shot-lightbox-prev"
+          aria-label="Previous screenshot">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+        <picture class="shot-lightbox-pic" id="shot-lightbox-picture">
+          <source id="shot-lb-avif" type="image/avif" srcset="" />
+          <source id="shot-lb-webp" type="image/webp" srcset="" />
+          <img id="shot-lb-img" src="assets/app-markdown.png" width="540" height="1130" alt="" />
+        </picture>
+        <button class="shot-lb-btn shot-lb-nav shot-lb-next" type="button" id="shot-lightbox-next"
+          aria-label="Next screenshot">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast mono" id="toast" role="status" aria-live="polite" aria-atomic="true">
     <span class="toast-dot" aria-hidden="true"></span>
     <span id="toast-text">Copied</span>
   </div>
 
-  <script src="app.js?v=4" defer></script>
+  <script src="app.js?v=5" defer></script>
 </body>
 
 </html>
