@@ -50,7 +50,7 @@
   <link rel="apple-touch-icon" href="assets/veilframe_logo.svg" />
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/inter-latin.woff2" crossorigin />
 
-  <link rel="stylesheet" href="styles.min.css?v=5" />
+  <link rel="stylesheet" href="styles.min.css?v=6" />
 
   <script type="application/ld+json">
   {
@@ -330,10 +330,24 @@
               </a>
             </div>
 
-            <p class="hero-note">
+            <div class="hero-note">
               <span>Free · Android 13+ · Works completely offline</span>
-              <a href="#download">Verify download &amp; auto-updates →</a>
-            </p>
+              <div class="hero-trust-row">
+                <a class="hero-vt-badge"
+                  href="https://www.virustotal.com/gui/file/89ab134240c77f2887be92dc0e535e8bd8c4271420aba1e8fceba5e26dd91a07"
+                  target="_blank" rel="noopener noreferrer"
+                  aria-label="VirusTotal scan report: 0 of 60 security vendors flagged this APK (opens in a new tab)">
+                  <svg class="vt-shield" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3 5 6v6c0 4.5 3 8.2 7 9.5 4-1.3 7-5 7-9.5V6l-7-3Z" />
+                    <path d="m9.5 12 1.8 1.8 3.6-3.6" />
+                  </svg>
+                  <span>VirusTotal: <strong>0 / 60</strong> clean</span>
+                  <span class="hero-vt-arrow" aria-hidden="true">↗</span>
+                </a>
+                <a class="hero-verify-link" href="#download">Checksums &amp; auto-updates →</a>
+              </div>
+            </div>
           </div>
 
           <figure class="hero-device">
@@ -1680,13 +1694,6 @@
               target="_blank" rel="noopener noreferrer">
               <strong>Auto-updates (Obtainium)</strong>
               <span>One-tap import into Obtainium ↗</span>
-            </a>
-
-            <a class="dl-link-item"
-              href="https://www.virustotal.com/gui/file/89ab134240c77f2887be92dc0e535e8bd8c4271420aba1e8fceba5e26dd91a07"
-              target="_blank" rel="noopener noreferrer">
-              <strong>Safety scan (VirusTotal)</strong>
-              <span>See independent scan results ↗</span>
             </a>
 
             <a class="dl-link-item" href="https://github.com/sahir247/VeilFrame/releases/tag/ocria-models-v1.5.2"
