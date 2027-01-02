@@ -4,124 +4,104 @@
         xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
   <url>
     <loc>https://sahir247.github.io/VeilFrame/</loc>
-    <lastmod>2026-12-31</lastmod>
+    <lastmod>2027-01-02</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/og-card.png</image:loc>
-      <image:title>VeilFrame v2.3.2 — Offline-First Android Utility Suite</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-home.png</image:loc>
-      <image:title>VeilFrame Android v2.3.2 Home Screen</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-tools.png</image:loc>
-      <image:title>VeilFrame Android v2.3.2 Tools Catalogue</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-obsidian-line.png</image:loc>
-      <image:title>VeilFrame Obsidian Line-Stripe Artistic QR Code</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-cyber-backdrop.png</image:loc>
-      <image:title>VeilFrame Neon Backdrop Artistic QR Code</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-pdf-hub.png</image:loc>
-      <image:title>VeilFrame v2.3.2 PDF Studio Hub</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-markdown.png</image:loc>
-      <image:title>VeilFrame v2.3.2 Markdown Studio</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-html.png</image:loc>
-      <image:title>VeilFrame v2.3.2 Offline HTML Viewer</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-upscale.png</image:loc>
-      <image:title>VeilFrame v2.3.2 AI Image Upscaler</image:title>
     </image:image>
     <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-ascii-html.png</image:loc>
-      <image:title>VeilFrame ASCII Image Artistic QR Code</image:title>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-bg-remove.png</image:loc>
     </image:image>
     <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-ascii-glyph.png</image:loc>
-      <image:title>VeilFrame ASCII Letter Tiles QR Code</image:title>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-image-clean.png</image:loc>
     </image:image>
     <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-color-dither.png</image:loc>
-      <image:title>VeilFrame Coloured Dither Artistic QR Code</image:title>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-video-clean.png</image:loc>
     </image:image>
     <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-dsj-classic.png</image:loc>
-      <image:title>VeilFrame DSJ Cross Classic Tri-Color QR Code</image:title>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-markdown.png</image:loc>
     </image:image>
     <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-dsj-obsidian.png</image:loc>
-      <image:title>VeilFrame DSJ Cross Obsidian Dark QR Code</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-dsj-mono.png</image:loc>
-      <image:title>VeilFrame DSJ Cross Mono Technical QR Code</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-bubble-classic.png</image:loc>
-      <image:title>VeilFrame Bubble Classic Azure QR Code</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-bubble-obsidian.png</image:loc>
-      <image:title>VeilFrame Bubble Obsidian Ember QR Code</image:title>
-    </image:image>
-    <image:image>
-      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-bubble-dense.png</image:loc>
-      <image:title>VeilFrame Bubble Dense Mono QR Code</image:title>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/app-html.png</image:loc>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-qr.png</image:loc>
-      <image:title>VeilFrame v2.3.2 QR Code Studio</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-qr-line.png</image:loc>
-      <image:title>VeilFrame v2.3.2 QR Line Studio Preview</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-qr-bubble.png</image:loc>
-      <image:title>VeilFrame v2.3.2 QR Bubble Studio Preview</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/app-settings.png</image:loc>
-      <image:title>VeilFrame v2.3.2 Settings Screen and Selectable App Icons</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-obsidian-line.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-cyber-backdrop.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-ascii-html.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-ascii-glyph.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-color-dither.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-dsj-classic.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-dsj-obsidian.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-dsj-mono.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-bubble-classic.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-bubble-obsidian.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-bubble-dense.png</image:loc>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/bg-before.jpg</image:loc>
-      <image:title>Original Photo Before VeilFrame Background Removal</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/bg-after.jpg</image:loc>
-      <image:title>VeilFrame U2-Net-P Background Remover Cutout Sample</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/upscale-before.jpg</image:loc>
-      <image:title>Original Low-Resolution Photo Before 4x Upscaling</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/upscale-after.jpg</image:loc>
-      <image:title>Real-ESRGAN x4plus NCNN 4x Rangefinder Upscale Sample</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/pdf-verify-before.png</image:loc>
-      <image:title>PDF signature before verification showing yellow question mark</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/pdf-verify-after.png</image:loc>
-      <image:title>PDF signature after VeilFrame verification showing green checkmark</image:title>
     </image:image>
     <image:image>
       <image:loc>https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight-poster.png</image:loc>
-      <image:title>VeilFrame Animated Scannable Stick-Figure QR Code</image:title>
     </image:image>
     <video:video>
       <video:thumbnail_loc>https://sahir247.github.io/VeilFrame/assets/qr-anim-stickfight-poster.png</video:thumbnail_loc>
@@ -134,7 +114,7 @@
   </url>
   <url>
     <loc>https://sahir247.github.io/VeilFrame/privacy.html</loc>
-    <lastmod>2026-12-31</lastmod>
+    <lastmod>2027-01-02</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
